@@ -14,8 +14,10 @@ export type ComedianDecision = z.infer<typeof ComedianDecision>;
 export const ShortText = z.object({ text: z.string().min(1).max(800) });
 
 export const MemePlan = z.object({
-  image_prompt: z.string().min(10).max(800),
-  caption: z.string().min(1).max(120),
+  skip: z.boolean().optional(),
+  image_prompt: z.string().max(800).default(""),
+  top_text: z.string().max(80).default(""),
+  caption: z.string().max(120).default(""),
 });
 
 export const MemoryExtraction = z.object({

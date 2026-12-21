@@ -48,3 +48,10 @@ export async function isRepeat(groupId: bigint, text: string): Promise<boolean> 
   const h = textHash(text);
   return !(await kvSetNx(`joke:${groupId}:${h}`, "1", 60 * 60 * 24 * 30));
 }
+
+/** Russian/Uzbek profanity the group history contains; the bot never repeats it. */
+const PROFANITY = /[\p{L}]*(х[уy][йяеиё]|xu[yi]|nahu|pizd|пизд|бля|blya|bly[aа]t|[её]б[аaнуи]|eba[nl]|dalbay|долба|dolba|suka|сука|sik[aiь]|qotoq|jalab|jalla?b|gandon|гандон|mudak|мудак)[\p{L}]*/giu;
+
+export function maskProfanity(text: string): string {
+  return text.replace(PROFANITY, "🤐").replace(/(🤐\s*){2,}/g, "🤐 ");
+}

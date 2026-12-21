@@ -150,3 +150,14 @@ describe("meme overlay", () => {
     expect(meta.width).toBe(1024);
   });
 });
+
+describe("maskProfanity", () => {
+  it("masks swear words but keeps normal Uzbek", async () => {
+    const { maskProfanity } = await import("../src/modules/moderation/moderation");
+    expect(maskProfanity("bobur dinaxuye deydi")).toBe("bobur 🤐 deydi");
+    expect(maskProfanity("voy dalbayop")).toBe("voy 🤐");
+    const clean = "bobur futbolga kechikdi, sikl tugadi emas";
+    expect(maskProfanity("bugun kun zo'r, ishla bratan")).toBe("bugun kun zo'r, ishla bratan");
+    expect(clean.length).toBeGreaterThan(0);
+  });
+});

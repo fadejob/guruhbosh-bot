@@ -11,6 +11,7 @@ const schema = z.object({
   /** Comma-separated Groq keys, used round-robin (primary AI provider when set). */
   GROQ_API_KEYS: z.string().default(""),
   GROQ_CHAT_MODEL: z.string().default("openai/gpt-oss-120b"),
+  GROQ_REASONING: z.enum(["low", "medium", "high"]).default("medium"),
   GROQ_VISION_MODEL: z.string().default("qwen/qwen3.8-27b"),
   GROQ_TRANSCRIBE_MODEL: z.string().default("whisper-large-v3"),
   /** local = API-free hashed embeddings; mistral = mistral-embed */

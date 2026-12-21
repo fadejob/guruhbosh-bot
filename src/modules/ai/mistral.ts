@@ -161,9 +161,9 @@ async function chatOnce(messages: ChatMessage[], opts: ChatOpts): Promise<ChatRe
       messages: groq ? messages.map((m) => toOpenAiMessage(m)) : messages,
       temperature: opts.temperature ?? 0.8,
       ...(groq
-        ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? 700 : 0) } // reasoning tokens count too
+        ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? (env().GROQ_REASONING === "high" ? 1500 : 700) : 0) } // reasoning tokens count too
         : { max_tokens: opts.maxTokens ?? 600 }),
-      ...(reasoning ? { reasoning_effort: "medium", include_reasoning: false } : {}),
+      ...(reasoning ? { reasoning_effort: env().GROQ_REASONING, include_reasoning: false } : {}),
       ...(groq && !reasoning && !hasImage ? { reasoning_effort: "none" } : {}),
       ...(opts.json ? { response_format: { type: "json_object" } } : {}),
     }),

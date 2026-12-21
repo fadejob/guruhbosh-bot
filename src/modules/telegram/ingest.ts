@@ -7,7 +7,7 @@ import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
 import { prisma, logger } from "../../lib/infra";
 import { kvIncr } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
-import { getSettings, isQuietTime, ambientChance, ambientCooldownSec } from "../admin/settings";
+import { getSettings } from "../admin/settings";
 import { redact, rateLimit } from "../moderation/moderation";
 import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
@@ -170,7 +170,6 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   // muted by admin → still stored, never triggers the bot
   if (member.mutedUntil && member.mutedUntil > new Date()) return res;
 
-  const settings = await getSettings(groupId);
   const direct = res.mentionedBot || res.replyToBot;
   if (direct) {
     if (!(await rateLimit(`direct:${groupId}:${user.id}`, 6, 60))) return res; // per-user spam guard
@@ -201,24 +200,9 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     return res;
   }
 
-  if (await shouldAmbient(groupId, settings)) {
-    await enqueueAi(
-      { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: "ambient" },
-      { jobId: `amb-${groupId}-${m.message_id}`, delay: 1500, priority: 5 },
-    );
-  }
-  return res;
+  return res; // the bot speaks only when mentioned, replied to, or asked to roast
 }
 
-/** Cheap gate before spending an AI call on an unsolicited reaction. */
-export async function shouldAmbient(groupId: bigint, settings: Awaited<ReturnType<typeof getSettings>>): Promise<boolean> {
-  if (!settings.autoJokes || settings.activityLevel === 0 || isQuietTime(settings)) return false;
-  const group = await prisma.group.findUnique({ where: { id: groupId } });
-  const since = group?.lastBotMessageAt ? (Date.now() - group.lastBotMessageAt.getTime()) / 1000 : Infinity;
-  if (since < ambientCooldownSec(settings.activityLevel)) return false;
-  if (Math.random() > ambientChance(settings.activityLevel)) return false;
-  return rateLimit(`auto:${groupId}`, settings.autoMsgPerHour, 3600);
-}
 
 /** New members joined. */
 export async function ingestNewMembers(m: TgMessage, bot: { id: number }) {
@@ -239,7 +223,6 @@ export async function ingestNewMembers(m: TgMessage, bot: { id: number }) {
     .create({ data: { groupId, tgMessageId: m.message_id, userId: m.from && !m.from.is_bot ? BigInt(m.from.id) : null, kind: "service", text: `[guruhga qo'shildi: ${humans.map((u) => u.first_name).join(", ")}]` } })
     .catch(() => undefined);
   if (botAdded) return { botAdded: true, humans };
-  if (humans.length) await enqueueAi({ type: "welcome", groupId: groupId.toString(), userIds: humans.map((u) => u.id.toString()) }, { jobId: `welcome-${groupId}-${m.message_id}` });
   return { botAdded: false, humans };
 }
 

@@ -10,9 +10,7 @@ import { roastUser } from "../modules/roast/roast";
 import { summarizeGroup } from "../modules/context/memory";
 import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
-import { getSettings } from "../modules/admin/settings";
 import { digestImported } from "../modules/history/history";
-import { shouldAmbient } from "../modules/telegram/ingest";
 
 export const AI_BUSY = "🤖 Miyam hozir biroz qizib ketdi (AI vaqtincha ishlamayapti). Birozdan keyin qayta urinib ko'r!";
 
@@ -72,7 +70,6 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
           const text = await enrichMedia(groupId, d.tgMessageId, d.media);
           if (!text) return;
           if (await mentionsBot(text)) return handleReply(groupId, d.tgMessageId, "mention");
-          if (await shouldAmbient(groupId, await getSettings(groupId))) return handleReply(groupId, d.tgMessageId, "media");
           return;
         }
         // drop stale ambient jobs (conversation moved on)

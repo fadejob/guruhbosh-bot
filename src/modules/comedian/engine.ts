@@ -3,13 +3,12 @@
  * One structured Mistral call returns {action, text, meme_idea}.
  */
 import { prisma, logger } from "../../lib/infra";
-import { env } from "../../lib/env";
 import { PERSONA, MENTION_RULES } from "../ai/persona";
 import { aiStructured, ComedianDecision, ShortText } from "../ai/schemas";
 import { aiAvailable } from "../ai/mistral";
 import { buildContext, contextPrompt, type GroupContext } from "../context/memory";
 import { renderMentions, normalizeAiMentions, escapeHtml, displayName } from "../mentions/mentions";
-import { isOutputSafe, isRepeat, textHash } from "../moderation/moderation";
+import { isOutputSafe, isRepeat, textHash, maskProfanity } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
 import { sendHtml, sendVoice, typing, tg } from "../telegram/api";
 
@@ -29,7 +28,7 @@ async function logInteraction(
       data: {
         groupId,
         kind,
-        model: meta?.model ?? env().MISTRAL_CHAT_MODEL,
+        model: meta?.model ?? "unknown",
         promptTokens: meta?.promptTokens ?? 0,
         completionTokens: meta?.completionTokens ?? 0,
         latencyMs: meta?.latencyMs ?? 0,
@@ -44,7 +43,7 @@ async function logInteraction(
 
 /** Deliver an AI line to the group: mention rendering, safety, repetition guard. */
 export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members">, aiText: string, kind: string, replyTo?: number, meta?: Parameters<typeof logInteraction>[2]) {
-  const normalized = normalizeAiMentions(aiText.trim(), ctx.members);
+  const normalized = maskProfanity(normalizeAiMentions(aiText.trim(), ctx.members));
   if (!isOutputSafe(normalized)) {
     await logInteraction(groupId, kind, meta ?? null, normalized, "unsafe output blocked");
     return false;
@@ -81,12 +80,17 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
   if (!trigger) return;
   const author = trigger.user ? `${displayName(trigger.user)} [ID ${trigger.userId}]` : "kimdir";
 
-  const instructions = direct
-    ? `${author} senga to'g'ridan-to'g'ri murojaat qildi: "${trigger.text ?? ""}". Albatta javob ber (action "text"), qisqa, kinoyali va mazmunli. Savol bo'lsa — hazil aralash, lekin foydali javob ber.`
-    : `Oxirgi xabar ${author} dan keldi. Sen guruhning oddiy a'zosisan. Faqat haqiqatan kulgili yoki o'rinli imkoniyat bo'lsa gapir, aks holda action "none". Har bir gapga aralashish — zerikarli. ` +
-      (settings.memesEnabled
-        ? `Agar vaziyat juda kulgili va rasmga arziydigan bo'lsa (kamdan-kam!) action "meme" va meme_idea yoz.`
-        : `Meme yaratma.`);
+  const replied = trigger.replyToTgId
+    ? await prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId: trigger.replyToTgId } }, include: { user: true } })
+    : null;
+  const repliedLine = replied?.text ? `\nU ${replied.fromBot ? "sening" : (replied.user ? displayName(replied.user) : "kimdir") + "ning"} shu xabaringga javob yozgan: "${replied.text.slice(0, 400)}"` : "";
+  const instructions =
+    `${author} senga yozdi: "${trigger.text ?? ""}"${repliedLine}\n` +
+    `Vazifa: shu gapni tushunib, unga mos, mantiqli va kulgili javob ber (action "text"). Savol bo'lsa — avval aniq javob, keyin tegish. ` +
+    `Odamni laqab bilan chaqirsang yoki eski voqeasini eslatsang — zo'r.` +
+    (settings.memesEnabled
+      ? ` Agar vaziyat rasmda ko'rsatilsa juda kulgili bo'ladigan bo'lsa (kamdan-kam, 10 tadan 1 holda), action "meme": text — qisqa izoh, meme_idea — aniq kim nima qilgani va nimasi kulgili.`
+      : "");
   const clipList = ctx.clips.length
     ? `\nGuruhda ishlatiladigan ovozli memlar (@ovozqanibot). Vaziyatga AYNAN mos kelsa, matn o'rniga action "voice" va clip_id tanlashing mumkin (kamdan-kam, matndan ko'ra kuchliroq bo'lsagina):\n${ctx.clips.map((c) => `#${c.id}: "${(c.transcript ?? "").slice(0, 120)}"`).join("\n")}`
     : "";
@@ -102,7 +106,7 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
           content: `${instructions}${clipList}\nJSON qaytar: {"action":"none|text|meme|voice","text":"guruhga yoziladigan gap (voice bo'lsa ixtiyoriy)","meme_idea":"agar meme bo'lsa, vaziyat tavsifi","clip_id":"voice bo'lsa ovoz raqami","reason":"qisqa sabab"}`,
         },
       ],
-      { model: env().MISTRAL_CHAT_MODEL, temperature: 0.9, maxTokens: 400, timeoutMs: direct ? 15_000 : 20_000 },
+      { temperature: 0.75, maxTokens: 400, timeoutMs: 25_000 },
     );
     if (direct && data.action === "none") data.action = "text";
     if (data.action === "none" || (!data.text && data.action === "text")) {

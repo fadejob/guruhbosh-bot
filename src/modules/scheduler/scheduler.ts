@@ -1,10 +1,9 @@
 /**
- * Autonomous activity: idle pings, weekly report, periodic memory summarisation.
+ * Background housekeeping: history digest, periodic memory summarisation, cleanup.
  * A repeatable BullMQ job runs `tick()` every 5 minutes; scheduled_events dedupes per group.
  */
 import { prisma, logger } from "../../lib/infra";
 import { enqueueAi } from "../../queue/queues";
-import { isQuietTime, hourIn } from "../admin/settings";
 import { aiAvailable } from "../ai/mistral";
 
 export const IDLE_AFTER_MIN = [Infinity, 6 * 60, 3 * 60, 90]; // by activity level
@@ -41,26 +40,6 @@ export async function tick() {
     if (!s) continue;
     try {
       const minutesSince = g.lastMessageAt ? (now.getTime() - g.lastMessageAt.getTime()) / 60000 : null;
-      const lastBotAfter = !!(g.lastBotMessageAt && g.lastMessageAt && g.lastBotMessageAt > g.lastMessageAt);
-      if (
-        shouldIdlePing({
-          level: s.activityLevel,
-          autoJokes: s.autoJokes,
-          quiet: isQuietTime(s, now),
-          localHour: hourIn(s.timezone, now),
-          minutesSinceLastMessage: minutesSince,
-          lastBotAfterLastMessage: lastBotAfter,
-        }) &&
-        (await once(g.id, "idle_ping", 60 * 60_000))
-      ) {
-        await enqueueAi({ type: "idle", groupId: g.id.toString() });
-      }
-
-      // weekly report: Friday 19:00 local
-      const local = new Date(now.toLocaleString("en-US", { timeZone: s.timezone }));
-      if (s.autoJokes && local.getDay() === 5 && local.getHours() === 19 && (await once(g.id, "weekly_report", 6 * 864e5))) {
-        await enqueueAi({ type: "weekly_report", groupId: g.id.toString() });
-      }
 
       // digest imported chat history into long-term memory, a few chunks per 10 minutes
       if (aiAvailable() && (await prisma.importedMessage.count({ where: { groupId: g.id, processed: false } })) > 0 && (await once(g.id, "import_digest", 10 * 60_000))) {

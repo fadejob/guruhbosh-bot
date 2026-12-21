@@ -61,7 +61,12 @@ export function formatTranscript(rows: Awaited<ReturnType<typeof recentMessages>
 }
 
 /** Retrieve long-term memories relevant to the current conversation (this group only). */
-export async function retrieveMemories(groupId: bigint, queryText: string, k = 8): Promise<string[]> {
+/** Word stems (first 4 letters) of a message: matches Uzbek suffixed forms like "ilyosni" → "ilyo". */
+export function stems(text: string): string[] {
+  return [...new Set(text.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").split(/\s+/).filter((w) => w.length >= 4).map((w) => w.slice(0, 4)))];
+}
+
+export async function retrieveMemories(groupId: bigint, queryText: string, k = 10, focus = ""): Promise<string[]> {
   const rows = await prisma.memoryEmbedding.findMany({
     where: { groupId },
     include: { groupMemory: true, userMemory: { include: { user: true } } },
@@ -72,7 +77,13 @@ export async function retrieveMemories(groupId: bigint, queryText: string, k = 8
   let scored: { text: string; score: number; gmId?: bigint }[];
   try {
     const [q] = await embed([queryText.slice(-3000)]);
-    scored = rows.map((r) => ({ text: memoryText(r), score: cosine(q, r.vector), gmId: r.groupMemoryId ?? undefined }));
+    const keys = stems(focus);
+    scored = rows.map((r) => {
+      const text = memoryText(r);
+      const low = text.toLowerCase();
+      const hits = keys.filter((s) => low.includes(s)).length; // the message being answered matters most
+      return { text, score: cosine(q, r.vector) + 0.2 * hits, gmId: r.groupMemoryId ?? undefined };
+    });
   } catch (e) {
     logger.warn({ e: (e as Error).message }, "embed failed, falling back to recent memories");
     scored = rows.slice(0, k).map((r) => ({ text: memoryText(r), score: 1 }));
@@ -155,16 +166,23 @@ export async function buildContext(groupId: bigint) {
   ]);
   const transcript = formatTranscript(msgs);
   const humanText = msgs.filter((m) => !m.fromBot).slice(-8).map((m) => m.text ?? "").join("\n");
-  const [memories, oldSnippets, clips] = await Promise.all([
-    humanText.trim() ? retrieveMemories(groupId, humanText) : Promise.resolve([] as string[]),
+  const [memories, oldSnippets, clips, insideJokes] = await Promise.all([
+    humanText.trim() ? retrieveMemories(groupId, humanText, 10, msgs.filter((m) => !m.fromBot).at(-1)?.text ?? "") : Promise.resolve([] as string[]),
     humanText.trim() ? historySnippets(groupId, humanText) : Promise.resolve([] as string[]),
     voiceClips(groupId),
+    prisma.groupMemory.findMany({ where: { groupId, type: "inside_joke" }, select: { content: true }, take: 80 }),
   ]);
+  // a few random inside jokes / nicknames give every reply the group's own flavour
+  const jokes = insideJokes
+    .map((j) => j.content)
+    .filter((c) => !memories.some((m) => m.includes(c)))
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 6);
   const optedOut = await prisma.user.findMany({
     where: { roastOptOut: true, memberships: { some: { groupId } } },
     select: { id: true },
   });
-  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes, roastOptOut: optedOut.map((u) => u.id) };
+  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes, jokes, roastOptOut: optedOut.map((u) => u.id) };
 }
 export type GroupContext = Awaited<ReturnType<typeof buildContext>>;
 
@@ -174,6 +192,7 @@ export function contextPrompt(ctx: GroupContext): string {
     `Guruh a'zolari:\n${membersForPrompt(ctx.members)}`,
     ctx.roastOptOut.length ? `Bu ID'lar roast qilinishni xohlamaydi (ulardan kulma): ${ctx.roastOptOut.join(", ")}` : "",
     ctx.memories.length ? `Eslab qolingan narsalar:\n${ctx.memories.map((m) => `- ${m}`).join("\n")}` : "",
+    ctx.jokes?.length ? `Guruhning ichki hazillari va laqablari (o'rni kelsa ishlat):\n${ctx.jokes.map((m) => `- ${m}`).join("\n")}` : "",
     ctx.oldSnippets.length ? `Guruh tarixidan mos eski xabarlar (eslatma sifatida ishlatsang bo'ladi):\n${ctx.oldSnippets.map((m) => `- ${m}`).join("\n")}` : "",
     ctx.recentJokes.length ? `Sening oxirgi gaplaring (TAKRORLAMA):\n${ctx.recentJokes.map((j) => `- ${j.slice(0, 160)}`).join("\n")}` : "",
     `Oxirgi xabarlar:\n${ctx.transcript || "(hali xabar yo'q)"}`,
