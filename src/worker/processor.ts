@@ -1,6 +1,7 @@
 /** AI job processor: one place that maps job types to module functions, serialised per group. */
 import type { Job } from "bullmq";
 import { withLock, logger } from "../lib/infra";
+import { sendHtml } from "../modules/telegram/api";
 import type { AiJob } from "../queue/queues";
 import { handleReply, welcome, idlePing, prediction, weeklyReport } from "../modules/comedian/engine";
 import { enrichMedia, mentionsBot } from "../modules/comedian/media";
@@ -12,6 +13,18 @@ import { tick } from "../modules/scheduler/scheduler";
 import { getSettings } from "../modules/admin/settings";
 import { digestImported } from "../modules/history/history";
 import { shouldAmbient } from "../modules/telegram/ingest";
+
+export const AI_BUSY = "🤖 Miyam hozir biroz qizib ketdi (AI vaqtincha ishlamayapti). Birozdan keyin qayta urinib ko'r!";
+
+/** User-requested AI work must never end in silence: on failure send a short apology instead. */
+async function orApology(groupId: bigint, replyTo: number | undefined, fn: () => Promise<unknown>) {
+  try {
+    if ((await fn()) !== false) return;
+  } catch (e) {
+    logger.warn({ e: (e as Error).message, groupId: groupId.toString() }, "requested AI job failed");
+  }
+  await sendHtml(groupId, AI_BUSY, { replyTo }).catch(() => undefined);
+}
 
 export async function processAiJob(job: Job<AiJob>) {
   return runAiJob(job.data, job.timestamp);
@@ -44,7 +57,7 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
   }
   // memes are slow → own lock so text replies keep flowing
   if (d.type === "meme") {
-    await withLock(`meme:${groupId}`, () => createMeme(groupId, d.idea, d.replyTo), { ttlMs: 180_000 });
+    await withLock(`meme:${groupId}`, () => orApology(groupId, d.replyTo, () => createMeme(groupId, d.idea, d.replyTo)), { ttlMs: 180_000 });
     return;
   }
 
@@ -69,11 +82,11 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
       case "welcome":
         return welcome(groupId, d.userIds.map(BigInt));
       case "roast":
-        return roastUser(groupId, BigInt(d.targetId), BigInt(d.requestedBy), d.replyTo);
+        return orApology(groupId, d.replyTo, () => roastUser(groupId, BigInt(d.targetId), BigInt(d.requestedBy), d.replyTo));
       case "idle":
         return idlePing(groupId);
       case "prediction":
-        return prediction(groupId, d.replyTo);
+        return orApology(groupId, d.replyTo, () => prediction(groupId, d.replyTo));
       case "weekly_report":
         return weeklyReport(groupId);
     }

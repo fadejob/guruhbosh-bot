@@ -194,7 +194,7 @@ export async function idlePing(groupId: bigint) {
 }
 
 export async function prediction(groupId: bigint, replyTo?: number) {
-  await comicLine(groupId, "prediction", `Guruh a'zolaridan biri yoki butun guruh uchun kulgili, absurd, lekin guruh kontekstiga bog'liq "bashorat" qil. 1-2 gap, astrolog ohangida.`, { replyTo });
+  return comicLine(groupId, "prediction", `Guruh a'zolaridan biri yoki butun guruh uchun kulgili, absurd, lekin guruh kontekstiga bog'liq "bashorat" qil. 1-2 gap, astrolog ohangida.`, { replyTo });
 }
 
 export async function weeklyReport(groupId: bigint) {

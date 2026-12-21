@@ -234,8 +234,9 @@ export async function ingestNewMembers(m: TgMessage, bot: { id: number }) {
       update: { status: "member", joinedAt: new Date() },
     });
   }
+  if (m.from && !m.from.is_bot) await upsertUser(m.from);
   await prisma.message
-    .create({ data: { groupId, tgMessageId: m.message_id, userId: m.from ? BigInt(m.from.id) : null, kind: "service", text: `[guruhga qo'shildi: ${humans.map((u) => u.first_name).join(", ")}]` } })
+    .create({ data: { groupId, tgMessageId: m.message_id, userId: m.from && !m.from.is_bot ? BigInt(m.from.id) : null, kind: "service", text: `[guruhga qo'shildi: ${humans.map((u) => u.first_name).join(", ")}]` } })
     .catch(() => undefined);
   if (botAdded) return { botAdded: true, humans };
   if (humans.length) await enqueueAi({ type: "welcome", groupId: groupId.toString(), userIds: humans.map((u) => u.id.toString()) }, { jobId: `welcome-${groupId}-${m.message_id}` });

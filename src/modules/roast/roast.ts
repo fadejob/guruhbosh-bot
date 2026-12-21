@@ -39,12 +39,13 @@ export async function roastUser(groupId: bigint, targetId: bigint, requestedBy: 
     return;
   }
   const self = targetId === requestedBy;
-  await comicLine(
+  const ok = await comicLine(
     groupId,
     "roast",
     `${self ? "Foydalanuvchi o'zini roast qilishni so'radi (rozilik bor)." : `{{u:${requestedBy}}} so'rovi bilan`} {{u:${targetId}}} ni roast qil. ${ROAST_RULES}
 Uning guruhdagi gaplari va xotiradagi faktlardan foydalan. 2-3 gap, o'tkir va aniq.`,
     { replyTo, maxTokens: 400 },
   );
-  await prisma.usageLog.create({ data: { groupId, userId: requestedBy, action: "roast", detail: { target: targetId.toString() } } });
+  if (ok) await prisma.usageLog.create({ data: { groupId, userId: requestedBy, action: "roast", detail: { target: targetId.toString() } } });
+  return ok;
 }
