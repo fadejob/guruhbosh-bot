@@ -7,7 +7,14 @@ const schema = z.object({
   TELEGRAM_MODE: z.enum(["polling", "webhook"]).default("polling"),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
   PUBLIC_URL: z.string().optional(),
-  MISTRAL_API_KEY: z.string().min(10),
+  MISTRAL_API_KEY: z.string().default(""),
+  /** Comma-separated Groq keys, used round-robin (primary AI provider when set). */
+  GROQ_API_KEYS: z.string().default(""),
+  GROQ_CHAT_MODEL: z.string().default("openai/gpt-oss-120b"),
+  GROQ_VISION_MODEL: z.string().default("qwen/qwen3.8-27b"),
+  GROQ_TRANSCRIBE_MODEL: z.string().default("whisper-large-v3"),
+  /** local = API-free hashed embeddings; mistral = mistral-embed */
+  EMBED_PROVIDER: z.enum(["local", "mistral"]).default("local"),
   MISTRAL_CHAT_MODEL: z.string().default("mistral-medium-latest"),
   MISTRAL_FAST_MODEL: z.string().default("mistral-small-latest"),
   MISTRAL_VISION_MODEL: z.string().default("mistral-small-latest"),

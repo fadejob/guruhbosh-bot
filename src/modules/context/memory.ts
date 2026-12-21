@@ -6,7 +6,7 @@
  * Everything is keyed by groupId; no query ever crosses groups.
  */
 import { prisma, logger } from "../../lib/infra";
-import { embed } from "../ai/mistral";
+import { embed, embedMinScore } from "../ai/mistral";
 import { aiStructured, MemoryExtraction } from "../ai/schemas";
 import { PERSONA } from "../ai/persona";
 import { displayName, membersForPrompt, type MemberRef } from "../mentions/mentions";
@@ -77,7 +77,7 @@ export async function retrieveMemories(groupId: bigint, queryText: string, k = 8
     logger.warn({ e: (e as Error).message }, "embed failed, falling back to recent memories");
     scored = rows.slice(0, k).map((r) => ({ text: memoryText(r), score: 1 }));
   }
-  const top = scored.sort((a, b) => b.score - a.score).slice(0, k).filter((s) => s.score > 0.55 || s.score === 1);
+  const top = scored.sort((a, b) => b.score - a.score).slice(0, k).filter((s) => s.score > embedMinScore() || s.score === 1);
   const ids = top.map((t) => t.gmId).filter((x): x is bigint => !!x);
   if (ids.length) await prisma.groupMemory.updateMany({ where: { id: { in: ids }, groupId }, data: { lastUsedAt: new Date() } });
   return top.map((t) => t.text);
