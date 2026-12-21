@@ -121,10 +121,31 @@ async function request(
   throw lastErr;
 }
 
-export async function chat(
-  messages: ChatMessage[],
-  opts: { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number } = {},
-): Promise<ChatResult> {
+type ChatOpts = { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number };
+
+export async function chat(messages: ChatMessage[], opts: ChatOpts = {}): Promise<ChatResult> {
+  try {
+    return await chatOnce(messages, opts);
+  } catch (e) {
+    // Groq free tier: a request bigger than the per-minute token budget fails with 413 → shrink context once
+    if (!/ 413:/.test((e as Error).message ?? "")) throw e;
+    logger.warn("AI request too large, retrying with trimmed context");
+    return chatOnce(shrinkMessages(messages), { ...opts, maxTokens: Math.min(opts.maxTokens ?? 600, 600) });
+  }
+}
+
+/** Cut the longest text message to its last 45% (recent context matters most). */
+export function shrinkMessages(messages: ChatMessage[]): ChatMessage[] {
+  let idx = -1;
+  messages.forEach((m, i) => {
+    if (typeof m.content === "string" && (idx < 0 || m.content.length > (messages[idx].content as string).length)) idx = i;
+  });
+  if (idx < 0) return messages;
+  const c = messages[idx].content as string;
+  return messages.map((m, i) => (i === idx ? ({ ...m, content: "…" + c.slice(Math.floor(c.length * 0.55)) } as ChatMessage) : m));
+}
+
+async function chatOnce(messages: ChatMessage[], opts: ChatOpts): Promise<ChatResult> {
   const groq = useGroq();
   const model = opts.model ?? (groq ? env().GROQ_CHAT_MODEL : env().MISTRAL_CHAT_MODEL);
   const hasImage = messages.some((m) => Array.isArray(m.content));
@@ -140,7 +161,7 @@ export async function chat(
       messages: groq ? messages.map((m) => toOpenAiMessage(m)) : messages,
       temperature: opts.temperature ?? 0.8,
       ...(groq
-        ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? 1000 : 0) } // reasoning tokens count too
+        ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? 700 : 0) } // reasoning tokens count too
         : { max_tokens: opts.maxTokens ?? 600 }),
       ...(reasoning ? { reasoning_effort: "medium", include_reasoning: false } : {}),
       ...(groq && !reasoning && !hasImage ? { reasoning_effort: "none" } : {}),

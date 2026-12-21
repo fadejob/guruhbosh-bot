@@ -106,6 +106,9 @@ export async function historyProfile(groupId: bigint): Promise<string> {
   return `Guruh tarixi (${fmt(range._min.sentAt)} — ${fmt(range._max.sentAt)}, ${total} ta xabar). Eng faollar: ${people}.`;
 }
 
+/** Messages per digest call; sized for the Groq free tier (8k tokens/minute per key). */
+export const DIGEST_CHUNK = 70;
+
 const ImportDigest = z.object({
   summary: z.string().max(1500),
   topic: z.string().max(150),
@@ -146,7 +149,7 @@ export async function digestImported(groupId: bigint, maxChunks = process.env.JO
   const aliasMap = new Map(aliases.map((a) => [a.name.toLowerCase(), a.userId]));
   for (let c = 0; c < maxChunks; c++) {
     if (!aiAvailable()) break;
-    const chunk = await prisma.importedMessage.findMany({ where: { groupId, processed: false }, orderBy: { sentAt: "asc" }, take: 150 });
+    const chunk = await prisma.importedMessage.findMany({ where: { groupId, processed: false }, orderBy: { sentAt: "asc" }, take: DIGEST_CHUNK });
     if (!chunk.length) break;
     await transcribeImportedVoices(chunk.map((m) => m.id));
     const fresh = await prisma.importedMessage.findMany({ where: { id: { in: chunk.map((m) => m.id) } }, orderBy: { sentAt: "asc" } });
@@ -163,11 +166,12 @@ export async function digestImported(groupId: bigint, maxChunks = process.env.JO
           content: `Sen do'stlar guruhining eski yozishmalarini o'qib, kelajakda hazil qilish uchun xotira yig'yapsan. JSON qaytar:
 {"summary":"bu davrda nima bo'ldi","topic":"asosiy mavzu","memories":[{"about":"ism yoki null","type":"event|inside_joke|topic|style|fact|interest|habit|relation","content":"..."}],"humor_style":"guruh hazil uslubi"}
 Qoidalar: ichki hazillar, laqablar, takrorlanuvchi mavzular, kim nimaga qiziqadi, kulgili voqealar — eng qimmatli. "about" — yozishmadagi ism aynan.
-Telefon, manzil, pul, sog'liq, parol, intim va shaxsiy sirlarni YOZMA. Taxminlarni fakt deb yozma.`,
+Telefon, manzil, pul, sog'liq, parol, intim va shaxsiy sirlarni YOZMA. Taxminlarni fakt deb yozma.
+Barcha matnlarni (summary, topic, content, humor_style) faqat O'ZBEK tilida yoz.`,
         },
         { role: "user", content: transcript },
       ],
-      { maxTokens: 1800, temperature: 0.2, timeoutMs: 60_000 },
+      { maxTokens: 1200, temperature: 0.2, timeoutMs: 60_000 },
     );
 
     await prisma.conversation.create({

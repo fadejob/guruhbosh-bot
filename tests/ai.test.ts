@@ -33,3 +33,14 @@ describe("local embeddings", () => {
     expect(localEmbed("salom").length).toBe(1024);
   });
 });
+
+describe("shrinkMessages", () => {
+  it("trims only the longest text message, keeping its tail", async () => {
+    const { shrinkMessages } = await import("../src/modules/ai/mistral");
+    const long = "a".repeat(100) + "TAIL";
+    const out = shrinkMessages([{ role: "system", content: "short" }, { role: "user", content: long }]);
+    expect(out[0].content).toBe("short");
+    expect((out[1].content as string).length).toBeLessThan(long.length);
+    expect((out[1].content as string).endsWith("TAIL")).toBe(true);
+  });
+});
