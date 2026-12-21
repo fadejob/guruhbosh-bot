@@ -1,0 +1,253 @@
+/**
+ * Update pipeline: dedupe → persist → identify user/group → update context →
+ * route to games → decide whether AI should react → enqueue.
+ * Bot's own messages and other bots are never used as AI triggers.
+ */
+import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
+import { prisma, logger } from "../../lib/infra";
+import { kvIncr } from "../../lib/kv";
+import { enqueueAi } from "../../queue/queues";
+import { getSettings, isQuietTime, ambientChance, ambientCooldownSec } from "../admin/settings";
+import { redact, rateLimit } from "../moderation/moderation";
+import { onMessageXp } from "../scoring/xp";
+import { gameOnMessage } from "../games/engine";
+import { SUMMARIZE_EVERY } from "../context/memory";
+import { sendHtml } from "./api";
+import { escapeHtml } from "../mentions/mentions";
+import { linkImports } from "../history/history";
+import { env } from "../../lib/env";
+
+/** Returns true the first time an update id is seen (Redis fast path + DB unique key). */
+export async function firstTimeUpdate(updateId: number, type: string, groupId?: bigint): Promise<boolean> {
+  try {
+    await prisma.botEvent.create({ data: { updateId: BigInt(updateId), type, groupId: groupId ?? null } });
+    return true;
+  } catch {
+    return false; // unique violation → already processed (e.g. Redis was flushed)
+  }
+}
+
+export async function upsertUser(u: TgUser) {
+  return prisma.user.upsert({
+    where: { id: BigInt(u.id) },
+    create: { id: BigInt(u.id), username: u.username ?? null, firstName: u.first_name, lastName: u.last_name ?? null, isBot: u.is_bot },
+    update: { username: u.username ?? null, firstName: u.first_name, lastName: u.last_name ?? null },
+  });
+}
+
+export async function upsertGroup(chat: Chat) {
+  const title = "title" in chat && chat.title ? chat.title : "guruh";
+  const g = await prisma.group.upsert({
+    where: { id: BigInt(chat.id) },
+    create: { id: BigInt(chat.id), title },
+    update: { title, isActive: true },
+  });
+  await getSettings(g.id);
+  const linkedNow = await linkImports(g.id, title).catch(() => 0);
+  if (linkedNow) await enqueueAi({ type: "import_digest", groupId: g.id.toString() }, { jobId: `digest-${g.id}-${Date.now()}` });
+  return g;
+}
+
+export async function upsertMember(groupId: bigint, userId: bigint, status = "member") {
+  return prisma.groupMember.upsert({
+    where: { groupId_userId: { groupId, userId } },
+    create: { groupId, userId, status },
+    update: { lastSeenAt: new Date(), ...(status !== "member" ? { status } : {}), messageCount: { increment: 1 } },
+  });
+}
+
+export function messageKind(m: TgMessage): string {
+  if (m.text) return "text";
+  if (m.photo) return "photo";
+  if (m.sticker) return "sticker";
+  if (m.voice || m.audio) return "voice";
+  if (m.video || m.video_note || m.animation) return "video";
+  if (m.document) return "document";
+  return "service";
+}
+
+export function messageText(m: TgMessage): string {
+  if (m.text) return m.text;
+  if (m.sticker) return `[stiker ${m.sticker.emoji ?? ""}]`;
+  if (m.caption) return m.caption;
+  if (m.photo) return "[rasm]";
+  if (m.voice) return "[ovozli xabar]";
+  if (m.video_note) return "[dumaloq video]";
+  if (m.video) return "[video]";
+  if (m.animation) return "[gif]";
+  if (m.document) return `[fayl ${m.document.file_name ?? ""}]`;
+  return "";
+}
+
+export interface IngestResult {
+  stored: boolean;
+  mentionedBot: boolean;
+  replyToBot: boolean;
+  consumedByGame: boolean;
+}
+
+/** Handle a normal group message (not a command). */
+export function voiceBots(): string[] {
+  return env()
+    .VOICE_BOTS.split(",")
+    .map((s) => s.trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean);
+}
+
+/** Voice clip sent through a voice-clip bot (inline "via @ovozqanibot" or posted by it). */
+export function voiceClipSource(m: TgMessage, botId: number): string | null {
+  if (!m.voice && !m.audio) return null;
+  const via = m.via_bot?.username?.toLowerCase() ?? (m.from?.is_bot && m.from.id !== botId ? m.from.username?.toLowerCase() : undefined);
+  return via && voiceBots().includes(via) ? via : null;
+}
+
+export async function recordVoiceClip(groupId: bigint, m: TgMessage, via: string) {
+  const f = m.voice ?? m.audio!;
+  return prisma.voiceClip.upsert({
+    where: { groupId_fileUniqueId: { groupId, fileUniqueId: f.file_unique_id } },
+    create: { groupId, fileUniqueId: f.file_unique_id, fileId: f.file_id, viaBot: via, duration: f.duration ?? 0 },
+    update: { uses: { increment: 1 }, fileId: f.file_id, lastUsedAt: new Date() },
+  });
+}
+
+export async function ingestGroupMessage(m: TgMessage, bot: { id: number; username: string }): Promise<IngestResult> {
+  const res: IngestResult = { stored: false, mentionedBot: false, replyToBot: false, consumedByGame: false };
+  const clipVia = voiceClipSource(m, bot.id);
+  if (clipVia && m.from?.is_bot) {
+    // the voice bot posted itself: learn the clip, never trigger AI (no bot↔bot loops)
+    const groupId = BigInt(m.chat.id);
+    await upsertGroup(m.chat);
+    const clip = await recordVoiceClip(groupId, m, clipVia);
+    await enqueueAi({ type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: "clip_only", media: { kind: "voice", fileId: clip.fileId, clipId: clip.id.toString() } }, { jobId: `clip-${groupId}-${m.message_id}` });
+    return res;
+  }
+  if (!m.from || m.from.is_bot) return res; // ignore bots (incl. ourselves) → no loops
+  const groupId = BigInt(m.chat.id);
+  const group = await upsertGroup(m.chat);
+  const user = await upsertUser(m.from);
+  const member = await upsertMember(groupId, user.id);
+  const clip = clipVia ? await recordVoiceClip(groupId, m, clipVia) : null;
+  const text = clip ? `[ovozli mem @${clipVia}]${clip.transcript ? ` "${clip.transcript}"` : ""}` : redact(messageText(m));
+  const kind = messageKind(m);
+
+  await prisma.message
+    .create({
+      data: { groupId, tgMessageId: m.message_id, userId: user.id, kind, text, replyToTgId: m.reply_to_message?.message_id ?? null },
+    })
+    .catch(() => undefined); // unique (groupId,tgMessageId) → duplicate
+  res.stored = true;
+  await prisma.group.update({ where: { id: group.id }, data: { lastMessageAt: new Date() } });
+
+  const lvl = await onMessageXp(groupId, user.id, m.text ?? null).catch(() => null);
+  if (lvl?.leveledUp) await sendHtml(groupId, `🎉 ${escapeHtml(user.firstName)} ${lvl.level}-levelga chiqdi!`).catch(() => undefined);
+
+  // periodic summarisation into long-term memory
+  const cnt = await kvIncr(`msgcount:${groupId}`);
+  if (cnt % SUMMARIZE_EVERY === 0) await enqueueAi({ type: "summarize", groupId: groupId.toString() }, { jobId: `sum-${groupId}-${cnt}` });
+
+  const lower = (m.text ?? m.caption ?? "").toLowerCase();
+  res.mentionedBot =
+    lower.includes(`@${bot.username.toLowerCase()}`) ||
+    /\b(guruhbosh|kuldir)\b/i.test(lower) ||
+    !!m.entities?.some((e) => e.type === "text_mention" && e.user?.id === bot.id);
+  res.replyToBot = m.reply_to_message?.from?.id === bot.id;
+
+  // games first
+  if (m.text && !res.mentionedBot) {
+    res.consumedByGame = await gameOnMessage(groupId, {
+      tgMessageId: m.message_id,
+      userId: user.id,
+      firstName: user.firstName,
+      text: m.text,
+      replyToTgId: m.reply_to_message?.message_id,
+    }).catch((e) => {
+      logger.warn({ e: (e as Error).message }, "game onMessage failed");
+      return false;
+    });
+    if (res.consumedByGame) return res;
+  }
+
+  // muted by admin → still stored, never triggers the bot
+  if (member.mutedUntil && member.mutedUntil > new Date()) return res;
+
+  const settings = await getSettings(groupId);
+  const direct = res.mentionedBot || res.replyToBot;
+  if (direct) {
+    if (!(await rateLimit(`direct:${groupId}:${user.id}`, 6, 60))) return res; // per-user spam guard
+    if (!(await rateLimit(`direct:${groupId}`, 20, 60))) return res; // per-group guard
+    await enqueueAi(
+      { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
+      { jobId: `reply-${groupId}-${m.message_id}`, priority: 1 },
+    );
+    return res;
+  }
+
+  // media handling (voice → transcription, photo → description) is done in the worker; only text drives ambient decisions
+  const voiceId = m.voice?.file_id ?? m.audio?.file_id;
+  const photoId = m.photo ? [...m.photo].sort((a, b) => b.width - a.width).find((p) => p.width <= 1280)?.file_id ?? m.photo[0].file_id : undefined;
+  if ((voiceId && (m.voice?.duration ?? 0) <= 300) || photoId) {
+    await enqueueAi(
+      {
+        type: "reply",
+        groupId: groupId.toString(),
+        tgMessageId: m.message_id,
+        reason: "media",
+        media: voiceId
+          ? { kind: "voice", fileId: voiceId, ...(clip ? { clipId: clip.id.toString() } : {}) }
+          : { kind: "photo", fileId: photoId!, caption: m.caption },
+      },
+      { jobId: `media-${groupId}-${m.message_id}` },
+    );
+    return res;
+  }
+
+  if (await shouldAmbient(groupId, settings)) {
+    await enqueueAi(
+      { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: "ambient" },
+      { jobId: `amb-${groupId}-${m.message_id}`, delay: 1500, priority: 5 },
+    );
+  }
+  return res;
+}
+
+/** Cheap gate before spending an AI call on an unsolicited reaction. */
+export async function shouldAmbient(groupId: bigint, settings: Awaited<ReturnType<typeof getSettings>>): Promise<boolean> {
+  if (!settings.autoJokes || settings.activityLevel === 0 || isQuietTime(settings)) return false;
+  const group = await prisma.group.findUnique({ where: { id: groupId } });
+  const since = group?.lastBotMessageAt ? (Date.now() - group.lastBotMessageAt.getTime()) / 1000 : Infinity;
+  if (since < ambientCooldownSec(settings.activityLevel)) return false;
+  if (Math.random() > ambientChance(settings.activityLevel)) return false;
+  return rateLimit(`auto:${groupId}`, settings.autoMsgPerHour, 3600);
+}
+
+/** New members joined. */
+export async function ingestNewMembers(m: TgMessage, bot: { id: number }) {
+  const groupId = BigInt(m.chat.id);
+  await upsertGroup(m.chat);
+  const humans = (m.new_chat_members ?? []).filter((u) => !u.is_bot);
+  const botAdded = (m.new_chat_members ?? []).some((u) => u.id === bot.id);
+  for (const u of humans) {
+    await upsertUser(u);
+    await prisma.groupMember.upsert({
+      where: { groupId_userId: { groupId, userId: BigInt(u.id) } },
+      create: { groupId, userId: BigInt(u.id) },
+      update: { status: "member", joinedAt: new Date() },
+    });
+  }
+  await prisma.message
+    .create({ data: { groupId, tgMessageId: m.message_id, userId: m.from ? BigInt(m.from.id) : null, kind: "service", text: `[guruhga qo'shildi: ${humans.map((u) => u.first_name).join(", ")}]` } })
+    .catch(() => undefined);
+  if (botAdded) return { botAdded: true, humans };
+  if (humans.length) await enqueueAi({ type: "welcome", groupId: groupId.toString(), userIds: humans.map((u) => u.id.toString()) }, { jobId: `welcome-${groupId}-${m.message_id}` });
+  return { botAdded: false, humans };
+}
+
+export async function ingestLeftMember(m: TgMessage) {
+  const u = m.left_chat_member;
+  if (!u) return;
+  const groupId = BigInt(m.chat.id);
+  await prisma.groupMember.updateMany({ where: { groupId, userId: BigInt(u.id) }, data: { status: "left" } });
+  await prisma.message
+    .create({ data: { groupId, tgMessageId: m.message_id, userId: null, kind: "service", text: `[${u.first_name} guruhni tark etdi]` } })
+    .catch(() => undefined);
+}

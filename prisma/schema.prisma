@@ -1,0 +1,401 @@
+// GURUHBOSH — PostgreSQL schema (Supabase)
+// Every group-scoped table carries groupId so contexts never leak between groups.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id          BigInt   @id // Telegram user id
+  username    String?
+  firstName   String
+  lastName    String?
+  isBot       Boolean  @default(false)
+  roastOptOut Boolean  @default(false) // user does not want to be roasted
+  profilingOptOut Boolean @default(false) // user does not want memories about them
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  memberships GroupMember[]
+  messages    Message[]
+  memories    UserMemory[]
+  scores      UserScore[]
+
+  @@map("users")
+}
+
+model Group {
+  id          BigInt   @id // Telegram chat id
+  title       String
+  description String?
+  humorStyle  String?  // learned humor style of the group
+  isActive    Boolean  @default(true)
+  lastMessageAt DateTime?
+  lastBotMessageAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  settings      GroupSettings?
+  members       GroupMember[]
+  messages      Message[]
+  conversations Conversation[]
+  memories      GroupMemory[]
+  userMemories  UserMemory[]
+  games         Game[]
+  media         GeneratedMedia[]
+  interactions  AiInteraction[]
+  events        ScheduledEvent[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId     BigInt
+  userId      BigInt
+  status      String   @default("member") // member | admin | creator | left
+  mutedUntil  DateTime? // admin "temporary restriction" from bot interactions
+  joinedAt    DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  messageCount Int     @default(0)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@map("group_members")
+}
+
+model GroupSettings {
+  groupId        BigInt  @id
+  activityLevel  Int     @default(2) // 0 off .. 3 very active
+  autoJokes      Boolean @default(true)
+  welcomeNew     Boolean @default(true)
+  roastEnabled   Boolean @default(true)
+  memesEnabled   Boolean @default(true)
+  gamesEnabled   Boolean @default(true)
+  quietStart     Int?    // hour 0-23 (Asia/Tashkent)
+  quietEnd       Int?
+  autoMsgPerHour Int     @default(6)
+  memoryEnabled  Boolean @default(true)
+  language       String  @default("uz")
+  timezone       String  @default("Asia/Tashkent")
+  updatedAt      DateTime @updatedAt
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@map("group_settings")
+}
+
+model Message {
+  id          BigInt   @id @default(autoincrement())
+  groupId     BigInt
+  tgMessageId Int
+  userId      BigInt?
+  kind        String   // text | photo | sticker | voice | video | document | service
+  text        String?  // text, caption, transcription or image description
+  replyToTgId Int?
+  fromBot     Boolean  @default(false)
+  summarized  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([groupId, tgMessageId])
+  @@index([groupId, createdAt])
+  @@index([groupId, summarized])
+  @@map("messages")
+}
+
+model Conversation {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  topic     String
+  summary   String
+  fromMsgId BigInt
+  toMsgId   BigInt
+  createdAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+  @@map("conversations")
+}
+
+model GroupMemory {
+  id         BigInt   @id @default(autoincrement())
+  groupId    BigInt
+  type       String   // event | inside_joke | topic | style | fact
+  content    String
+  weight     Float    @default(1)
+  verified   Boolean  @default(false) // only true when confirmed by group/admin
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime?
+
+  group     Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  embedding MemoryEmbedding?
+
+  @@index([groupId, type])
+  @@map("group_memories")
+}
+
+model UserMemory {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt   // user memories are per group too
+  userId    BigInt
+  type      String   // interest | habit | relation | stated_fact | trait_guess
+  content   String
+  source    String   @default("stated") // stated (user said it) | inferred (AI guess, never a fact)
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  group     Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  embedding MemoryEmbedding?
+
+  @@index([groupId, userId])
+  @@map("user_memories")
+}
+
+model MemoryEmbedding {
+  id            BigInt  @id @default(autoincrement())
+  groupId       BigInt
+  groupMemoryId BigInt? @unique
+  userMemoryId  BigInt? @unique
+  vector        Float[] // mistral-embed, 1024 dims, unit-normalised
+
+  groupMemory GroupMemory? @relation(fields: [groupMemoryId], references: [id], onDelete: Cascade)
+  userMemory  UserMemory?  @relation(fields: [userMemoryId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@map("memory_embeddings")
+}
+
+model AiInteraction {
+  id         BigInt   @id @default(autoincrement())
+  groupId    BigInt
+  kind       String   // reply | proactive | welcome | roast | meme | game | summary | idle
+  model      String
+  promptTokens Int    @default(0)
+  completionTokens Int @default(0)
+  latencyMs  Int
+  output     String?
+  textHash   String?  // to avoid repeating jokes
+  success    Boolean  @default(true)
+  error      String?
+  createdAt  DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+  @@index([groupId, textHash])
+  @@map("ai_interactions")
+}
+
+model GeneratedMedia {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  kind      String   // meme | poster | roast_art
+  idea      String
+  prompt    String
+  caption   String?
+  storageKey String
+  ideaHash  String
+  tgFileId  String?
+  createdAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, ideaHash])
+  @@map("generated_media")
+}
+
+model Game {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  type      String
+  status    String   @default("active") // active | finished | cancelled
+  state     Json
+  startedBy BigInt?
+  winnerId  BigInt?
+  endsAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  group        Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  participants GameParticipant[]
+  votes        Vote[]
+
+  @@index([groupId, status])
+  @@map("games")
+}
+
+model GameParticipant {
+  gameId  BigInt
+  userId  BigInt
+  score   Int     @default(0)
+  data    Json?
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, userId])
+  @@map("game_participants")
+}
+
+model Vote {
+  id        BigInt   @id @default(autoincrement())
+  gameId    BigInt
+  voterId   BigInt
+  choice    String
+  createdAt DateTime @default(now())
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, voterId])
+  @@map("votes")
+}
+
+model UserScore {
+  groupId     BigInt
+  userId      BigInt
+  xp          Int @default(0)
+  level       Int @default(1)
+  wins        Int @default(0)
+  gamesPlayed Int @default(0)
+  roastWins   Int @default(0)
+  roastLosses Int @default(0)
+  messages    Int @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@map("user_scores")
+}
+
+model XpEvent {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  userId    BigInt
+  amount    Int
+  reason    String
+  createdAt DateTime @default(now())
+
+  @@index([groupId, createdAt])
+  @@map("xp_events")
+}
+
+model ScheduledEvent {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  kind      String   // idle_ping | weekly_report | prediction
+  runAt     DateTime
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, kind, runAt])
+  @@map("scheduled_events")
+}
+
+model BotEvent {
+  updateId  BigInt   @id // Telegram update_id — dedupe key
+  type      String
+  groupId   BigInt?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("bot_events")
+}
+
+model UsageLog {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt?
+  userId    BigInt?
+  action    String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([groupId, createdAt])
+  @@map("usage_logs")
+}
+
+/// Chat history imported from Telegram Desktop HTML exports. Linked to a group by title or /tarix_ulash.
+model ImportedMessage {
+  id         BigInt   @id @default(autoincrement())
+  importKey  String   // export folder name
+  groupTitle String
+  groupId    BigInt?
+  hash       String   @unique // dedupe across overlapping exports
+  sourceId   String   // message id inside the export
+  fromName   String?
+  sentAt     DateTime
+  kind       String   // text | photo | voice | video | sticker | file | service
+  text       String?
+  replyToSourceId String?
+  mediaPath  String?  // copied media (voice) for later transcription
+  mediaData  Bytes?   // voice bytes kept in the DB so serverless workers can transcribe them
+  processed  Boolean  @default(false) // digested into long-term memory
+  createdAt  DateTime @default(now())
+
+  @@index([groupTitle])
+  @@index([groupId, processed, sentAt])
+  @@map("imported_messages")
+}
+
+/// Export display name → Telegram user (names only exist in HTML exports).
+model MemberAlias {
+  groupId  BigInt
+  name     String
+  userId   BigInt?
+  messages Int     @default(0)
+
+  @@id([groupId, name])
+  @@map("member_aliases")
+}
+
+/// Voice clips seen in a group (e.g. sent via @ovozqanibot). file_id is reusable by our bot.
+model VoiceClip {
+  id           BigInt   @id @default(autoincrement())
+  groupId      BigInt
+  fileUniqueId String
+  fileId       String
+  viaBot       String?
+  transcript   String?
+  duration     Int      @default(0)
+  uses         Int      @default(1)
+  botUses      Int      @default(0)
+  lastUsedAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  @@unique([groupId, fileUniqueId])
+  @@index([groupId, uses])
+  @@map("voice_clips")
+}
+
+/// Small key-value store with TTL (locks, counters, cooldowns, caches). Works on serverless without Redis.
+model Kv {
+  key       String    @id
+  value     String
+  expiresAt DateTime?
+
+  @@index([expiresAt])
+  @@map("kv")
+}
+
+/// Sliding-window rate limiter hits.
+model RateHit {
+  id  BigInt   @id @default(autoincrement())
+  key String
+  at  DateTime @default(now())
+
+  @@index([key, at])
+  @@map("rate_hits")
+}

@@ -1,0 +1,82 @@
+/** AI job processor: one place that maps job types to module functions, serialised per group. */
+import type { Job } from "bullmq";
+import { withLock, logger } from "../lib/infra";
+import type { AiJob } from "../queue/queues";
+import { handleReply, welcome, idlePing, prediction, weeklyReport } from "../modules/comedian/engine";
+import { enrichMedia, mentionsBot } from "../modules/comedian/media";
+import { createMeme } from "../modules/memes/meme";
+import { roastUser } from "../modules/roast/roast";
+import { summarizeGroup } from "../modules/context/memory";
+import { gameOnTimer } from "../modules/games/engine";
+import { tick } from "../modules/scheduler/scheduler";
+import { getSettings } from "../modules/admin/settings";
+import { digestImported } from "../modules/history/history";
+import { shouldAmbient } from "../modules/telegram/ingest";
+
+export async function processAiJob(job: Job<AiJob>) {
+  return runAiJob(job.data, job.timestamp);
+}
+
+/** Transport-independent job runner (BullMQ worker or serverless /api/jobs). */
+export async function runAiJob(d: AiJob, enqueuedAt: number) {
+  if (d.type === "tick") return tick();
+  const groupId = BigInt(d.groupId);
+  const started = Date.now();
+
+  // game timers must not wait behind slow AI work (memes): separate lock namespace inside engine
+  if (d.type === "game_ai") {
+    await gameOnTimer(BigInt(d.gameId), groupId, d.action, d.payload);
+    return;
+  }
+  // summarisation is background work; keep it out of the reply lock
+  if (d.type === "summarize") {
+    const n = await withLock(`sum:${groupId}`, () => summarizeGroup(groupId), { waitMs: 5000 }).catch(() => 0);
+    logger.info({ groupId: d.groupId, n }, "summarized");
+    return;
+  }
+  if (d.type === "import_digest") {
+    const n = await withLock(`digest:${groupId}`, () => digestImported(groupId), { waitMs: 2000, ttlMs: 600_000 }).catch((e) => {
+      logger.warn({ e: (e as Error).message }, "import digest failed");
+      return 0;
+    });
+    logger.info({ groupId: d.groupId, n }, "imported history digested");
+    return;
+  }
+  // memes are slow → own lock so text replies keep flowing
+  if (d.type === "meme") {
+    await withLock(`meme:${groupId}`, () => createMeme(groupId, d.idea, d.replyTo), { ttlMs: 180_000 });
+    return;
+  }
+
+  await withLock(`ai:${groupId}`, async () => {
+    switch (d.type) {
+      case "reply": {
+        if (d.reason === "clip_only" && d.media) {
+          await enrichMedia(groupId, d.tgMessageId, d.media);
+          return;
+        }
+        if (d.reason === "media" && d.media) {
+          const text = await enrichMedia(groupId, d.tgMessageId, d.media);
+          if (!text) return;
+          if (await mentionsBot(text)) return handleReply(groupId, d.tgMessageId, "mention");
+          if (await shouldAmbient(groupId, await getSettings(groupId))) return handleReply(groupId, d.tgMessageId, "media");
+          return;
+        }
+        // drop stale ambient jobs (conversation moved on)
+        if (d.reason === "ambient" && Date.now() - enqueuedAt > 60_000) return;
+        return handleReply(groupId, d.tgMessageId, d.reason as "mention" | "reply_to_bot" | "ambient");
+      }
+      case "welcome":
+        return welcome(groupId, d.userIds.map(BigInt));
+      case "roast":
+        return roastUser(groupId, BigInt(d.targetId), BigInt(d.requestedBy), d.replyTo);
+      case "idle":
+        return idlePing(groupId);
+      case "prediction":
+        return prediction(groupId, d.replyTo);
+      case "weekly_report":
+        return weeklyReport(groupId);
+    }
+  });
+  logger.info({ type: d.type, groupId: d.groupId, ms: Date.now() - started }, "ai job done");
+}

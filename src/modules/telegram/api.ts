@@ -1,0 +1,94 @@
+/** Thin wrapper over the Telegram Bot API for outgoing messages. All bot output goes through here. */
+import { Api, InputFile } from "grammy";
+import { autoRetry } from "@grammyjs/auto-retry";
+import { env } from "../../lib/env";
+import { prisma, logger } from "../../lib/infra";
+
+let api: Api | null = null;
+export function tg(): Api {
+  if (!api) {
+    api = new Api(env().TELEGRAM_BOT_TOKEN);
+    api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
+  }
+  return api;
+}
+
+let me: { id: number; username: string } | null = null;
+export async function botInfo(): Promise<{ id: number; username: string }> {
+  if (!me) {
+    const r = await tg().getMe();
+    me = { id: r.id, username: r.username ?? "" };
+  }
+  return me;
+}
+
+async function recordBotMessage(groupId: bigint, tgMessageId: number, text: string, kind = "text", replyTo?: number) {
+  const b = await botInfo();
+  await prisma.message
+    .create({
+      data: { groupId, tgMessageId, userId: BigInt(b.id), kind, text: text.slice(0, 2000), fromBot: true, replyToTgId: replyTo ?? null },
+    })
+    .catch(() => undefined);
+  await prisma.group.update({ where: { id: groupId }, data: { lastBotMessageAt: new Date() } }).catch(() => undefined);
+}
+
+/** Send HTML text to a group and persist it (as bot message — never re-fed as a trigger). */
+export async function sendHtml(
+  groupId: bigint,
+  html: string,
+  opts: { replyTo?: number; plainForLog?: string; keyboard?: { text: string; data: string }[][] } = {},
+) {
+  try {
+    const m = await tg().sendMessage(groupId.toString(), html, {
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...(opts.replyTo ? { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } } : {}),
+      ...(opts.keyboard
+        ? { reply_markup: { inline_keyboard: opts.keyboard.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) } }
+        : {}),
+    });
+    await recordBotMessage(groupId, m.message_id, opts.plainForLog ?? html.replace(/<[^>]+>/g, ""), "text", opts.replyTo);
+    return m;
+  } catch (e) {
+    logger.error({ e: (e as Error).message, groupId: groupId.toString() }, "sendHtml failed");
+    throw e;
+  }
+}
+
+export async function sendPhoto(groupId: bigint, photo: Buffer, captionHtml: string, replyTo?: number) {
+  const m = await tg().sendPhoto(groupId.toString(), new InputFile(photo, "meme.jpg"), {
+    caption: captionHtml,
+    parse_mode: "HTML",
+    ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+  });
+  await recordBotMessage(groupId, m.message_id, `[meme] ${captionHtml.replace(/<[^>]+>/g, "")}`, "photo", replyTo);
+  return m;
+}
+
+export async function sendVoice(groupId: bigint, fileId: string, label: string, replyTo?: number) {
+  const m = await tg().sendVoice(groupId.toString(), fileId, {
+    ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+  });
+  await recordBotMessage(groupId, m.message_id, `[ovozli mem] ${label}`, "voice", replyTo);
+  return m;
+}
+
+export async function typing(groupId: bigint, action: "typing" | "upload_photo" = "typing") {
+  await tg().sendChatAction(groupId.toString(), action).catch(() => undefined);
+}
+
+export async function isGroupAdmin(groupId: bigint, userId: number | bigint): Promise<boolean> {
+  try {
+    const m = await tg().getChatMember(groupId.toString(), Number(userId));
+    return m.status === "administrator" || m.status === "creator";
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadFile(fileId: string): Promise<Buffer> {
+  const f = await tg().getFile(fileId);
+  const res = await fetch(`https://api.telegram.org/file/bot${env().TELEGRAM_BOT_TOKEN}/${f.file_path}`);
+  if (!res.ok) throw new Error(`telegram file download ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
