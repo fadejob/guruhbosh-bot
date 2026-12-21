@@ -1,0 +1,13 @@
+# Scheduler heartbeat for the serverless deployment (idle pings, weekly report, memory digest).
+# The endpoint is idempotent, so no secret is needed.
+name: scheduler-tick
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: curl -fsS --max-time 60 https://guruhbosh-bot.vercel.app/api/cron/tick
