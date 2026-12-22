@@ -12,6 +12,8 @@ import { isOver } from "./rules/pong";
 import type { AnyGame, RoomGame } from "./rules/types";
 import { MODES, free, result } from "./rules/xo";
 
+/** Mark at the end of `runKey`: a duel of two members that the bot has announced. */
+export const HOSTED = ":d";
 export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai"];
 const LEVEL_POINTS = [5, 10, 15];
 const DRAWN = 5; // a draw against the computer
@@ -19,8 +21,8 @@ const TRIED = 2; // a game played to its end and lost
 
 /** Points of one player for a finished room game. */
 export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
+  if (people < 2) return won ? 15 : draw ? 5 : 3; // alone with computer players
   if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
-  if (people < 2) return won ? 15 : 3; // alone with computer players
   if (draw) return 10;
   if (!won) return 5;
   if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));
@@ -37,10 +39,14 @@ export async function soloLeft(gid: bigint, uid: bigint): Promise<number> {
 }
 
 /** Tell the bot in the group how a game against it ended; it decides itself whether to say something. */
-export const tellRival = (gid: bigint, uid: bigint, game: string, outcome: Outcome, run: string, replyTo?: number) =>
+export const tellRival = (gid: bigint, uid: bigint, game: string, outcome: Outcome, run: string, called = false) =>
   after(() =>
-    enqueueAi({ type: "rival_result", groupId: gid.toString(), userId: uid.toString(), game, outcome, replyTo }, { jobId: `rival-${run}` }).catch((e) => logger.warn({ e: (e as Error).message }, "rival not told")),
+    enqueueAi({ type: "rival_result", groupId: gid.toString(), userId: uid.toString(), game, outcome, called }, { jobId: `rival-${run}` }).catch((e) => logger.warn({ e: (e as Error).message }, "rival not told")),
   );
+
+/** Games without the bot reach it too: it watches everything and may drop a word. */
+export const tellWatcher = (gid: bigint, game: string, winners: string[], losers: string[], run: string, score?: number) =>
+  after(() => enqueueAi({ type: "watched", groupId: gid.toString(), game, winners, losers, score }, { jobId: `watched-${run}` }).catch((e) => logger.warn({ e: (e as Error).message }, "rival not told")));
 
 /** Work out what a solo game was worth from its moves; the phone's own claim is never trusted where it can be replayed. */
 export function judgeSolo(game: string, p: Record<string, any>): { score: number; won: boolean; points: number; rival: Outcome | null } {
@@ -96,6 +102,7 @@ export async function saveSolo(me: Me, game: string, run: string, payload: Recor
   const saved = await prisma.gameResult.createMany({ data: { groupId: gid, userId: uid, game, points, score: r.score, won: r.won, solo: true, rival: r.rival, runKey: `s:${run}` }, skipDuplicates: true });
   if (saved.count && r.rival !== null) tellRival(gid, uid, game, r.rival, run);
   const before = best._max.score ?? 0;
+  if (saved.count && game === "jump" && before && r.score > before) tellWatcher(gid, game, [me.uid], [], run, r.score);
   return { score: r.score, points, best: Math.max(before, r.score), record: r.score > before };
 }
 

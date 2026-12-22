@@ -5,8 +5,8 @@
  */
 import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
 import { prisma, logger } from "../../lib/infra";
-import { kvIncr } from "../../lib/kv";
-import { enqueueAi } from "../../queue/queues";
+import { kvIncr, rateLimit } from "../../lib/kv";
+import { enqueueAi, type AiJob } from "../../queue/queues";
 import { mayAnswer } from "../admin/limits";
 import { getSettings } from "../admin/settings";
 import { redact } from "../moderation/moderation";
@@ -14,7 +14,7 @@ import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
 import { getMembers, SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
-import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../comedian/intents";
+import { countsSelf, duelRequest, isJokeRequest, isRoastRequest, namedMember, namedMembers, roastTarget } from "../comedian/intents";
 import { retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
@@ -190,6 +190,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
       return res;
     }
     if (await jokeOrRoast(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
+    if (await duelAsked(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
     await enqueueAi(
       { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
       { jobId: `reply-${groupId}-${m.message_id}`, priority: 1 },
@@ -239,6 +240,27 @@ async function jokeOrRoast(groupId: bigint, askedBy: bigint, m: TgMessage, text:
   const others = t.who === "anyone" ? (await teasable(groupId)).filter((p) => p.id !== askedBy) : [];
   const targetId = t.who === "member" ? t.id : (others[Math.floor(Math.random() * others.length)]?.id ?? askedBy);
   await enqueueAi({ type: "roast", ...base, targetId: targetId.toString(), requestedBy: askedBy.toString() }, { jobId: `roast-${groupId}-${m.message_id}` });
+  return true;
+}
+
+/** "Zarda, shashkada duelga chiq", "Aziz bilan Bobur duel qilsin": open that game; false = an ordinary message. */
+async function duelAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: string): Promise<boolean> {
+  const wish = duelRequest(text);
+  if (!wish || !(await getSettings(groupId)).gamesEnabled) return false;
+  const people = await teasable(groupId);
+  const tagged = new Set(m.entities?.flatMap((e) => (e.type === "text_mention" ? [BigInt(e.user.id)] : [])));
+  const named = [...new Set([...people.filter((p) => tagged.has(p.id)), ...namedMembers(text, people)].map((p) => p.id))];
+  const from = m.reply_to_message?.from;
+  if (!named.length && from && !from.is_bot) named.push(BigInt(from.id));
+  const others = named.filter((id) => id !== askedBy);
+  const pair = others.length > 1 ? others.slice(0, 2) : others.length && (named.includes(askedBy) || countsSelf(text)) ? [askedBy, others[0]] : null;
+  const target = others[0] ?? askedBy;
+  if ((pair ?? [target]).some((id) => !people.some((p) => p.id === id))) return false; // wants to be left alone, or is no member
+  if (!(await rateLimit(`rival:ask:${groupId}:${askedBy}`, 5, 3600))) return false;
+  const job: AiJob = pair
+    ? { type: "duel", groupId: groupId.toString(), pair: [pair[0].toString(), pair[1].toString()], game: wish.game }
+    : { type: "rival_duel", groupId: groupId.toString(), userId: target.toString(), game: wish.game, replyTo: m.message_id, self: target === askedBy };
+  await enqueueAi(job, { jobId: `duel-${groupId}-${m.message_id}` });
   return true;
 }
 

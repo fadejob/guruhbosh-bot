@@ -2,8 +2,8 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { verifyInitData, readToken, signToken } from "../src/modules/arcade/auth";
 import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
-import { advance, applyMove, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
-import { CENTER, Course, MAX_HOLD, Run, SPEED, duel, replay } from "../src/modules/arcade/rules/jump";
+import { advance, applyMove, checkers, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
+import { CENTER, Course, MAX_HOLD, Run, SPEED, botRun, duel, replay } from "../src/modules/arcade/rules/jump";
 import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strikePower, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
 import { MAPS, type MapId } from "../src/modules/arcade/rules/maps";
 import { GOAL, MAP_IDS, throwDie, trail, type TrailState } from "../src/modules/arcade/rules/trail";
@@ -385,5 +385,43 @@ describe("x-o", () => {
   it("a claimed result is replayed", () => {
     expect(judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 3, 1, 4, 2] })).toMatchObject({ won: true, points: 15 });
     expect(() => judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 0] })).toThrow();
+  });
+});
+
+describe("the bot at every table", () => {
+  const people = seats(1, 1);
+  it("plays X-O and draughts to the end by itself", () => {
+    for (const mode of ["klassik", "cheksiz"]) {
+      const s = xo.start(people, 0, mode);
+      for (let now = 1, i = 0; xo.winners(s) === null; i++) {
+        expect(i).toBeLessThan(500);
+        now = Math.max(now, s.deadline);
+        const mine = !s.rest && s.seats[(s.first + s.moves.length) % 2].id === "1";
+        if (mine) xo.act(s, "1", { type: "put", cell: free(s.mode, s.moves)[0] }, now);
+        else xo.tick(s, now);
+      }
+      expect(s.gone).toBe(-1); // nobody has lost on time
+    }
+    const c = checkers.start(seats(1, 1).map((p) => ({ ...p, level: 0 })), 0);
+    for (let i = 0; i < 12 && checkers.winners(c) === null; i++) {
+      if (c.seats[c.side === 1 ? 0 : 1].bot) checkers.tick(c, c.deadline);
+      else checkers.act(c, "1", { type: "move", path: legalMoves(c.board, c.side)[0].path }, 1);
+    }
+    expect(c.why).toBe("");
+  });
+  it("jumps with a human score that stays secret until its time", () => {
+    const s = duel.start(people, 0);
+    expect(JSON.stringify(duel.view(s, "1"))).not.toContain("plans");
+    duel.act(s, "1", { type: "run", holds: [], done: true }, 100);
+    expect(s.over).toBe(true); // nobody waits for the computer
+    const t = duel.start(people, 0);
+    for (let i = 0; !t.over; i++) {
+      expect(i).toBeLessThan(60);
+      duel.tick(t, t.deadline);
+    }
+    expect(t.scores.bot1).toBe(t.plans.bot1.at(-1)?.[1] ?? 0);
+    const scores = Array.from({ length: 200 }, (_, i) => botRun(i, 1).at(-1)?.[1] ?? 0).sort((a, b) => a - b);
+    expect(scores[100]).toBeGreaterThan(10);
+    expect(scores[100]).toBeLessThan(70);
   });
 });

@@ -16,7 +16,8 @@ import { announceWeek } from "../modules/arcade/points";
 import { postCheer, postOffer } from "../modules/arcade/presenter";
 import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
-import { afterGame, callOut, closeCall, comeBack, provoke } from "../modules/rival/rival";
+import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../modules/rival/rival";
+import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
 
 export const AI_BUSY = "Miyam qizib ketdi (AI vaqtincha ishlamayapti). Taslim bo'ldi deb o'ylama, birozdan keyin qayta yoz 😤";
@@ -93,13 +94,21 @@ export async function runAiJob(d: AiJob) {
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":
-        return announceDuel(groupId);
+        return announceDuel(groupId, { pair: d.pair?.map(BigInt), game: d.game });
       case "duel_start":
         return callDuel(groupId);
       case "rival_result":
-        return afterGame(groupId, { userId: BigInt(d.userId), game: d.game, outcome: d.outcome, replyTo: d.replyTo });
+        return afterGame(groupId, { userId: BigInt(d.userId), game: d.game, outcome: d.outcome, duel: d.called });
       case "rival_duel":
-        return callOut(groupId);
+        return callOut(groupId, { userId: d.userId ? BigInt(d.userId) : undefined, game: d.game, replyTo: d.replyTo, self: d.self });
+      case "watched":
+        return watched(groupId, d);
+      case "poll":
+        return postPoll(groupId);
+      case "contest":
+        return postContest(groupId);
+      case "poll_close":
+        return closePolls(groupId);
       case "rival_wait":
         return closeCall(groupId);
       case "rival_back":

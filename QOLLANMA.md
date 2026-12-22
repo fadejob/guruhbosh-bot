@@ -10,10 +10,10 @@
 |---|---|
 | **UNO** (2-8 kishi) | Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi. |
 | **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
-| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan ikki g'alabagacha yoki Zardaga qarshi 3 darajada. |
+| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan yoki stolda Zarda bilan ikki g'alabagacha, yakka esa 3 darajada. |
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
-| **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki Zardaga qarshi 3 darajada. |
-| **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya. |
+| **Shashka** | Do'st bilan yoki stolda Zarda bilan (yurishga 1 daqiqa), yakka esa 3 darajada. |
+| **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya, raqib do'stingiz yoki Zarda. |
 | **Ping-pong** | Barmoq bilan raketkani yon tomonga va oldinga suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
 
 ## Ballar
@@ -24,7 +24,7 @@
 | Sakrash dueli g'alabasi | 20 |
 | X-O (do'st bilan) | g'alaba 15, durang 5, yutqazsa 2 |
 | Yutqazgan ham o'ynagani uchun | 5 |
-| UNO, Mafiya, Xodilkada faqat Zarda va sheriklari bilan | g'alaba 15, yutqazsa 3 |
+| Stolda faqat Zarda va sheriklari bilan (istalgan o'yin) | g'alaba 15, durang 5, yutqazsa 3 |
 | Zardaga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
 | Guruhdagi X-O dueli (Zarda bilan) | g'alaba 10, durang 5, yutqazsa 2 |
 | Sakrash (yakka) | har 4 ochko uchun 1 ball, 25 gacha |
@@ -41,24 +41,29 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
 ## Raqiblik
-- **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. Ko'pincha X-O, shu xabarning o'zida tugmalar bilan o'ynaladi: 3 raund, birinchi yurish galma-gal. Bot har yurishini aytib turadi. Ba'zan ilovadagi Shashka yoki Ping-pongga chaqiradi. Ikki soatda kelmasangiz, "qochdi" deb yozadi.
+- **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. O'yinlar navbat bilan almashadi: X-O (shu xabarning o'zida, 3 raund), Sakrash dueli, Shashka, UNO, Ping-pong, Xodilka, Mafiya. Ikki soatda kelmasangiz, "qochdi" deb yozadi. O'ynashni istamasangiz, **Istamayman** tugmasini bosing.
+- **O'zingiz chaqirsangiz:** "Zarda, shashkada duelga chiq" deb yozing. Ikki kishini chiqarish uchun: "Zarda, Aziz bilan Bobur duel qilsin". Bir odam soatiga 5 marta so'rashi mumkin.
+- **Qo'rqish:** kim uni 3 marta yutsa, o'sha odam bilan 2-3 kun duelga chiqmaydi va bahona topadi. Keyin qasos olgani o'zi qaytadi. Hammadan qo'rqib qolsa, ikki a'zoni bir-biriga chiqaradi.
+- **Hammasini kuzatadi:** siz do'stingiz bilan o'ynasangiz ham natijani biladi va gap tashlaydi. Bunday xabar 20 daqiqada ko'pi bilan bitta bo'ladi.
 - **Natijadan keyin:** yutsa, yutqazganni belgilab maqtanadi, yutqazsa bahona topadi. Tagida qasos tugmasi bo'ladi. Ilovadagi o'yinlardan bir odam haqida 10 daqiqada ko'pi bilan bitta xabar yozadi, tunda yozmaydi.
 - **Hisob:** har bir odam bilan nechta yutgan va yutqazganini eslab yuradi. Ketma-ket ikki marta yutsangiz, X-O dueli qiyinlashadi va bot sizni o'zi qidirib keladi.
 - **Jimlik:** guruh 3 soat jim bo'lsa, kunduzi bitta gap tashlab ko'radi. Hech kim yozmasa, qayta yozmaydi.
 
 ## O'zi nima qiladi
-- Yuqoridagilardan tashqari o'zidan ertalabki chaqiriq, latifa, mantiqiy savol, a'zolar dueli, o'yinga taklif va natijalarni yozadi. Videoni faqat so'rasangiz tashlaydi.
+- Yuqoridagilardan tashqari o'zidan ertalabki chaqiriq, latifa, mantiqiy savol, so'rovnoma, tanlov, a'zolar dueli, o'yinga taklif va natijalarni yozadi. Videoni faqat so'rasangiz tashlaydi.
 - Ertalab 8:15-9:00 da kunni ochadi: qatnashishga chaqiradi va bu hafta kim oldinda ekanini aytadi. Kunduzi 15:00-16:00 da o'yinga taklif qiladi.
 - Kuniga bitta latifa aytadi, 9:00 dan 18:00 gacha tasodifiy vaqtda.
 - Kuniga 3 ta mantiqiy savol beradi, har birida 4 variant va bitta urinish.
+- **So'rovnoma:** kuniga bitta, 12:45-14:30 oralig'ida, bir necha variantli. 3 soatdan keyin yopib, natijasini aytadi.
+- **Tanlov:** kuniga bitta, 20:00-21:00 oralig'ida, to'g'ri javobi bor savol. 1,5 soatdan keyin yopiladi, topganlarga 5 balldan.
 - **Har kuni soat 19:30 da natijalar:** to'g'ri javoblar, kim nima degani va kunning ballari. Eng past ball olgan tuzlanadi.
-- **Yakshanba kuni 19:35 da haftalik ballar:** savollar va duellardan yig'ilgan ballar qo'shib hisoblanadi, hafta g'olibi e'lon qilinadi. Har to'g'ri javob 5 ball, duel ballari yuqoridagi jadvaldagidek (Sakrash dueli va do'st bilan Shashka).
+- **Yakshanba kuni 19:35 da haftalik ballar:** savollar va duellardan yig'ilgan ballar qo'shib hisoblanadi, hafta g'olibi e'lon qilinadi. Har to'g'ri javob 5 ball, duel ballari yuqoridagi jadvaldagidek (do'st bilan Sakrash, Shashka, X-O va bot e'lon qilgan duellar).
 - Kuniga bir marta kun duelini e'lon qiladi (17:30-18:30 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi. Vaqti kelganda kelmagan raqibni chaqiradi, oxirida g'olibni e'lon qiladi.
 - Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.
 - 23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.
 
 ## Qoidalar
-- Jahlda "tentak", "jinni" kabi yengil dag'al so'z ishlatadi, lekin uyatli so'kinmaydi, tahdid qilmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.
+- Jahli chiqqanda, yutqazganda yoki provokatsiyada bitta dag'al so'z ishlatishi mumkin, bir xabarda bittadan ko'p emas. Ro'yxat Supabase'dagi `rude_words` jadvalida, `allowed` ustuni bilan yoqib-o'chiriladi. Ochiq uyatli so'kinmaydi, tahdid qilmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi, xafa odamga dag'al gapirmaydi.
 - Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi (bu son admin panelda o'zgaradi).
 
 ## Admin panel

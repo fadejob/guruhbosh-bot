@@ -13,23 +13,24 @@ import { mayAnswer } from "../admin/limits";
 import { applySettingToggle, settingsKeyboard, settingsText } from "../admin/settings";
 import { resolveReference } from "../mentions/mentions";
 import { getMembers } from "../context/memory";
+import { onPollAnswer } from "../polls/polls";
 import { answerQuiz } from "../quiz/quiz";
 import { addFeedback, reactionScore } from "../emotion/feedback";
 import { startGroup } from "../arcade/auth";
 import { onPress } from "../rival/duel";
-import { afterGame } from "../rival/rival";
+import { afterGame, refuse } from "../rival/rival";
 
 const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
 
 export const HELP = `😈 <b>ZARDA</b>, bu guruhning eng kuchli raqibi. Yordamchi emasman, lekin mayli, bir marta aytaman:
 
 • Meni <b>@ bilan belgilang</b>, <b>Zarda</b> deb chaqiring yoki xabarimga <b>reply</b> qiling. Javobini olasiz
-• Kuniga bittangizni <b>duelga</b> o'zim chaqiraman: X-O shu yerning o'zida, 3 raund. Hisobni eslab yuraman
+• Kuniga bittangizni <b>duelga</b> o'zim chaqiraman, har safar boshqa o'yin. O'zingiz ham "Zarda, shashkada duelga chiq" yoki "Zarda, Aziz bilan Bobur duel qilsin" desangiz bo'ladi
 • /oyin: UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong. U yerda ham raqib menman 🎮
 • <b>Video tashla futbol haqida</b>, <b>latifa ayt</b>, <b>Azizni roast qil</b>: meni belgilab yozing
 • /roast @user yoki birovning xabariga reply qilib /roast, o'zingiz uchun /roastme
 
-3 ta mantiqiy savol va a'zolar dueli ham mendan ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
+3 ta mantiqiy savol, so'rovnoma, tanlov va a'zolar dueli ham mendan ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
 
 const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
 
@@ -119,7 +120,12 @@ export function createBot(): Bot {
     if (data.startsWith("quiz:")) return ctx.answerCallbackQuery({ text: await answerQuiz(groupId, BigInt(ctx.from.id), data) });
     if (data.startsWith("rv:")) {
       const msg = ctx.callbackQuery.message!.message_id;
-      const r = await onPress(groupId, BigInt(ctx.from.id), msg, data, { id: BigInt(ctx.from.id), firstName: ctx.from.first_name, username: ctx.from.username ?? null });
+      const person = { id: BigInt(ctx.from.id), firstName: ctx.from.first_name, username: ctx.from.username ?? null };
+      if (data.startsWith("rv:no:")) {
+        const text = await refuse(groupId, person.id, msg, data, person);
+        return void (await ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined));
+      }
+      const r = await onPress(groupId, person.id, msg, data, person);
       await ctx.answerCallbackQuery(r.text ? { text: r.text } : undefined).catch(() => undefined); // an old press cannot be answered any more
       if (r.finished) await afterGame(groupId, { ...r.finished, game: "xo_duel", replyTo: msg, duel: true });
       return;
@@ -142,6 +148,14 @@ export function createBot(): Bot {
   bot.on("message_reaction", (ctx) => {
     const r = ctx.messageReaction;
     return addFeedback(BigInt(ctx.chat.id), r.message_id, reactionScore(r.new_reaction) - reactionScore(r.old_reaction));
+  });
+
+  // ---- contests are Telegram quizzes ----
+  bot.on("poll_answer", async (ctx) => {
+    const { poll_id, user, option_ids } = ctx.pollAnswer;
+    if (!user || user.is_bot) return;
+    await upsertUser(user);
+    await onPollAnswer(poll_id, BigInt(user.id), option_ids[0]);
   });
 
   // ---- membership & messages ----

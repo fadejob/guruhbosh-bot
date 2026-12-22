@@ -23,7 +23,7 @@ export function classify(text: string): Emotion | null {
 
 // whole words plus personal endings only ("molsan" yes, "molxona" no)
 const END = "(?:san|siz|sanda|sanku|ku|kan|a|e)?\\b";
-const INSULT = new RegExp(`\\b(?:jinni|tentak|axmoq|ovsar|eshak|mol|kallavaram|foydasiz|bemaza|yoqol|galvars|tupoy|ovozingni ochir|ogzingni yum|jim bol|yomon bot)${END}`);
+const INSULT = new RegExp(`\\b(?:jinni|tentak|axmoq|befarosat|dovdir|lox|iflos|maraz|nedagon|ovsar|eshak|mol|kallavaram|foydasiz|bemaza|yoqol|galvars|tupoy|ovozingni ochir|ogzingni yum|jim bol|yomon bot)${END}`);
 const PRAISE = new RegExp(`\\b(?:zor|malades|yasha|qoyil|gap yoq|daxshat|raxmat|barakalla|top bot|yaxshi koraman)${END}`);
 
 export type Treatment = "insult" | "praise" | null;

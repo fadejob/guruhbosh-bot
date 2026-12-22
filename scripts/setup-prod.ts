@@ -34,7 +34,7 @@ await api.setMyCommands(BOT_COMMANDS.filter((c) => !c.command.startsWith("roast"
 await api.setChatMenuButton({ menu_button: { type: "web_app", text: "O'yinlar", web_app: { url: `${url}/play` } } });
 const secret = process.env.TELEGRAM_WEBHOOK_SECRET_PROD ?? env().TELEGRAM_WEBHOOK_SECRET;
 if (!secret) throw new Error("webhook secret missing");
-await api.setWebhook(`${url}/api/telegram/webhook`, { secret_token: secret, allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction"] });
+await api.setWebhook(`${url}/api/telegram/webhook`, { secret_token: secret, allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction", "poll_answer"] });
 
 const jobs = await prisma.$queryRawUnsafe<{ jobname: string; active: boolean }[]>(`select jobname::text, active from cron.job`);
 const hook = await api.getWebhookInfo();

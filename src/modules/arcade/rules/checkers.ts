@@ -208,12 +208,26 @@ function finish(s: CheckersState, winner: string | null, why: CheckersState["why
   s.deadline = 0;
 }
 
+const BOT_MS = 1_000;
+const mover = (s: CheckersState) => s.seats[s.side === 1 ? 0 : 1];
+const turnMs = (s: CheckersState) => (mover(s).bot ? BOT_MS + Math.random() * 1_000 : MOVE_MS);
+
+function play(s: CheckersState, m: Move, now: number) {
+  Object.assign(s, advance(s, m));
+  s.last = m;
+  const o = outcome(s);
+  if (o === null) s.deadline = now + turnMs(s);
+  else finish(s, o === 0 ? null : s.seats[o === 1 ? 0 : 1].id, o === 0 ? "draw" : "");
+}
+
 export const checkers: Rules<CheckersState> = {
   min: 2,
   max: 2,
-  bots: false,
+  bots: true,
   start(seats, now) {
-    return { ...newPosition(), seats: Math.random() < 0.5 ? seats : [...seats].reverse(), last: null, winner: null, over: false, why: "", deadline: now + MOVE_MS };
+    const s: CheckersState = { ...newPosition(), seats: Math.random() < 0.5 ? seats : [...seats].reverse(), last: null, winner: null, over: false, why: "", deadline: 0 };
+    s.deadline = now + turnMs(s);
+    return s;
   },
   act(s, uid, a, now) {
     if (s.over) throw new RuleError("O'yin tugagan");
@@ -225,19 +239,18 @@ export const checkers: Rules<CheckersState> = {
     if ((mine === 0 ? 1 : -1) !== s.side) throw new RuleError("Navbat sizniki emas");
     const m = legalMoves(s.board, s.side).find((x) => sameMove(x, a.path as number[]));
     if (!m) throw new RuleError("Bunday yurib bo'lmaydi");
-    Object.assign(s, advance(s, m));
-    s.last = m;
-    const o = outcome(s);
-    if (o === null) s.deadline = now + MOVE_MS;
-    else finish(s, o === 0 ? null : s.seats[o === 1 ? 0 : 1].id, o === 0 ? "draw" : "");
+    play(s, m, now);
   },
-  tick(s) {
-    if (!s.over) finish(s, s.seats[s.side === 1 ? 1 : 0].id, "time");
+  tick(s, now) {
+    if (s.over) return;
+    const seat = mover(s);
+    if (seat.bot) play(s, chooseMove(s.board, s.side, seat.level ?? 1), now);
+    else finish(s, s.seats[s.side === 1 ? 1 : 0].id, "time");
   },
   view(s, uid) {
     const mine = s.seats.findIndex((p) => p.id === uid);
     return {
-      seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: false, away: isAuto(p) })),
+      seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, away: !p.bot && isAuto(p) })),
       board: s.board, side: s.side, mySide: mine === 1 ? -1 : 1, last: s.last, winner: s.winner, over: s.over, why: s.why, deadline: s.deadline, total: MOVE_MS,
     };
   },

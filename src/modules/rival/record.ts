@@ -38,8 +38,46 @@ export const tallyHtml = (a: Account, name: string): string =>
   a.won + a.lost + a.drawn ? `📊 Hisob: men ${a.won}, ${name} ${a.lost}${a.drawn ? `, durang ${a.drawn}` : ""}` : "";
 
 /** The same account for the AI, so that it never has to invent a score (pure). */
-export function accountText(a: Account, name: string): string {
+export function accountText(a: Account, name: string, afraid = false): string {
   if (!a.last) return `${name} bilan hali birorta o'yin o'ynamagansan, hisob yo'q.`;
   const last = a.last.outcome > 0 ? "sen yutgansan" : a.last.outcome < 0 ? `${name} yutgan` : "durang bo'lgan";
-  return `${name} bilan haqiqiy hisob: sen ${a.won} marta yutgansan, u ${a.lost} marta, durang ${a.drawn}. Oxirgi o'yin ${GAME_NAMES[a.last.game] ?? a.last.game}: ${last}.${a.streak > 1 ? ` U seni ketma-ket ${a.streak} marta yutdi, alaming ichingda.` : ""}`;
+  return `${name} bilan haqiqiy hisob: sen ${a.won} marta yutgansan, u ${a.lost} marta, durang ${a.drawn}. Oxirgi o'yin ${GAME_NAMES[a.last.game] ?? a.last.game}: ${last}.${a.streak > 1 ? ` U seni ketma-ket ${a.streak} marta yutdi, alaming ichingda.` : ""}${afraid ? ` Hozir ${name} bilan o'ynashdan qo'rqyapsan va bir necha kun chiqmaysan, lekin qo'rqqaningni tan olmay, bahona topasan.` : ""}`;
+}
+
+interface Played {
+  game: string;
+  won: boolean;
+  score: number;
+  rival: number | null;
+  runKey: string;
+  user: { firstName: string };
+}
+/** The latest games as one sentence each, newest first (pure). */
+export function gamesText(rows: Played[], max = 6): string {
+  const runs = new Map<string, Played[]>();
+  for (const r of rows) runs.set(r.runKey, [...(runs.get(r.runKey) ?? []), r]);
+  return [...runs.values()]
+    .slice(0, max)
+    .map((run) => {
+      const title = GAME_NAMES[run[0].game] ?? run[0].game;
+      const names = (list: Played[]) => list.map((r) => r.user.firstName).join(", ");
+      const rest = run.filter((r) => !r.won);
+      if (run.length === 1) {
+        const [r] = run;
+        const end = r.rival === null ? `${r.score} ball yig'di` : r.rival > 0 ? "senga yutqazdi" : r.rival < 0 ? "seni yutdi" : "sen bilan durang qildi";
+        return `${title}: ${r.user.firstName} ${end}`;
+      }
+      return rest.length === run.length ? `${title}: ${names(run)} orasida ${run[0].rival === 1 ? "sen yutding" : "durang"}` : `${title}: ${names(run.filter((r) => r.won))} yutdi${rest.length ? `, ${names(rest)} yutqazdi` : ""}`;
+    })
+    .join("; ");
+}
+/** Everything played in the group in the last day: the rival keeps an eye on all of it. */
+export async function latestGames(groupId: bigint): Promise<string> {
+  const rows = await prisma.gameResult.findMany({
+    where: { groupId, createdAt: { gte: new Date(Date.now() - 864e5) } },
+    orderBy: { id: "desc" },
+    take: 24,
+    select: { game: true, won: true, score: true, rival: true, runKey: true, user: { select: { firstName: true } } },
+  });
+  return gamesText(rows);
 }

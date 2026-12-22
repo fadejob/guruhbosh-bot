@@ -32,7 +32,7 @@ async function main() {
     if (!e.PUBLIC_URL) throw new Error("PUBLIC_URL required for webhook mode");
     await bot.api.setWebhook(`${e.PUBLIC_URL}/api/telegram/webhook`, {
       secret_token: e.TELEGRAM_WEBHOOK_SECRET,
-      allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction"],
+      allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction", "poll_answer"],
       drop_pending_updates: false,
     });
     // concurrency 1 keeps Telegram update order; heavy work is already offloaded to the ai queue
@@ -42,7 +42,7 @@ async function main() {
   } else {
     await bot.api.deleteWebhook({ drop_pending_updates: false });
     void bot.start({
-      allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction"],
+      allowed_updates: ["message", "callback_query", "my_chat_member", "chat_member", "message_reaction", "poll_answer"],
       onStart: (i) => logger.info(`polling as @${i.username}`),
     });
   }

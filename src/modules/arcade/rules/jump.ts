@@ -102,7 +102,37 @@ export function replay(seed: number, holds: number[]): number {
 
 // ---- duel: everybody plays the same course, the best score within the time wins ----
 export const DUEL_MS = 60_000;
+const GRACE_MS = 4_000; // the last run of every phone arrives after the time is up
+const SHOW_MS = 3_000; // the computer's score is shown in steps, not at every jump
+/** How far the computer's finger misses, in ms (standard deviation), by level. */
+const MISS = [190, 135, 95];
+
+/** The computer's whole minute in advance: [ms since the start, best score so far]. It jumps by the same rules as people and starts again after a fall. */
+export function botRun(seed: number, level: number, rand: () => number = Math.random): [number, number][] {
+  const miss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()) * (MISS[level] ?? MISS[1]);
+  const plan: [number, number][] = [];
+  let best = 0;
+  let run = new Run(seed);
+  for (let t = 700; ; ) {
+    const next = run.course.tile(run.index + 1);
+    const hold = Math.max(60, Math.round(Math.hypot(next.x - run.x, next.y - run.y) / SPEED + miss()));
+    t += hold + 900 + rand() * 500; // flight, landing and a look at the next tile
+    if (t > DUEL_MS) return plan;
+    run.jump(hold);
+    if (run.score > best) {
+      best = run.score;
+      plan.push([Math.round(t), best]);
+    }
+    if (run.dead) {
+      run = new Run(seed);
+      t += 900;
+    }
+  }
+}
+
 export interface DuelState {
+  /** what the computer players will have scored and when; never sent to the phones */
+  plans: Record<string, [number, number][]>;
   seats: Seat[];
   seed: number;
   startAt: number;
@@ -112,30 +142,48 @@ export interface DuelState {
   deadline: number;
 }
 
+const lastCall = (s: DuelState) => s.startAt + DUEL_MS + GRACE_MS;
+function reveal(s: DuelState, now: number) {
+  for (const [id, plan] of Object.entries(s.plans)) s.scores[id] = plan.findLast(([t]) => s.startAt + t <= now)?.[1] ?? 0;
+}
+/** When the computer's score changes next; without computer players only the end matters. */
+function nextLook(s: DuelState, now: number): number {
+  const times = Object.values(s.plans).flatMap((plan) => plan.map(([t]) => s.startAt + t).filter((t) => t > now));
+  return times.length ? Math.max(now + SHOW_MS, Math.min(...times)) : lastCall(s);
+}
+function end(s: DuelState) {
+  reveal(s, Infinity);
+  s.over = true;
+  s.deadline = 0;
+}
+
 export const duel: Rules<DuelState> = {
   min: 2,
   max: 8,
-  bots: false,
+  bots: true,
   start(seats, now) {
-    return { seats, seed: Math.floor(Math.random() * 2 ** 31), startAt: now + 3_500, scores: Object.fromEntries(seats.map((p) => [p.id, 0])), done: [], over: false, deadline: now + 3_500 + DUEL_MS + 4_000 };
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    const plans = Object.fromEntries(seats.filter((p) => p.bot).map((p) => [p.id, botRun(seed, p.level ?? 1)]));
+    const s: DuelState = { plans, seats, seed, startAt: now + 3_500, scores: Object.fromEntries(seats.map((p) => [p.id, 0])), done: [], over: false, deadline: 0 };
+    s.deadline = nextLook(s, now);
+    return s;
   },
-  act(s, uid, a) {
+  act(s, uid, a, now) {
     if (s.over) throw new RuleError("O'yin tugagan");
     if (!(uid in s.scores)) throw new RuleError("Siz bu o'yinda emassiz");
     if (s.done.includes(uid)) return;
     if (a.type !== "run" || !Array.isArray(a.holds) || a.holds.length > 600) throw new RuleError("Noma'lum yurish");
     s.scores[uid] = Math.max(s.scores[uid], replay(s.seed, (a.holds as unknown[]).map(Number)));
     if (a.done) s.done.push(uid);
-    if (s.done.length === s.seats.length) {
-      s.over = true;
-      s.deadline = 0;
-    }
+    reveal(s, now);
+    if (s.done.length === s.seats.filter((p) => !p.bot).length) end(s);
   },
-  tick(s) {
-    s.over = true;
-    s.deadline = 0;
+  tick(s, now) {
+    if (now >= lastCall(s)) return end(s);
+    reveal(s, now);
+    s.deadline = nextLook(s, now);
   },
-  view: (s) => ({ seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: false, away: false })), seed: s.seed, startAt: s.startAt, length: DUEL_MS, scores: s.scores, done: s.done, over: s.over, deadline: s.startAt + DUEL_MS, total: DUEL_MS }),
+  view: (s) => ({ seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, away: false })), seed: s.seed, startAt: s.startAt, length: DUEL_MS, scores: s.scores, done: s.done, over: s.over, deadline: s.startAt + DUEL_MS, total: DUEL_MS }),
   winners(s) {
     if (!s.over) return null;
     const best = Math.max(...Object.values(s.scores));

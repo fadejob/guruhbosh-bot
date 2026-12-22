@@ -92,14 +92,14 @@ export function App() {
     };
   }, [screen.at, token]);
 
-  const open = async (type: string, option?: string) => {
-    await attempt(api<RoomView>("create", { type, option }).then((r) => setScreen({ at: "room", id: r.id })));
+  const open = async (type: string, option?: string, rival?: boolean) => {
+    await attempt(api<RoomView>("create", { type, option, rival }).then((r) => setScreen({ at: "room", id: r.id })));
   };
 
   return (
     <div className="app">
       {screen.at === "room" && <Room id={screen.id} onExit={goHome} />}
-      {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel")} best={s?.stats.best.jump ?? 0} />}
+      {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel", undefined, true)} best={s?.stats.best.jump ?? 0} />}
       {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
       {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={(level) => setScreen({ at: "checkers_ai", level })} />}
       {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}

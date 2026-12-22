@@ -32,6 +32,8 @@ const RULES: Record<string, string> = {
   trail: "Tosh tashlang va marraga birinchi yeting. ? katagida nima qilishni o'zingiz tanlaysiz.",
   xo: "Ikki g'alabagacha, ko'pi bilan 5 ta taxta. Har yurishga 20 soniya.",
 };
+/** Two-player games wait for somebody to sit down (a friend or the bot); at the others the bots fill the seats by themselves. */
+const mayStart = (room: RoomView, seats: number) => seats >= room.min || (room.bots && room.max > 2 && room.type !== "duel");
 const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT };
 
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
@@ -126,7 +128,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
     next.current = null; // the start carries the number itself
     return attempt(act({ type: "start", bots, option }));
   };
-  const enough = room.bots || seats.length >= room.min;
+  const enough = mayStart(room, seats.length);
   const free = Math.min(room.max, Math.ceil((seats.length + 1) / 4) * 4) - seats.length;
   return (
     <main className={`setup lobby ${room.type}`}>
@@ -145,7 +147,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
       <footer>
         {host && room.bots && (
           <div className="stepper">
-            <span>{BOT_NAME} va sheriklari</span>
+            <span>{room.max > 2 ? `${BOT_NAME} va sheriklari` : `${BOT_NAME} raqib bo'lsin`}</span>
             <button disabled={!bots} onClick={() => void addBots(-1)} aria-label="Kamaytirish"><Icon name="minus" /></button>
             <b>{bots}</b>
             <button disabled={seats.length >= room.max} onClick={() => void addBots(1)} aria-label="Ko'paytirish"><Icon name="plus" /></button>
@@ -195,7 +197,7 @@ function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => voi
     <>
       <Button kind="line" onClick={exit}>Chiqish</Button>
       {room.host === me() ? (
-        <Button disabled={!room.bots && room.seats.length < room.min} onClick={() => attempt(act({ type: "start", ...(nextMap ? { option: nextMap } : {}) }))}>{again}</Button>
+        <Button disabled={!mayStart(room, room.seats.length)} onClick={() => attempt(act({ type: "start", ...(nextMap ? { option: nextMap } : {}) }))}>{again}</Button>
       ) : (
         <Button disabled onClick={() => undefined}>Yangi o'yin kutilyapti</Button>
       )}

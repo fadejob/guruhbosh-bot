@@ -129,10 +129,78 @@ export const COMEBACKS = [
   "Qaytdim. Men yo'g'imda hech kim o'zini chempion deb e'lon qilmadimi? Juda yaxshi.",
 ];
 
+/** Beaten {n} times by one person, the bot is afraid of them and says so in its own way. */
+export const FEARS = [
+  "{A}, {n} marta yutding. Qo'rqdim deb o'ylama, shunchaki ikki-uch kun boshqa ishlarim bor.",
+  "Bo'ldi, {A} bilan ikki-uch kun o'ynamayman. Bu qochish emas, bu taktika.",
+  "{A}, {n} ta mag'lubiyat yetarli. Bir-ikki kun ko'zimga ko'rinma, mashq qilaman.",
+  "{n} marta... {A}, sen odam emassan shekilli. Ikki-uch kun menga yaqinlashma.",
+];
+/** The person it is afraid of asks for a game. */
+export const AFRAIDS = [
+  "{A}, bugun bo'lmaydi, tishim og'riyapti. Tishim yo'qligini eslatma.",
+  "{A}, sen bilan hozir chiqmayman. Qo'rqqanimdan emas, seni ayayapman.",
+  "Yo'q. {A}, avval boshqalarni yutib kel, keyin o'ylab ko'raman.",
+  "{A}, navbatga yozil. Navbat ikki-uch kunlik, faqat sen uchun.",
+  "{A}, bugun yulduzlar noto'g'ri turibdi. Boshqa odam bo'lsa, hozir chiqardim.",
+];
+/** It still lost to that person in a game of the app. */
+export const AFRAID_LOST = [
+  "{A}, men sen bilan o'ynamayman degandim-ku! Bu hisobga kirsa ham, ko'nglimga kirmaydi.",
+  "Yana sen, {A}? Meni o'z holimga qo'y, dam olyapman.",
+  "{A}, yashirinib o'tirgan odamni topib yutish mardlik emas.",
+];
+/** The fear is over. */
+export const REVENGES = [
+  "{A}, qaytdim. Yashirindi deyishyapti, yolg'on, mashq qildim. Endi chiq!",
+  "Dam oldim, kuch yig'dim. {A}, eski hisobni bugun yopamiz.",
+  "{A}, bir necha kun tinch yurding, yetadi. Qo'rqmayapman, qo'rqmayapman. Boshladik!",
+];
+
+/** Somebody asked for the duel. */
+export const ASKED = [
+  "{A}, o'zing so'rading. Keyin yig'lab yurma.",
+  "Nihoyat bitta mard chiqdi. {A}, mana maydon, mana men.",
+  "{A}, shu gapingni kutib turgandim. Boshladik.",
+  "{A}, yuraging bor ekan. Endi mahoratingni ko'ramiz.",
+];
+/** The person does not want to play. */
+export const REFUSED = [
+  "{A}, majburlamayman. Lekin kim chiqdi, kim chiqmadi, hamma ko'rdi.",
+  "Mayli, {A}, istamasang istama. Boshqa mard topiladi.",
+  "{A} rad etdi. Bu ham javob, faqat ehtiyotkorlarning javobi.",
+  "{A}, yo'q degani ham jasorat. Yutqazishdan osonrog'i shu.",
+];
+
+/** Two people played without the bot: {A} has won against {B}. */
+export const WATCHED = [
+  "{A}, uni yutish oson. Menga chiq, o'shanda gaplashamiz.",
+  "Hammasini ko'rib turibman. {A}, bitta g'alaba bilan burningni ko'tarma.",
+  "{B}, yutqazdingmi? Bahona kerak bo'lsa, menda ko'p, qarzga beraman.",
+  "{A}, omading keldi, shuni tan ol. {B}, sen ham sekin o'ynading.",
+  "Tomosha qildim, uxlab qolay dedim. {A}, keyingi raqibing menman.",
+  "{B}, xafa bo'lma. {A} ham menga chiqsa, xuddi shunday bo'ladi.",
+  "{A}, xatolaringni sanab chiqdim, ko'p ekan. {B}, sen shundan ham foydalanolmading.",
+  "{A} yutdi, {B} yutqazdi, men esa hali maydonga chiqqanim ham yo'q. Qo'rqinglar.",
+];
+export const WATCHED_DRAWS = [
+  "{A} va {B} teng keldi. Kim zo'rligini baribir men hal qilaman.",
+  "Durangmi? {A}, {B}, ikkovlaring ham yutishdan qo'rqdinglar.",
+  "Shuncha vaqt o'ynab, natija durang. {A}, {B}, bittangiz menga chiqing, tezroq hal bo'ladi.",
+];
+/** A new personal record in a game played alone. */
+export const RECORDS = [
+  "{A}, rekord qo'yibsan. Uzoq turmaydi, shuni bilib qo'y.",
+  "Ko'rdim, {A}. Bitta omadli o'yin uchun qarsak kutma.",
+  "{A}, yakka o'zing zo'rsan. Qarshingda raqib turganda ham shunday o'ynaysanmi?",
+  "Rekord emish. {A}, shuni duelda qaytar, keyin maqtanasan.",
+];
+
 /** Pop-ups on the duel's buttons. */
 export const NOT_YOURS = "Bu chaqiriq senga emas. Shoshilma, navbating keladi 😈";
+export const NOT_NOW = "Sen bilan hozir chiqmayman, ishim bor. Bir-ikki kundan keyin kel";
 export const TOO_LATE = "Bu duel yopilgan. Yangisini kut";
 export const NOT_FREE = "Bu katak band, ko'zingni och";
 
-/** Put the person (HTML) and the number into a line. */
-export const fill = (line: string, who = "", n = 0) => line.replaceAll("{A}", () => who).replaceAll("{n}", String(n));
+/** Put the person, the other one (both HTML) and the number into a line. */
+export const fill = (line: string, who = "", n = 0, other = "") => line.replaceAll("{A}", () => who).replaceAll("{B}", () => other).replaceAll("{n}", String(n));

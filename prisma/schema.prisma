@@ -307,7 +307,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String // joke | cheer | offer | rival_duel | rival_wait | rival_back | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
+  kind      String // joke | cheer | offer | poll | contest | poll_close | rival_duel | rival_wait | rival_back | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -463,6 +463,15 @@ model QuizAnswer {
 
   @@id([questionId, userId])
   @@map("quiz_answers")
+}
+
+/// Rough words for the bot's angry moments; `allowed` = it may say this one.
+model RudeWord {
+  word    String  @id
+  allowed Boolean @default(true)
+  note    String?
+
+  @@map("rude_words")
 }
 
 /// A multiplayer table of the web app (UNO, Mafia, draughts, jump duel). `version` drives long polling and optimistic locking.

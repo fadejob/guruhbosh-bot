@@ -55,6 +55,14 @@ export async function sendHtml(
   }
 }
 
+/** A poll everybody can see the votes of. */
+export async function sendPoll(groupId: bigint, question: string, options: string[], other: Parameters<Api["sendPoll"]>[3] = {}) {
+  const m = await tg().sendPoll(groupId.toString(), question, options.map((text) => ({ text })), { is_anonymous: false, ...other });
+  await recordBotMessage(groupId, m.message_id, `[so'rovnoma] ${question}`, "poll");
+  return m;
+}
+export const closePoll = (groupId: bigint, msg: number) => tg().stopPoll(groupId.toString(), msg);
+
 export async function sendPhoto(groupId: bigint, photo: Buffer, captionHtml: string, replyTo?: number) {
   const m = await tg().sendPhoto(groupId.toString(), new InputFile(photo, "meme.jpg"), {
     caption: captionHtml,

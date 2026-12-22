@@ -8,13 +8,18 @@ import { chooseCell, free, marks, result } from "../arcade/rules/xo";
 import { soloLeft } from "../arcade/scores";
 import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mentions/mentions";
 import { sendHtml, tg } from "../telegram/api";
-import { NOT_FREE, NOT_YOURS, TOO_LATE } from "./lines";
+import { isAfraid } from "./fear";
+import { NOT_FREE, NOT_NOW, NOT_YOURS, TOO_LATE } from "./lines";
 import { account, tallyHtml, type Outcome } from "./record";
 
 export interface OpenCall {
   userId: string;
   game: string;
   msg: number;
+  /** the table in the web app, when the game is played there */
+  room?: string;
+  /** ms; an earlier timer must not close a later call */
+  at: number;
 }
 export interface Duel {
   uid: string;
@@ -94,7 +99,7 @@ export function duelView(d: Duel, mine: number | null): { html: string; keyboard
 const RULE = `Qoida: X-O, ${ROUNDS} raund, uchta belgini bir qatorga qo'ygan raundni oladi. Birinchi yurish galma-gal, boshida senda.`;
 
 /** Post the challenge with its rules; the duel begins when the person accepts. Returns the message id. */
-export async function openDuel(groupId: bigint, p: MemberRef, o: { intro?: string; tally: string; level: number }): Promise<number> {
+export async function openDuel(groupId: bigint, p: MemberRef, o: { intro?: string; tally: string; level: number; replyTo?: number }): Promise<number> {
   const d: Duel = { uid: p.id.toString(), name: escapeHtml(displayName(p)), tag: mentionHtml(p), level: o.level, round: 1, wins: [0, 0], moves: [], begun: !o.intro };
   if (!o.intro) {
     const v = duelView(d, null); // a rematch the person asked for starts at once
@@ -102,10 +107,13 @@ export async function openDuel(groupId: bigint, p: MemberRef, o: { intro?: strin
     await kvSet(key(groupId, m.message_id), JSON.stringify(d), KEEP_SEC);
     return m.message_id;
   }
-  const m = await sendHtml(groupId, `😈 <b>Duelga chaqiraman: X-O</b>\n\n${o.intro}\n\n${RULE} Ikki soat kutaman.${o.tally ? `\n${o.tally}` : ""}`, { keyboard: [[{ text: "Qabul qildim", data: "rv:go" }]] });
+  const m = await sendHtml(groupId, `😈 <b>Duelga chaqiraman: X-O</b>\n\n${o.intro}\n\n${RULE}${o.replyTo ? "" : " Ikki soat kutaman."}${o.tally ? `\n${o.tally}` : ""}`, { replyTo: o.replyTo, keyboard: [[{ text: "Qabul qildim", data: "rv:go" }, noThanks(p.id)]] });
   await kvSet(key(groupId, m.message_id), JSON.stringify(d), KEEP_SEC);
   return m.message_id;
 }
+
+export const noThanks = (userId: bigint): Button => ({ text: "Istamayman", data: `rv:no:${userId}` });
+export const dropDuel = (groupId: bigint, msg: number) => kvDel(key(groupId, msg));
 
 /** Accepted, but never played to its end. */
 export async function isUnfinished(groupId: bigint, msg: number): Promise<boolean> {
@@ -130,6 +138,7 @@ export interface Pressed {
 export async function onPress(groupId: bigint, userId: bigint, msg: number, data: string, person: MemberRef): Promise<Pressed> {
   if (data.startsWith("rv:new:")) {
     if (data.slice(7) !== userId.toString()) return { text: NOT_YOURS };
+    if (await isAfraid(groupId, userId)) return { text: NOT_NOW };
     if (!(await rateLimit(`rival:new:${groupId}:${userId}`, 6, 3600))) return { text: "Bir soatga yetarli. Nafas ol, keyin kelasan" };
     const a = await account(groupId, userId);
     await openDuel(groupId, person, { tally: tallyHtml(a, escapeHtml(displayName(person))), level: a.streak >= 2 ? 2 : 1 });

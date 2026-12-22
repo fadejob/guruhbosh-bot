@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): the daily joke, the bot's own challenge, duels and their start call, quiz questions and results, the presenter's calls, the week's points
+ *  - planned events (scheduled_events with done=false): the daily joke, the bot's own challenge, duels and their start call, polls, quiz questions and results, the presenter's calls, the week's points
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,11 +8,11 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { cheerDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, quizDay, rivalDay, weeklyDay } from "./plan";
+import { cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay } from "./plan";
 
-const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "quiz", "quiz_results", "weekly"] as const;
-const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back"] as const;
-const KEEP_LATE = new Set(["quiz_results", "weekly"]); // people already earned it: this still matters after an outage
+const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly"] as const;
+const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
+const KEEP_LATE = new Set(["quiz_results", "weekly", "poll_close"]); // people already earned it: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
 
@@ -37,6 +37,8 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
     ...(s.gamesEnabled && !has.has("quiz") && !has.has("quiz_results") ? quizDay(now, s.timezone) : []),
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("cheer") ? cheerDay(now, s.timezone) : []),
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("offer") ? offerDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("poll") ? pollDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && !has.has("contest") ? contestDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("weekly") ? weeklyDay(now, s.timezone) : []),
   ];
   if (plan.length) await prisma.scheduledEvent.createMany({ data: plan.map((e) => ({ groupId, ...e })) });

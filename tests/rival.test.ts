@@ -1,8 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as lines from "../src/modules/rival/lines";
-import { accountOf, accountText, tallyHtml } from "../src/modules/rival/record";
+import { accountOf, accountText, gamesText, tallyHtml } from "../src/modules/rival/record";
 import { duelView, isDecided, outcomeOf, press, type Duel } from "../src/modules/rival/duel";
-import { isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
+import { fearEnds, isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
+import { ENOUGH, afraidOf, daresAgain } from "../src/modules/rival/fear";
+import { TAILS, roughEnough, roughIn } from "../src/modules/rival/rude";
+import { countsSelf, duelRequest, namedMembers } from "../src/modules/comedian/intents";
+import { CONTEST, POLLS } from "../src/modules/polls/bank";
+import { leaders, optionsOf } from "../src/modules/polls/polls";
 import { rivals } from "../src/modules/arcade/rooms";
 import { CALLED } from "../src/modules/telegram/ingest";
 
@@ -116,5 +121,68 @@ describe("tables with the bot", () => {
     expect(rivals(seats, ["7", "bot1"])).toEqual({ 8: 1 }); // one Mafia team
     expect(rivals(seats, ["bot2"])).toEqual({});
     expect(rivals(seats.slice(0, 2), ["7"])).toEqual({});
+  });
+});
+
+describe("fear, eyes and rough words", () => {
+  it("hides for two to three days and comes out by day", () => {
+    const now = new Date("2026-12-22T21:00:00+05:00");
+    for (const r of [0, 0.1, 0.3, 0.5, 0.99]) {
+      const end = fearEnds(now, "Asia/Tashkent", () => r);
+      expect(end.getTime() - now.getTime()).toBeGreaterThanOrEqual(2 * 864e5);
+      expect(end.getTime() - now.getTime()).toBeLessThan(3.5 * 864e5);
+      expect(isNight(end, "Asia/Tashkent")).toBe(false);
+    }
+    const all = { "7": { until: 1000, from: "5" }, "8": { until: 10, from: "5", back: true } };
+    expect([ENOUGH, afraidOf(all, 7n, 999), afraidOf(all, 7n, 1000), daresAgain(all, 7n, 1000), daresAgain(all, 8n, 1000), daresAgain(all, 9n)]).toEqual([3, true, false, true, false, false]);
+  });
+  it("retells the games of the day truly", () => {
+    const row = (o: object) => ({ game: "checkers", won: false, score: 0, rival: null, runKey: "a:1", user: { firstName: "Ali" }, ...o });
+    expect(gamesText([row({ won: true }), row({ user: { firstName: "Vali" } }), row({ runKey: "b", game: "xo_duel", rival: 1 }), row({ runKey: "c", game: "jump", score: 34 }), row({ runKey: "d", game: "uno" }), row({ runKey: "d", game: "uno", user: { firstName: "Vali" } })])).toBe(
+      "Shashka: Ali yutdi, Vali yutqazdi; X-O: Ali senga yutqazdi; Sakrash: Ali 34 ball yig'di; UNO: Ali, Vali orasida durang",
+    );
+    expect(gamesText([])).toBe("");
+  });
+  it("uses one rough word at most and no forbidden one", () => {
+    const w = { allowed: ["jinni", "lox", "mol", "mol miyya", "ahmoq"], blocked: ["dabba", "boq"] };
+    expect(roughIn("jinnisan, jinni!", w.allowed)).toEqual(["jinni"]);
+    expect(roughEnough("Ahmoq, qani chiq", w)).toBe(true);
+    expect(roughEnough("jinni va lox", w)).toBe(false);
+    expect(roughEnough("dabbasan", w)).toBe(false);
+    expect(roughIn("molni sotdim, loxin", ["mol", "lox"])).toEqual([]);
+    for (const t of TAILS) expect(t).toMatch(/\{S\}[.!?]$/);
+  });
+});
+
+describe("asked for a duel", () => {
+  it("knows the game, the wish and the people", () => {
+    const g = (t: string) => duelRequest(t)?.game;
+    expect(g("Zarda, shashkada duelga chiq")).toBe("checkers");
+    expect(g("x-o o'ynaymizmi")).toBe("xo_duel");
+    expect(g("menga chiq tennisda")).toBe("pong");
+    expect(g("xodilka o'ynaymiz")).toBe("trail");
+    expect(duelRequest("Зарда, дуэлга чиқ") ?? duelRequest("Зарда дуелга чиқ")).toEqual({ game: undefined });
+    for (const t of ["nega duelga chiqmading", "kim zo'r shashkada", "duelga chiqmayman", "bugun o'ynamaymiz", "duel qachon bo'ladi", "salom zarda"]) expect(duelRequest(t), t).toBeNull();
+    const people = [{ id: 1n, username: null, firstName: "Aziz" }, { id: 2n, username: "bobur_1", firstName: "Bobur" }, { id: 3n, username: null, firstName: "Vali" }];
+    expect(namedMembers("Aziz bilan Bobur duel qilsin", people).map((p) => p.id)).toEqual([1n, 2n]);
+    expect(countsSelf("men bilan Azizni duel qil")).toBe(true);
+    expect(countsSelf("Azizni duelga chaqir")).toBe(false);
+  });
+});
+
+describe("polls and contests", () => {
+  it("fits Telegram's limits and has one right answer", () => {
+    for (const p of POLLS) {
+      const o = optionsOf(p, ["Ali", "Vali", ...Array.from({ length: 20 }, (_, i) => `A${i}`)])!;
+      expect(p.question.length).toBeLessThan(200);
+      expect(o.length).toBeGreaterThan(1);
+      expect(o.length).toBeLessThanOrEqual(10);
+      expect(new Set(o).size).toBe(o.length);
+    }
+    expect(optionsOf(POLLS[0], ["Ali"])).toBeNull();
+    expect(new Set(CONTEST.map((c) => c.q)).size).toBe(CONTEST.length);
+    for (const c of CONTEST) expect(new Set(c.o).size, c.q).toBe(4);
+    expect(leaders([{ text: "a", voter_count: 2 }, { text: "b", voter_count: 2 }, { text: "c", voter_count: 1 }])).toEqual({ names: ["a", "b"], votes: 2 });
+    expect(leaders([{ text: "a", voter_count: 0 }])).toEqual({ names: [], votes: 0 });
   });
 });

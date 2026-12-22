@@ -39,6 +39,14 @@ export const rivalDay = (now: Date, timeZone: string, rand: () => number = Math.
 export const duelDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, DUEL_WINDOW, rand).map((runAt) => ({ kind: "duel" as const, runAt }));
 
+/** A poll after lunch and a contest in the evening, after the day's results. */
+export const POLL_WINDOW: [number, number] = [12.75, 14.5];
+export const CONTEST_WINDOW: [number, number] = [20, 21];
+export const pollDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, POLL_WINDOW, rand).map((runAt) => ({ kind: "poll" as const, runAt }));
+export const contestDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, CONTEST_WINDOW, rand).map((runAt) => ({ kind: "contest" as const, runAt }));
+
 /** Hours in which the bot may stir up a silent group, and how long the silence must have lasted. */
 export const PROVOKE_HOURS: [number, number] = [10, 21.5];
 export const QUIET_MIN = 180;

@@ -1,18 +1,22 @@
-/** Twice a day two random members are called out to a duel; the bot hosts it: announcement, call at the start time, result (see settle in rooms.ts). */
+/** Two members are called out to a duel, once a day or when somebody asks; the bot hosts it: announcement, call at the start time, result (see settle in rooms.ts). */
 import { prisma, logger } from "../../lib/infra";
 import { kvGet, kvSet } from "../../lib/kv";
 import { getSettings } from "../admin/settings";
 import { teasable } from "../comedian/jokes";
 import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mentions/mentions";
 import { duelStart } from "../scheduler/plan";
+import type { RoomGame } from "./rules/types";
 import { sendHtml } from "../telegram/api";
 import { startHtml } from "./host";
 import { challengeAt, createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
 
-type DuelGame = "duel" | "checkers";
-const GAMES: Record<DuelGame, { title: string; rule: string }> = {
+type DuelGame = Exclude<RoomGame, "mafia">;
+export const GAMES: Record<DuelGame, { title: string; rule: string }> = {
   duel: { title: "Sakrash dueli", rule: "Yo'l bir xil, vaqt 60 soniya. Kim ko'p ball yig'sa, o'sha haq." },
   checkers: { title: "Shashka", rule: "Urish majburiy, o'ylashga 1 daqiqa. Bahona qabul qilinmaydi." },
+  xo: { title: "X-O", rule: "Ikki g'alabagacha, har yurishga 20 soniya." },
+  uno: { title: "UNO", rule: "Kartasi birinchi tugagan yutadi. Oxirgi kartada UNO tugmasini unutmang." },
+  trail: { title: "Xodilka", rule: "Marraga birinchi yetgan yutadi. Taxtani stol egasi tanlaydi." },
 };
 
 /** {A} and {B} are the two rivals; no ending may touch them. */
@@ -42,23 +46,30 @@ export function pickPair<T extends { id: bigint }>(people: T[], last: string[], 
   return [take(), take()];
 }
 
+/** `at` = the announced time, empty when the table is open at once. */
 export function duelHtml(call: string, game: DuelGame, pair: [MemberRef, MemberRef], at: string, wins: [number, number]): string {
   const [a, b] = pair;
   const text = escapeHtml(call).replaceAll("{A}", mentionHtml(a)).replaceAll("{B}", mentionHtml(b));
   const score = wins[0] + wins[1] ? `\n📊 Shu paytgacha g'alabalar: ${escapeHtml(a.firstName)} ${wins[0]}, ${escapeHtml(b.firstName)} ${wins[1]}` : "";
-  return `⚔️ <b>Kun dueli: ${GAMES[game].title}</b>\n\n${text}\n\n🕒 Bugun soat <b>${at}</b> da${score}\n${GAMES[game].rule}`;
+  return `⚔️ <b>${at ? "Kun dueli" : "Duel"}: ${GAMES[game].title}</b>\n\n${text}\n\n🕒 ${at ? `Bugun soat <b>${at}</b> da` : "Maydon hozir ochiq"}${score}\n${GAMES[game].rule}`;
 }
 
-export async function announceDuel(groupId: bigint): Promise<boolean> {
+/** `pair` = the two somebody has asked for: their table is open at once. Without it two people are chosen for the duel of the day. */
+export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?: string } = {}): Promise<boolean> {
   const [settings, people, last, lastCall] = await Promise.all([getSettings(groupId), teasable(groupId), kvGet(`duel:pair:${groupId}`), kvGet(`duel:call:${groupId}`)]);
-  const pair = settings.gamesEnabled ? pickPair(people, last?.split(",") ?? []) : null;
+  const wanted = o.pair?.flatMap((id) => people.filter((p) => p.id === id));
+  const pair = !settings.gamesEnabled ? null : !wanted ? pickPair(people, last?.split(",") ?? []) : wanted.length === 2 ? (wanted as [MemberRef, MemberRef]) : null;
   if (!pair) return false;
-  const game: DuelGame = Math.random() < 0.6 ? "duel" : "checkers";
+  const names = Object.keys(GAMES) as DuelGame[];
+  const turn = (Number((await kvGet(`duel:game:${groupId}`)) ?? Math.floor(Math.random() * names.length)) + 1) % names.length; // every game has its turn
+  const asked = o.game === "xo_duel" ? "xo" : o.game;
+  const game = names.find((n) => n === asked) ?? names[turn];
+  if (game === names[turn]) await kvSet(`duel:game:${groupId}`, String(turn), 60 * 86400);
   const call = (Number(lastCall ?? Math.floor(Math.random() * CALLS.length)) + 1) % CALLS.length;
   const won = await prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, userId: { in: pair.map((p) => p.id) }, won: true, solo: false }, _count: { _all: true } });
   const wins = pair.map((p) => won.find((w) => w.userId === p.id)?._count._all ?? 0) as [number, number];
   const start = duelStart(new Date());
-  const at = new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(start);
+  const at = wanted ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(start);
 
   const room = await createChallenge(groupId, game, pair.map((p) => ({ id: p.id.toString(), name: displayName(p) })));
   try {
@@ -68,11 +79,12 @@ export async function announceDuel(groupId: bigint): Promise<boolean> {
     await dropRoom(room); // nobody was called, so nobody will come
     throw e;
   }
+  await kvSet(`duel:call:${groupId}`, String(call), 30 * 86400);
+  logger.info({ groupId: groupId.toString(), game }, "duel announced");
+  if (wanted) return true;
   await kvSet(`duel:room:${groupId}`, room, 86400);
   await prisma.scheduledEvent.create({ data: { groupId, kind: "duel_start", runAt: start } });
   await kvSet(`duel:pair:${groupId}`, pair.map((p) => p.id).join(","), 7 * 86400);
-  await kvSet(`duel:call:${groupId}`, String(call), 30 * 86400);
-  logger.info({ groupId: groupId.toString(), game }, "duel announced");
   return true;
 }
 

@@ -13,7 +13,9 @@ import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../mo
 import { getSettings } from "../admin/settings";
 import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation, treatment } from "../emotion/emotion";
 import { WALK_OUTS } from "../rival/lines";
-import { account, accountText } from "../rival/record";
+import { isAfraid } from "../rival/fear";
+import { account, accountText, latestGames } from "../rival/record";
+import { roughEnough, roughIn, rudeWord, rudeWords } from "../rival/rude";
 import { endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
 import { botInfo, sendHtml, typing } from "../telegram/api";
 import { kvGet, kvSet } from "../../lib/kv";
@@ -105,21 +107,23 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   };
 
   try {
-    const history = trigger.userId ? accountText(await account(groupId, trigger.userId), author) : "";
+    const [mine, afraid, played, words, rough] = await Promise.all([trigger.userId ? account(groupId, trigger.userId) : null, trigger.userId ? isAfraid(groupId, trigger.userId) : false, latestGames(groupId), rudeWords(), rudeWord()]);
+    const history = [mine && accountText(mine, author, afraid), played && `Guruhda oxirgi o'yinlar, yangisidan boshlab: ${played}.`].filter(Boolean).join(" ");
+    const clean = (t: string) => !slipsIn(t).length && (kind === "sad" ? !roughIn(t, [...words.allowed, ...words.blocked]).length : roughEnough(t, words));
     const earlier = ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId);
     const now = new Date().toLocaleString("en-GB", { timeZone: "Asia/Tashkent", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const before = `Hozir: ${now}. Oxirgi xabarlar faqat gapni tushunish uchun, ularni o'zing eslatma:\n${formatTranscript(earlier) || "(yo'q)"}`;
-    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} Buni faqat gap o'yin, kuch yoki yutish haqida bo'lsa ishlat.` : ""}`;
+    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} Buni faqat gap o'yin, kuch yoki yutish haqida bo'lsa ishlat.` : ""}${kind === "sad" ? "" : ` Jahling chiqqan bo'lsa, bitta dag'al so'z ishlatsang bo'ladi, masalan "${rough}". Ikkitasi mumkin emas.`}`;
     const manner =
       kind === "sad"
         ? " That person is down and the bot has called a truce: only warm, sincere support is right, any teasing or bragging scores 0."
-        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one mild rough word (jinni, tentak, ahmoq) are wanted, not required; offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
+        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one rough word (jinni, tentak, ahmoq, ${rough}) are wanted, not required; offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
     const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most.${manner}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
     const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? ""), history].join(" ");
     let feedback = "";
     for (let i = 0; i < LINE_TRIES; i++) {
       const { data, meta } = await aiBanter(LineOptions, talkMessages(before, `${question}${feedback}\n${OPTIONS_JSON}}]`), { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 });
-      const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: (t) => !slipsIn(t).length });
+      const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: clean });
       if (text && (await deliver(groupId, ctx, text, "reply", tgMessageId, meta))) return;
       if (!text) await logInteraction(groupId, "reply", meta, null, `no sense: ${why}`);
       feedback = retryNote(why);

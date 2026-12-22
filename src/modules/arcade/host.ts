@@ -22,5 +22,5 @@ const DRAW = "{W} va {L} teng keldi. Kim zo'rligini revansh hal qiladi.";
 
 export function resultHtml(title: string, first: string, second: string, draw: boolean, rand: () => number = Math.random): string {
   const line = draw ? DRAW : WIN_LINES[Math.floor(rand() * WIN_LINES.length)];
-  return `${draw ? "🤝" : "🏆"} <b>Kun dueli tugadi: ${title}</b>\n${line.replaceAll("{W}", () => `<b>${escapeHtml(first)}</b>`).replaceAll("{L}", () => `<b>${escapeHtml(second)}</b>`)}`;
+  return `${draw ? "🤝" : "🏆"} <b>Duel tugadi: ${title}</b>\n${line.replaceAll("{W}", () => `<b>${escapeHtml(first)}</b>`).replaceAll("{L}", () => `<b>${escapeHtml(second)}</b>`)}`;
 }

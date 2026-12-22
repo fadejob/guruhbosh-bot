@@ -70,13 +70,33 @@ function lose(s: XoState, seat: number) {
   s.deadline = 0;
 }
 
+const BOT_MS = 900;
+const turnMs = (s: XoState) => (s.seats[turnOf(s)].bot ? BOT_MS + Math.random() * 900 : TURN_MS);
+
+function put(s: XoState, seat: number, cell: number, now: number) {
+  s.moves.push(cell);
+  s.deadline = now + turnMs(s);
+  const r = result(s.mode, s.moves);
+  if (r === null) return;
+  if (r >= 0) s.wins[seat]++;
+  if (Math.max(...s.wins) === 2 || s.round === ROUNDS) {
+    s.over = true;
+    s.deadline = 0;
+  } else {
+    s.rest = true;
+    s.deadline = now + REST_MS;
+  }
+}
+
 export const xo: Rules<XoState> = {
   min: 2,
   max: 2,
-  bots: false,
+  bots: true,
   options: MODES,
   start(seats, now, option) {
-    return { seats, mode: (option as Mode) ?? "klassik", moves: [], first: Math.random() < 0.5 ? 0 : 1, wins: [0, 0], round: 1, rest: false, over: false, gone: -1, deadline: now + TURN_MS };
+    const s: XoState = { seats, mode: (option as Mode) ?? "klassik", moves: [], first: Math.random() < 0.5 ? 0 : 1, wins: [0, 0], round: 1, rest: false, over: false, gone: -1, deadline: 0 };
+    s.deadline = now + turnMs(s);
+    return s;
   },
   act(s, uid, a, now) {
     if (s.over) throw new RuleError("O'yin tugagan");
@@ -87,28 +107,18 @@ export const xo: Rules<XoState> = {
     if (s.rest || turnOf(s) !== me) throw new RuleError("Navbat sizda emas");
     const cell = Number(a.cell);
     if (!free(s.mode, s.moves).includes(cell)) throw new RuleError("Bu katak band");
-    s.moves.push(cell);
-    s.deadline = now + TURN_MS;
-    const r = result(s.mode, s.moves);
-    if (r === null) return;
-    if (r >= 0) s.wins[me]++;
-    if (Math.max(...s.wins) === 2 || s.round === ROUNDS) {
-      s.over = true;
-      s.deadline = 0;
-    } else {
-      s.rest = true;
-      s.deadline = now + REST_MS;
-    }
+    put(s, me, cell, now);
   },
   tick(s, now) {
-    if (!s.rest) return lose(s, turnOf(s));
+    const seat = turnOf(s);
+    if (!s.rest) return s.seats[seat].bot ? put(s, seat, chooseCell(s.mode, s.moves, s.seats[seat].level ?? 1), now) : lose(s, seat);
     s.rest = false;
     s.moves = [];
     s.round++;
     s.first = 1 - s.first;
-    s.deadline = now + TURN_MS;
+    s.deadline = now + turnMs(s);
   },
-  view: (s) => ({ ...s, seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: false, away: false })), total: TURN_MS }),
+  view: (s) => ({ ...s, seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, away: false })), total: TURN_MS }),
   winners(s) {
     if (!s.over) return null;
     if (s.gone >= 0) return [s.seats[1 - s.gone].id];

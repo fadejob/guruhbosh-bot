@@ -7,6 +7,8 @@ export interface Seat {
   id: string; // Telegram user id, or "bot1", "bot2"...
   name: string;
   bot?: boolean;
+  /** how well the computer plays this seat: 0 easy, 1 middling (usual), 2 hard */
+  level?: number;
   /** turns missed in a row; from 2 on the seat is played by the computer until the person acts again */
   missed?: number;
 }

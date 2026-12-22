@@ -1,13 +1,14 @@
 /** Points people earn against each other: right quiz answers plus duels. Announced every evening and once a week. */
 import { prisma } from "../../lib/infra";
 import { kvDel, kvSetNx } from "../../lib/kv";
+import { HOSTED } from "./scores";
 import { displayName, escapeHtml, mentionHtml } from "../mentions/mentions";
 import { lastWeekEnd, WEEK_MS } from "../scheduler/plan";
 import { getSettings } from "../admin/settings";
 import { sendHtml } from "../telegram/api";
 
 export const QUIZ_POINTS = 5;
-/** Two people against each other; games with the computer and big tables do not count here. */
+/** Two people against each other; games with the computer and big tables do not count here, announced duels of any game do. */
 const DUELS = ["duel", "checkers", "xo"];
 
 export interface Standing {
@@ -33,7 +34,7 @@ export async function standings(groupId: bigint, from: Date, to: Date): Promise<
   const createdAt = { gte: from, lt: to };
   const [questions, duels] = await Promise.all([
     prisma.quizQuestion.findMany({ where: { groupId, closed: true, createdAt }, select: { correct: true, answers: { select: { userId: true, choice: true } } } }), // open questions would give the answer away
-    prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, game: { in: DUELS }, solo: false, createdAt }, _sum: { points: true } }),
+    prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, OR: [{ game: { in: DUELS } }, { runKey: { endsWith: HOSTED } }], solo: false, createdAt }, _sum: { points: true } }),
   ]);
   return addUp(
     questions.flatMap((q) => q.answers.filter((a) => a.choice === q.correct).map((a) => a.userId)),

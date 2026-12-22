@@ -12,6 +12,10 @@ import { lastResults } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
 import { nextPuzzle } from "./puzzles";
 
+/** Contest questions are polls with their own closing time, so the evening results leave them out. */
+export const CONTEST_PREFIX = "tanlov:";
+const DAILY = { NOT: { sourceId: { startsWith: CONTEST_PREFIX } } };
+
 export const LETTERS = ["A", "B", "C", "D"];
 
 /** Shuffle so the right answer is not always the letter the model likes (pure). */
@@ -89,8 +93,8 @@ export function resultsHtml(qs: ResultQuestion[], names: Map<bigint, string>, da
 }
 
 export async function announceResults(groupId: bigint): Promise<boolean> {
-  await prisma.quizQuestion.updateMany({ where: { groupId, closed: false, tgMessageId: null }, data: { closed: true } }); // never reached the group
-  const rows = await prisma.quizQuestion.findMany({ where: { groupId, closed: false }, include: { answers: { orderBy: { createdAt: "asc" } } }, orderBy: { id: "asc" } });
+  await prisma.quizQuestion.updateMany({ where: { groupId, closed: false, tgMessageId: null, ...DAILY }, data: { closed: true } }); // never reached the group
+  const rows = await prisma.quizQuestion.findMany({ where: { groupId, closed: false, ...DAILY }, include: { answers: { orderBy: { createdAt: "asc" } } }, orderBy: { id: "asc" } });
   if (!rows.length) return false;
   // closing first makes the announcement single even if the job runs twice
   const closed = await prisma.quizQuestion.updateMany({ where: { id: { in: rows.map((r) => r.id) }, closed: false }, data: { closed: true } });
