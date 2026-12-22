@@ -2,10 +2,10 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, OFFLINE, api, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
-import { Art, Disc } from "./Art";
+import { Art, BoardArt } from "./Art";
 import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
-import { Back, Button, Levels, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
+import { Back, Button, Levels, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
 
 const loadRoom = () => import("./Room");
 const loadJump = () => import("./Jump");
@@ -195,11 +195,11 @@ function Tile({ id, sub, run }: { id: string; sub: string; run: () => unknown })
 
 function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: () => Promise<void>; onStart: (level: number) => void }) {
   const [level, setLevel] = useState(1);
-  useTint("#3a2417");
+  useTint(NIGHT);
   return (
     <main className="setup wood">
       <Back onBack={onExit} />
-      <div className="wood-close" aria-hidden><Disc side="white" /><Disc side="black" king /></div>
+      <div className="hero"><BoardArt /></div>
       <h1>Shashka</h1>
       <Levels value={level} onChange={setLevel} notes={["xato qilib turadi", "ikki yurish oldinga", "kechirmaydi"]} />
       <footer>

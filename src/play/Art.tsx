@@ -1,4 +1,5 @@
 /** Pictures of the games, shared by the menu, the lobbies and the results. */
+import type { ReactNode } from "react";
 import { Fan } from "./Card";
 
 export function Disc({ side, king }: { side: "white" | "black"; king?: boolean }) {
@@ -19,16 +20,14 @@ export function Blinds({ who }: { who: "mafia" | "detective" | "doctor" | "citiz
   );
 }
 
-/** Two pillars above the evening haze. */
+/** Two tiled pillars in the night; the ornaments are drawn flat and laid down by the transform. */
 export function Towers() {
+  const star = "M0-10 2.930-7.070 7.070-7.070 7.070-2.930 10 0 7.070 2.930 7.070 7.070 2.930 7.070 0 10-2.930 7.070-7.070 7.070-7.070 2.930-10 0-7.070-2.930-7.070-7.070-2.930-7.070z";
   return (
     <svg className="towers" viewBox="0 0 200 130" preserveAspectRatio="xMidYMax slice" aria-hidden>
-      <path d="M8 112l44-22 44 22-44 22z" fill="#e3c08a" /><path d="M8 112v34h44v-12z" fill="#b98a50" /><path d="M96 112v34H52v-12z" fill="#8f6535" />
-      <path d="M20 112l32-16 32 16-32 16z" fill="none" stroke="#a47c46" strokeWidth="1.500" />
-      <path d="M108 92l44-22 44 22-44 22z" fill="#cfd3d8" /><path d="M108 92v54h44v-32z" fill="#98a0a9" /><path d="M196 92v54h-44v-32z" fill="#747d88" />
-      <path d="M120 92l32-16 32 16-32 16z" fill="none" stroke="#a3abb4" strokeWidth="1.500" />
-      <ellipse cx="152" cy="92" rx="13" ry="6.500" fill="none" stroke="#c8102e" strokeWidth="5" />
-      <ellipse cx="54" cy="113" rx="13" ry="5.500" fill="#17181a" opacity=".3" />
+      <g transform="translate(152 92)"><path d="M-44 0v54H0V22z" fill="#24408f" /><path d="M44 0v54H0V22z" fill="#152a66" /><g transform="matrix(2.200 1.100 -2.200 1.100 0 0)"><path d="M-10-10h20v20h-20z" fill="#3657b8" /><path d="M-8-8H8V8H-8z" fill="none" stroke="#e2b85c" strokeWidth=".7" /><path d={star} transform="scale(.5)" fill="#e2b85c" /></g></g>
+      <g transform="translate(52 112)"><path d="M-44 0v34H0V22z" fill="#1c7468" /><path d="M44 0v34H0V22z" fill="#0f4c46" /><g transform="matrix(2.200 1.100 -2.200 1.100 0 0)"><path d="M-10-10h20v20h-20z" fill="#2fa08d" /><path d="M-8-8H8V8H-8z" fill="none" stroke="#a9e6d5" strokeWidth=".6" /><path d={star} transform="scale(.7)" fill="none" stroke="#a9e6d5" strokeWidth="1" /></g></g>
+      <ellipse cx="54" cy="113" rx="13" ry="5.500" fill="#050814" opacity=".4" />
       <image href="/play/pawn.svg" x="39" y="72" width="26" height="43" />
     </svg>
   );
@@ -47,12 +46,36 @@ export function Rackets({ single }: { single?: boolean }) {
 export function Art({ id }: { id: string }) {
   if (id === "uno") return <Fan cards={["b4", "gR", "yD", "r7"]} />;
   if (id === "mafia") return <Blinds who="mafia" />;
-  if (id === "checkers") return <span className="discs" aria-hidden><Disc side="white" /><Disc side="black" king /></span>;
+  if (id === "checkers") return <BoardArt />;
   if (id === "pong") return <Rackets single />;
   return <Towers />;
 }
 
-/** A corner of the board with what is left on it. */
-export function BoardCorner() {
-  return <span className="corner" aria-hidden><i /><i><Disc side="black" king /></i><i /><i><Disc side="black" /></i><i /><i /><i><Disc side="black" /></i><i /><i /><i /><i /><i /></span>;
+/** The board as a picture, with a few pieces left on it: [square 0..63, side, king]. */
+export function BoardArt({ pieces = [[12, "black"], [19, "black", true], [33, "white"], [42, "white"], [44, "white", true]] }: { pieces?: [number, "white" | "black", boolean?][] }) {
+  return (
+    <span className="stage" aria-hidden>
+      <span className="draughts">
+        <span className="cells">
+          {pieces.map(([i, side, king]) => <span key={i} className="piece" style={{ left: `${(i & 7) * 12.5}%`, top: `${(i >> 3) * 12.5}%` }}><Disc side={side} king={king} /></span>)}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** A face inside a laurel wreath: gold for you, silver for the other side. */
+export function Crest({ gold, children }: { gold: boolean; children: ReactNode }) {
+  return <span className={`crest ${gold ? "gold" : ""}`}>{children}</span>;
+}
+
+export function Hourglass() {
+  return (
+    <svg className="hourglass" viewBox="0 0 30 46" aria-hidden>
+      <defs><linearGradient id="hg-gold"><stop offset="0" stopColor="#8a5a12" /><stop offset=".35" stopColor="#ffe29a" /><stop offset="1" stopColor="#7d5010" /></linearGradient></defs>
+      <path d="M6 5h18c0 9-6.500 12-6.500 18S24 32 24 41H6c0-9 6.500-12 6.500-18S6 14 6 5z" fill="#c9d8ff" fillOpacity=".2" stroke="#dfe8ff" strokeOpacity=".5" />
+      <path d="M9 14h12c-1.500 4-4.500 5.500-5.200 8.500v9C18 33 21.500 36 22 40H8c.5-4 4-7 6.200-8.500v-9C13.500 19.500 10.500 18 9 14z" fill="#f0c766" />
+      <path d="M3 1h24v4H3zM3 41h24v4H3z" fill="url(#hg-gold)" /><path d="M4.500 5h2v36h-2zM23.500 5h2v36h-2z" fill="url(#hg-gold)" />
+    </svg>
+  );
 }

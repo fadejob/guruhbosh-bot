@@ -3,18 +3,18 @@ import { MAX_HOLD, Run, SPEED, type Landing, type Tile } from "@/modules/arcade/
 import { api, clockSkew, me } from "./api";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
-import { Back, Button, Plate, Seconds, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
+import { Back, Button, NIGHT, Plate, Seconds, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
 
 type Rgb = [number, number, number];
-/** Stone and wood in evening light: top, left wall, right wall, inlay. */
-const TONES: { top: string; left: Rgb; right: Rgb; line: string }[] = [
-  { top: "#e3c08a", left: [185, 138, 80], right: [143, 101, 53], line: "#a47c46" },
-  { top: "#cfd3d8", left: [152, 160, 169], right: [116, 125, 136], line: "#a3abb4" },
-  { top: "#d9ab72", left: [168, 118, 64], right: [128, 86, 44], line: "#96693a" },
-  { top: "#bcc3cb", left: [135, 145, 157], right: [100, 111, 124], line: "#8d97a2" },
-  { top: "#ece3cf", left: [190, 180, 158], right: [150, 140, 119], line: "#b3a88e" },
+/** Glazed tiles at night: the top, its lighter middle, both walls, the ornament. */
+const TONES: { top: string; mid: string; left: Rgb; right: Rgb; line: string; art: "star" | "frame" | "rosette" }[] = [
+  { top: "#238a79", mid: "#35ab96", left: [28, 116, 104], right: [15, 76, 70], line: "#b4eadb", art: "star" },
+  { top: "#2c4aa6", mid: "#3f63c8", left: [36, 64, 143], right: [21, 42, 102], line: "#ecc46a", art: "frame" },
+  { top: "#c99a4c", mid: "#e2bb72", left: [160, 116, 52], right: [112, 77, 30], line: "#6a4210", art: "rosette" },
+  { top: "#a8452f", mid: "#c65f45", left: [134, 52, 36], right: [92, 33, 24], line: "#f6d79c", art: "star" },
+  { top: "#5b3a8c", mid: "#7450ab", left: [74, 46, 118], right: [48, 29, 82], line: "#ecc46a", art: "rosette" },
 ];
-const DEPTH = 420; // walls fade into the haze
+const DEPTH = 280; // walls fade into the night
 const FLY = 0.42; // seconds in the air
 const PAWN = { w: 40, h: 67 };
 
@@ -37,6 +37,123 @@ const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: 
 /** The course grows up-right and up-left on an isometric plane. */
 const iso = (x: number, y: number) => ({ x: (x - y) * 0.866, y: -(x + y) * 0.5 });
 
+/** An eight-pointed star of two crossed squares; `inner` pulls its notches in. */
+function star(c: CanvasRenderingContext2D, r: number, inner = 0.765) {
+  c.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    const q = i % 2 ? r * inner : r;
+    c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+  }
+  c.closePath();
+}
+const ring = (c: CanvasRenderingContext2D, r: number) => {
+  c.beginPath();
+  c.arc(0, 0, r, 0, Math.PI * 2);
+};
+
+/** The glazed top, drawn flat between -1 and 1; the caller lays it down. */
+function paintTop(c: CanvasRenderingContext2D, tone: (typeof TONES)[number], round: boolean) {
+  const glaze = c.createRadialGradient(-0.2, -0.2, 0.1, 0, 0, 1.35);
+  glaze.addColorStop(0, tone.mid);
+  glaze.addColorStop(1, tone.top);
+  c.fillStyle = glaze;
+  c.strokeStyle = c.fillStyle;
+  if (round) ring(c, 1);
+  else {
+    c.beginPath();
+    c.rect(-1, -1, 2, 2);
+  }
+  c.fill();
+  c.strokeStyle = c.fillStyle = tone.line;
+  c.lineJoin = "round";
+  const line = (width: number) => {
+    c.lineWidth = width;
+    c.stroke();
+  };
+  for (const [s, width] of [[0.88, 0.035], [0.78, 0.018]]) {
+    if (round) ring(c, s);
+    else {
+      c.beginPath();
+      c.rect(-s, -s, s * 2, s * 2);
+    }
+    line(width);
+  }
+  if (round) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      c.beginPath();
+      c.arc(Math.cos(a) * 0.66, Math.sin(a) * 0.66, 0.045, 0, Math.PI * 2);
+      c.fill();
+    }
+    ring(c, 0.53);
+    line(0.025);
+  } else
+    for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      c.beginPath(); // a small triangle fills each corner
+      c.moveTo(x * 0.7, y * 0.7);
+      c.lineTo(x * 0.7, y * 0.44);
+      c.lineTo(x * 0.44, y * 0.7);
+      c.fill();
+    }
+  if (tone.art === "star") {
+    star(c, round ? 0.45 : 0.6);
+    line(0.045);
+    star(c, round ? 0.3 : 0.4);
+    line(0.022);
+  } else if (tone.art === "frame") {
+    c.save();
+    c.rotate(Math.PI / 4);
+    const s = round ? 0.32 : 0.42;
+    c.beginPath();
+    c.rect(-s, -s, s * 2, s * 2);
+    line(0.04);
+    c.restore();
+    star(c, s, 0.5);
+    line(0.022);
+  } else {
+    for (let i = 0; i < 8; i++) {
+      c.save();
+      c.rotate((i * Math.PI) / 4);
+      c.beginPath();
+      c.ellipse(round ? 0.27 : 0.36, 0, round ? 0.16 : 0.22, 0.085, 0, 0, Math.PI * 2);
+      line(0.03);
+      c.restore();
+    }
+  }
+  star(c, 0.13);
+  c.fill();
+}
+
+/** The night behind the pillars: one picture, painted once per screen size. */
+const paintSky = (w: number, h: number) =>
+  layer(w, h, (c) => {
+    const night = c.createLinearGradient(0, 0, 0, h);
+    night.addColorStop(0, "#131f47");
+    night.addColorStop(0.5, "#0c1433");
+    night.addColorStop(1, "#050814");
+    c.fillStyle = night;
+    c.fillRect(0, 0, w, h);
+    const glow = c.createRadialGradient(w / 2, h * 0.36, 0, w / 2, h * 0.36, h * 0.42);
+    glow.addColorStop(0, "rgba(38,120,120,.34)");
+    glow.addColorStop(1, "rgba(38,120,120,0)");
+    c.fillStyle = glow;
+    c.fillRect(0, 0, w, h);
+    c.strokeStyle = "#9db4ff";
+    c.lineWidth = 1;
+    for (let y = 0, row = 0; y < h * 0.72; y += 40, row++)
+      for (let x = row % 2 ? 40 : 0; x <= w; x += 80) {
+        c.globalAlpha = 0.09 * (1 - y / (h * 0.72));
+        c.save();
+        c.translate(x, y);
+        star(c, 15);
+        c.stroke();
+        star(c, 7);
+        c.stroke();
+        c.restore();
+      }
+  });
+
 /** One pillar as a picture; there are few kinds, so each is painted once and then only copied. */
 function paintTower(t: Tile, k: number) {
   const tone = TONES[t.hue % TONES.length];
@@ -48,7 +165,7 @@ function paintTower(t: Tile, k: number) {
     const wall = ([r, g, b]: Rgb) => {
       const fade = c.createLinearGradient(0, 0, 0, d + h);
       fade.addColorStop(0, `rgb(${r},${g},${b})`);
-      fade.addColorStop(0.35, `rgba(${r},${g},${b},.8)`);
+      fade.addColorStop(0.3, `rgba(${r},${g},${b},.72)`);
       fade.addColorStop(1, `rgba(${r},${g},${b},0)`);
       return fade;
     };
@@ -80,23 +197,20 @@ function paintTower(t: Tile, k: number) {
       quad(wall(tone.left), -1);
       quad(wall(tone.right), 1);
     }
-    const outline = (s: number) => {
-      c.beginPath();
-      if (t.round) c.ellipse(0, 0, w * s, h * s, 0, 0, Math.PI * 2);
-      else {
-        c.moveTo(0, -h * s);
-        c.lineTo(w * s, 0);
-        c.lineTo(0, h * s);
-        c.lineTo(-w * s, 0);
-        c.closePath();
-      }
-    };
-    c.fillStyle = tone.top;
-    outline(1);
-    c.fill();
-    c.strokeStyle = tone.line;
-    c.lineWidth = 1.5 * k;
-    outline(0.76);
+    c.save();
+    if (t.round) c.scale(w, h);
+    else c.transform(w / 2, h / 2, -w / 2, h / 2, 0, 0); // a square seen from the corner
+    paintTop(c, tone, t.round);
+    c.restore();
+    c.strokeStyle = "rgba(255,255,255,.3)"; // light on the near edge
+    c.lineWidth = 1.2 * k;
+    c.beginPath();
+    if (t.round) c.ellipse(0, 0, w, h, 0, 0, Math.PI);
+    else {
+      c.moveTo(-w, 0);
+      c.lineTo(0, h);
+      c.lineTo(w, 0);
+    }
     c.stroke();
   });
 }
@@ -105,13 +219,13 @@ function paintTower(t: Tile, k: number) {
 function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; onScore: (run: Run) => void; onEnd: (run: Run) => void }) {
   const a = useRef<Anim>(freshAnim(seed));
   const power = useRef<HTMLElement>(null);
-  const art = useRef<{ k: number; pawn: HTMLCanvasElement; towers: Map<string, HTMLCanvasElement>; sky: { h: number; fill: CanvasGradient } | null } | null>(null);
+  const art = useRef<{ k: number; pawn: HTMLCanvasElement; towers: Map<string, HTMLCanvasElement>; sky: HTMLCanvasElement | null; skySize: string } | null>(null);
   const ref = useCanvas((c, dt, w, h) => {
     const s = a.current;
     const { run } = s;
     const k = Math.min(1.25, w / 400);
     let pics = art.current;
-    if (!pics || pics.k !== k) pics = art.current = { k, pawn: sprite("/play/pawn.svg", PAWN.w * k, PAWN.h * k), towers: new Map(), sky: null };
+    if (!pics || pics.k !== k) pics = art.current = { k, pawn: sprite("/play/pawn.svg", PAWN.w * k, PAWN.h * k), towers: new Map(), sky: null, skySize: "" };
     const pawnArt = pics.pawn;
     if (s.charge >= 0) s.charge = Math.min(MAX_HOLD, s.charge + dt * 1000);
     if (power.current) power.current.style.transform = `scaleX(${s.charge > 0 ? s.charge / MAX_HOLD : 0})`;
@@ -152,17 +266,11 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       const p = iso(x, y);
       return { x: w / 2 + (p.x - s.cam.x) * k, y: h * 0.6 + (p.y - s.cam.y) * k };
     };
-    let sky = pics.sky;
-    if (!sky || sky.h !== h) {
-      const fill = c.createLinearGradient(0, 0, 0, h);
-      fill.addColorStop(0, "#222d3a");
-      fill.addColorStop(0.45, "#3c4b5d");
-      fill.addColorStop(0.78, "#8a6a60");
-      fill.addColorStop(1, "#c98a5c");
-      sky = pics.sky = { h, fill };
+    if (!pics.sky || pics.skySize !== size) {
+      pics.sky = paintSky(w, h);
+      pics.skySize = size;
     }
-    c.fillStyle = sky.fill;
-    c.fillRect(0, 0, w, h);
+    c.drawImage(pics.sky, 0, 0, w, h);
 
     const squash = s.charge >= 0 ? Math.min(1, s.charge / 750) : s.land < 0.12 ? Math.sin((s.land / 0.12) * Math.PI) * 0.2 : 0;
     // the pawn: on its tile, in the air, or falling past the edge
@@ -180,7 +288,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     const paint = () => {
       drawn = true;
       if (!s.fall && !lift) {
-        c.fillStyle = "rgba(23,24,26,.3)";
+        c.fillStyle = "rgba(4,7,18,.42)";
         c.beginPath();
         c.ellipse(pawn.x + 3 * k, pawn.y + 1 * k, 21 * k, 9 * k, 0, 0, Math.PI * 2);
         c.fill();
@@ -204,8 +312,8 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       const th = (t.round ? t.r * 0.7071 : t.r) * k + 1;
       c.drawImage(tower, p.x - tw / 2, p.y - th, tw, th * 2 + DEPTH * k);
       if (i === run.index + 1 && s.t < 0) {
-        c.strokeStyle = "#c8102e";
-        c.lineWidth = 4.5 * k;
+        c.strokeStyle = "#ffe29a";
+        c.lineWidth = 3 * k;
         c.beginPath();
         c.ellipse(p.x, p.y, t.r * 0.32 * k, t.r * 0.185 * k, 0, 0, Math.PI * 2);
         c.stroke();
@@ -215,7 +323,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     s.floats = s.floats.filter((f) => (f.age += dt) < 0.8);
     if (!s.floats.length) return;
     c.textAlign = "center";
-    c.fillStyle = "#f3f1ec";
+    c.fillStyle = "#ffe29a";
     c.font = `800 ${30 * k}px ${getComputedStyle(c.canvas).fontFamily}`;
     for (const f of s.floats) {
       const p = at(f.x, f.y);
@@ -254,7 +362,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 export function JumpSolo({ onExit, onDuel, best }: { onExit: () => void; onDuel: () => Promise<void>; best: number }) {
-  useTint("#222d3a");
+  useTint(NIGHT);
   const [seed, setSeed] = useState(newSeed);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState<{ score: number; before: number; points?: number; record?: boolean } | null>(null);
@@ -306,7 +414,7 @@ interface DuelView {
 }
 export function DuelRoom({ room, act, exit, watching }: TableProps) {
   const g = room.game as DuelView;
-  useTint("#222d3a");
+  useTint(NIGHT);
   /** before the start, playing, or out of time; only these changes re-render the field */
   const stage = () => {
     const now = Date.now() + clockSkew;

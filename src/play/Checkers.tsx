@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
 import { api, me, myName } from "./api";
-import { BoardCorner, Disc } from "./Art";
+import { BoardArt, Crest, Disc, Hourglass } from "./Art";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
-import { Back, Button, Finale, Plate, Seconds, Timer, attempt, newRunId, toast, useTint } from "./ui";
+import { Back, Button, Finale, NIGHT, Plate, Seconds, attempt, newRunId, toast, useTint } from "./ui";
 
 /** Board you tap: choose a piece, then each landing square. Pieces keep their identity, so moves slide. */
 function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: Move[]; last: Move | null; flip: boolean; onMove: (m: Move) => void }) {
@@ -45,7 +45,7 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
   const show = (i: number) => (flip ? 63 - i : i);
   const here = path[path.length - 1];
   return (
-    <div className="draughts">
+    <div className="stage"><div className="draughts"><div className="cells">
       {Array.from({ length: 64 }, (_, k) => {
         const i = show(k);
         const dark = ((i >> 3) + (i & 7)) % 2 === 1;
@@ -55,28 +55,31 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
         const moving = i === path[0];
         const k = show(moving && here !== undefined ? here : i);
         return (
-          <span key={id} className={`piece ${moving ? "held" : ""} ${!path.length && starts.has(i) && moves[0].captured.length ? "must" : ""}`} style={{ transform: `translate(${(k & 7) * 100}%, ${(k >> 3) * 100}%)` }}>
+          <span key={id} className={`piece ${moving ? "held" : ""} ${!path.length && starts.has(i) && moves[0].captured.length ? "must" : ""}`} style={{ transform: `translate(${(k & 7) * 100}%, ${(k >> 3) * 100}%)`, zIndex: moving ? 20 : (k >> 3) + 1 }}>
             <Disc side={board[i] > 0 ? "white" : "black"} king={Math.abs(board[i]) === 2} />
           </span>
         );
       })}
-    </div>
+    </div></div></div>
   );
 }
 
 const count = (b: Board, side: Side) => b.filter((p) => Math.sign(p) === side).length;
 
-/** Who sits here, what is going on, and how many pieces they have taken. */
-function Player({ id, name, title = name, side, taken, active, children }: { id: string; name: string; title?: string; side: Side; taken: number; active: boolean; children: ReactNode }) {
+/** Who sits here: a wreathed face, the name, and how many pieces they have taken. */
+function Player({ id, name, title = name, taken, active, note, gold = false }: { id: string; name: string; title?: string; taken: number; active: boolean; note: string; gold?: boolean }) {
   return (
     <div className={`player ${active ? "on" : ""}`}>
-      <Plate id={id} name={name} size={46} />
-      <div><b>{title}</b><small>{children}</small></div>
-      {taken > 0 && <span className="taken"><Disc side={side === 1 ? "black" : "white"} /><strong>{taken}</strong></span>}
+      <Crest gold={gold}><Plate id={id} name={name} size={44} /></Crest>
+      <b>{title}</b>
+      <small>{taken > 0 ? `${taken} ta dona oldi` : note}</small>
     </div>
   );
 }
 const colour = (side: Side) => (side === 1 ? "Oq donalar" : "Qora donalar");
+
+/** The strip under the board: whose move it is. */
+const Call = ({ must, children }: { must: boolean; children: ReactNode }) => <p className={`call ${must ? "must" : ""}`} role="status">{must ? "Urish majburiy" : children}</p>;
 
 interface View {
   seats: { id: string; name: string }[];
@@ -90,7 +93,7 @@ interface View {
 }
 export function CheckersRoom({ room, act, exit, watching }: TableProps) {
   const g = room.game as View;
-  useTint("#2b1a10");
+  useTint(NIGHT);
   const [sent, setSent] = useState<{ from: Board; pos: Position; move: Move } | null>(null);
   const [sure, setSure] = useState(false);
   const ahead = sent && sent.from === g.board ? sent : null; // our move, shown before the server confirms it
@@ -104,15 +107,16 @@ export function CheckersRoom({ room, act, exit, watching }: TableProps) {
   return (
     <main className="checkers-table wood">
       <Back onBack={exit} />
-      <Player id={seat(other).id} name={seat(other).name} side={other} taken={12 - count(board, g.mySide)} active={side === other && !g.over}>{side === other && !g.over ? "O'ylayapti" : colour(other)}</Player>
+      <div className="duo">
+        <Player gold id={mine.id} name={mine.name} title={watching ? mine.name : "Siz"} taken={12 - count(board, other)} active={side === g.mySide && !g.over} note={colour(g.mySide)} />
+        <div className="clock"><Hourglass /><b>{g.over ? "" : <Seconds deadline={g.deadline} />}</b></div>
+        <Player id={seat(other).id} name={seat(other).name} taken={12 - count(board, g.mySide)} active={side === other && !g.over} note={colour(other)} />
+      </div>
       <BoardView board={board} moves={moves} last={ahead?.move ?? g.last} flip={g.mySide === -1} onMove={async (m) => {
         setSent({ from: g.board, pos: advance({ board: g.board, side: g.side, quiet: 0, seen: {} }, m), move: m });
         if (!(await attempt(act({ type: "move", path: m.path })))) setSent(null);
       }} />
-      <Player id={mine.id} name={mine.name} title={myTurn ? "Navbat sizda" : watching ? mine.name : "Siz"} side={g.mySide} taken={12 - count(board, other)} active={side === g.mySide && !g.over}>
-        {side === g.mySide && !g.over ? <>{moves[0]?.captured.length ? "Urish majburiy, " : ""}<Seconds deadline={g.deadline} words /></> : colour(g.mySide)}
-      </Player>
-      <Timer deadline={g.over ? 0 : g.deadline} total={g.total} />
+      <Call must={!!moves[0]?.captured.length}>{g.over ? "" : myTurn ? "Navbat sizda" : watching ? `${seat(side).name} yuradi` : "Raqib o'ylayapti"}</Call>
       {!watching && !g.over && <Button kind="line" icon="flag" onClick={() => (sure ? attempt(act({ type: "resign" })) : setSure(true))}>{sure ? "Rostdan taslimmisiz?" : "Taslim bo'lish"}</Button>}
     </main>
   );
@@ -159,7 +163,7 @@ function useThinker() {
 
 export function CheckersAi({ level, onExit }: { level: number; onExit: () => void }) {
   const fresh = () => ({ pos: newPosition(), last: null as Move | null, mySide: (Math.random() < 0.5 ? 1 : -1) as Side, run: newRunId() });
-  useTint("#2b1a10");
+  useTint(NIGHT);
   const [g, setG] = useState(fresh);
   const log = useRef<number[][]>([]);
   const [gain, setGain] = useState<number | null>(null);
@@ -198,11 +202,15 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
   return (
     <main className="checkers-table wood">
       <Back onBack={onExit} />
-      <Player id="bot" name="Kompyuter" side={other} taken={12 - left(g.mySide)} active={!myTurn && result === null}>{!myTurn && result === null ? "O'ylayapti" : `${["Oson", "O'rta", "Qiyin"][level]} daraja`}</Player>
+      <div className="duo">
+        <Player gold id={me()} name={myName()} title="Siz" taken={12 - left(other)} active={myTurn} note={colour(g.mySide)} />
+        <div className="clock"><Hourglass /><small>{(log.current.length >> 1) + 1}-yurish</small></div>
+        <Player id="bot" name="Kompyuter" taken={12 - left(g.mySide)} active={!myTurn && result === null} note={`${["Oson", "O'rta", "Qiyin"][level]} daraja`} />
+      </div>
       <BoardView board={g.pos.board} moves={moves} last={g.last} flip={g.mySide === -1} onMove={go} />
-      <Player id={me()} name={myName()} title={myTurn ? "Navbat sizda" : "Siz"} side={g.mySide} taken={12 - left(other)} active={myTurn}>{myTurn && moves[0]?.captured.length ? "Urish majburiy" : colour(g.mySide)}</Player>
+      <Call must={!!moves[0]?.captured.length}>{result !== null ? "" : myTurn ? "Navbat sizda" : "Kompyuter o'ylayapti"}</Call>
       {result !== null && (
-        <Finale kind="wood" art={<BoardCorner />} title={result === 0 ? "Durang" : result === g.mySide ? "Yutdingiz" : "Kompyuter yutdi"} note={`Sizda ${left(g.mySide)} ta, kompyuterda ${left(other)} ta dona qoldi.`} gain={gain ?? 0} actions={
+        <Finale kind="wood" art={<BoardArt />} title={result === 0 ? "Durang" : result === g.mySide ? "Yutdingiz" : "Kompyuter yutdi"} note={`Sizda ${left(g.mySide)} ta, kompyuterda ${left(other)} ta dona qoldi.`} gain={gain ?? 0} actions={
           <>
             <Button kind="line" onClick={onExit}>Chiqish</Button>
             <Button onClick={() => { log.current = []; setGain(null); setG(fresh()); }}>{result === other ? "Qasos olaman" : "Yana bir marta"}</Button>

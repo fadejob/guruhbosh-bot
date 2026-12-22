@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
 import { api, me, useRoom, type RoomView } from "./api";
-import { Art, BoardCorner } from "./Art";
+import { Art, BoardArt } from "./Art";
 import { CardFace, Fan } from "./Card";
 import { CheckersRoom } from "./Checkers";
 import { Icon } from "./icons";
 import { DuelRoom } from "./Jump";
 import { MafiaTable, ROLE } from "./Mafia";
 import { haptic, openTg } from "./tg";
-import { Back, Button, Finale, Notice, Plate, attempt, toast, useTint } from "./ui";
+import { Back, Button, Finale, NIGHT, Notice, Plate, attempt, toast, useTint } from "./ui";
 import { UnoTable } from "./Uno";
 
 export type Act = (action: object) => Promise<void>;
@@ -25,7 +25,7 @@ const RULES: Record<string, string> = {
   checkers: "Urish majburiy, damka uzoqqa yuradi. Har yurishga 1 daqiqa.",
   duel: "Hammaga bir xil yo'l, 60 soniya. Kim ko'p ball yig'sa, o'sha yutadi.",
 };
-const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: "#3a2417", duel: "#222d3a" };
+const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT };
 
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
@@ -158,7 +158,7 @@ function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => voi
     const count = (side: 1 | -1) => (g.board ?? []).filter((p) => Math.sign(p) === side).length;
     const why = g.why === "time" ? "Vaqt tugadi." : g.why === "resign" ? "Raqib taslim bo'ldi." : g.why === "draw" ? "Hech kim ustun kela olmadi." : "";
     const left = `Taxtada ${count(1)} ta oq, ${count(-1)} ta qora dona qoldi.`;
-    return <Finale kind="wood" art={<BoardCorner />} title={title} note={`${g.why === "resign" && played && !won ? "Taslim bo'ldingiz." : why} ${left}`.trim()} gain={mine} actions={actions} />;
+    return <Finale kind="wood" art={<BoardArt />} title={title} note={`${g.why === "resign" && played && !won ? "Taslim bo'ldingiz." : why} ${left}`.trim()} gain={mine} actions={actions} />;
   }
   const scores = g.scores;
   const list = [...g.seats].sort((a, b) => (scores ? scores[b.id] - scores[a.id] : (a.cards ?? 0) - (b.cards ?? 0)));

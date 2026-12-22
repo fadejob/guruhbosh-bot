@@ -37,6 +37,8 @@ export function Back({ onBack }: { onBack: () => void }) {
   return <button className="back" onClick={onBack} aria-label="Orqaga"><Icon name="back" /></button>;
 }
 
+/** The night sky behind draughts and the jumping game, as the colour of Telegram's header. */
+export const NIGHT = "#0f1a3c";
 export function useTint(color: string) {
   useEffect(() => paintChrome(color), [color]);
 }
