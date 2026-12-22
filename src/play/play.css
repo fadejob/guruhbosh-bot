@@ -72,8 +72,8 @@ h1, h2, .app strong, .tile > b, .rank b, .rank i, .people b, .player b, .levels 
 .tile > b { position: relative; font-size: 36px; } .tile > .sub { position: relative; font-size: 14px; font-weight: 600; margin-top: 5px; text-shadow: 0 1px 4px rgba(0,0,0,.5); }
 .tile.uno { grid-column: 1 / -1; background: radial-gradient(circle at 55% 45%, #b3122b, #5d0a18); padding-top: 20px; } .tile.uno > b { font-size: 58px; } .tile.uno .fan { position: absolute; right: -12px; top: 18%; --w: 88px; }
 .tile .blinds { position: absolute; inset: 72px 0 0; --slat: 9px; } .tile .blinds img { height: 100%; }
-.tile.checkers { background: linear-gradient(#2b1a10, #3a2417 45%, #6e3f22); } .discs { position: absolute; inset: auto 12px 12px auto; display: flex; gap: 4px; --d: 48px; align-items: flex-end; } .discs .black { margin-bottom: 10px; }
-.tile.jump { background: linear-gradient(#222d3a, #4a5563 55%, #c98a5c); } .tile .towers { position: absolute; left: 0; right: 0; bottom: 0; height: 68%; } .tile.jump > .sub { max-width: 45%; } 
+.tile.checkers { background: linear-gradient(#2b1a10, #3a2417 45%, #6e3f22); } .discs { position: absolute; inset: auto 12px 9px auto; display: flex; gap: 5px; --d: 40px; align-items: flex-end; } .discs .black { margin-bottom: 3px; }
+.tile.jump { background: linear-gradient(#222d3a, #4a5563 55%, #c98a5c); } .tile .towers { position: absolute; left: 0; right: 0; bottom: 0; height: 68%; } 
 .tile.pong { background: linear-gradient(105deg, #164f93 58%, #8fa9c6 58% 59.5%, #0f3a70 59.5%); } .rackets.single { position: absolute; inset: 0; } .rackets.single .red { width: 84px; right: -14px; bottom: -58px; transform: rotate(-24deg); } .rackets.single .ball { width: 17px; right: 47%; bottom: 24%; }
 .tabs { position: absolute; z-index: 5; inset: auto 0 0; display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { flex: 1; height: 62px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; color: var(--sub); border-top: 3px solid transparent; margin: -1px 16px 0; } .tabs .on { color: var(--ink); border-color: var(--ink); }
