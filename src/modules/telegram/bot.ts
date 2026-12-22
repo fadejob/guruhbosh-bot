@@ -25,7 +25,7 @@ export const HELP = `<b>GURUHBOSH</b> — guruhning hazilkash a'zosi 😎
 • <b>Latifa ayt</b> yoki <b>Azizni roast qil</b> — meni belgilab yozing, qahramoni guruhdan bo'ladi
 • /roast @user — yoki birovning xabariga reply qilib /roast
 • /roastme — o'zingni roast qildir
-• /oyin — UNO, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
+• /oyin — UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
 
 Boshlovchi ham o'zimman: kuniga bitta latifa, 3 ta mantiqiy savol va ikkita kun dueli ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
 
@@ -88,7 +88,7 @@ export function createBot(): Bot {
     const url = isGroup(ctx) ? `https://t.me/${(await botInfo()).username}?startapp=${startGroup(BigInt(ctx.chat.id))}` : null;
     const button = url ? { text: "O'yinlarni ochish", url } : playButton();
     if (!button) return ctx.reply("O'yinlar hozircha yopiq");
-    await ctx.reply("🎮 Nima o'ynaymiz? UNO, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
+    await ctx.reply("🎮 Nima o'ynaymiz? UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
   });
   bot.command(["start", "help", "yordam"], (ctx) => {
     const button = isGroup(ctx) ? null : playButton(); // Telegram allows web_app buttons in private chats only
@@ -148,7 +148,7 @@ export function createBot(): Bot {
 }
 
 export const BOT_COMMANDS = [
-  { command: "oyin", description: "O'yinlar: UNO, Mafiya, Shashka..." },
+  { command: "oyin", description: "O'yinlar: UNO, Xodilka, X-O..." },
   { command: "roast", description: "Roast qilish (@user yoki xabarga reply)" },
   { command: "roastme", description: "O'zimni roast qil" },
   { command: "help", description: "Yordam" },

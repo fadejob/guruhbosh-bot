@@ -9,6 +9,8 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | O'yin | Qanday o'ynaladi |
 |---|---|
 | **UNO** (2-8 kishi) | Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi. |
+| **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
+| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan ikki g'alabagacha yoki kompyuterga qarshi 3 darajada. |
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
 | **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki kompyuterga qarshi 3 darajada. |
 | **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya. |
@@ -18,8 +20,9 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | Natija | Ball |
 |---|---|
 | UNO g'alabasi | 20 dan 40 gacha, o'yinchi ko'p bo'lsa ko'proq |
-| Mafiya yoki Shashka g'alabasi | 20 |
+| Mafiya, Shashka yoki Xodilka g'alabasi | 20 |
 | Sakrash dueli | 15 |
+| X-O (do'st bilan) | g'alaba 10, durang 3, yutqazsa 1 |
 | Yutqazgan ham o'ynagani uchun | 3-5 |
 | Kompyuterga qarshi va yakka o'yinlar | 10 gacha, kuniga jami 50 dan oshmaydi |
 

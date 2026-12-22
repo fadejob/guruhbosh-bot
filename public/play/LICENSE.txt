@@ -2,3 +2,6 @@ Game-icons.net icons (Lorc, Delapouite and contributors), CC BY 3.0
 https://github.com/game-icons/icons
 https://creativecommons.org/licenses/by/3.0/
 Colours changed.
+
+Pictures in trail/ and xo/: rendered from Poly Haven models and textures, CC0
+https://polyhaven.com/license

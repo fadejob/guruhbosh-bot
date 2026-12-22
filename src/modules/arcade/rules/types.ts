@@ -1,6 +1,6 @@
 /** Shared contracts of the room games. Rules are pure: no clock, no I/O, so phone and server run the same code. */
-export type RoomGame = "uno" | "mafia" | "checkers" | "duel";
-export type SoloGame = "jump" | "pong" | "checkers_ai";
+export type RoomGame = "uno" | "mafia" | "checkers" | "duel" | "trail" | "xo";
+export type SoloGame = "jump" | "pong" | "checkers_ai" | "xo_ai";
 export type AnyGame = RoomGame | SoloGame;
 
 export interface Seat {
@@ -19,7 +19,9 @@ export interface Rules<S extends { deadline: number }> {
   max: number;
   /** computer players may fill the seats */
   bots: boolean;
-  start(seats: Seat[], now: number): S;
+  /** what the host may choose before the start, such as the board; the first is the usual one */
+  options?: string[];
+  start(seats: Seat[], now: number, option?: string): S;
   /** Mutates the state it is given (the caller passes a copy). */
   act(s: S, uid: string, action: Record<string, unknown>, now: number): void;
   /** The deadline has passed: play for whoever is late, or move to the next phase. */

@@ -5,6 +5,9 @@ import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
 import { advance, applyMove, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
 import { CENTER, Course, MAX_HOLD, Run, SPEED, duel, replay } from "../src/modules/arcade/rules/jump";
 import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
+import { MAPS, type MapId } from "../src/modules/arcade/rules/maps";
+import { GOAL, MAP_IDS, throwDie, trail, type TrailState } from "../src/modules/arcade/rules/trail";
+import { chooseCell, free, marks, result, xo } from "../src/modules/arcade/rules/xo";
 import { withBots } from "../src/modules/arcade/rules/types";
 import { mafia, mafiaCount, type MafiaState } from "../src/modules/arcade/rules/mafia";
 import type { Seat } from "../src/modules/arcade/rules/types";
@@ -275,5 +278,92 @@ describe("points and sign-in", () => {
     expect(readToken(t)).toEqual({ uid: "7", gid: "-5", name: "Ali" });
     expect(readToken(`x${t}`)).toBeNull();
     expect(readToken(signToken({ uid: "7", gid: "-5", name: "Ali" }, 0))).toBeNull();
+  });
+});
+
+describe("xodilka", () => {
+  const at = (map: MapId, ...cells: number[]): TrailState => ({ ...trail.start(seats(cells.length), 0, map), turn: 0, at: cells });
+  it("every board has 44 squares, one bridge up and one cliff down", () => {
+    for (const id of MAP_IDS) {
+      const { pts, kinds, up, down } = MAPS[id];
+      const cell = (k: string) => Number(Object.keys(kinds).find((c) => kinds[Number(c)] === k));
+      expect(pts.length).toBe(GOAL);
+      expect(up).toBeGreaterThan(cell("up"));
+      expect(down).toBeLessThan(cell("down"));
+    }
+  });
+  it("walks, pushes a rival back and passes the turn", () => {
+    const s = at("ipak", 1, 4);
+    throwDie(s, 3, 0);
+    expect([s.at, s.turn]).toEqual([[4, 1], 1]);
+  });
+  it("needs the exact number to finish", () => {
+    const s = at("ipak", 43, 1);
+    throwDie(s, 2, 0);
+    expect([s.at[0], s.over]).toEqual([43, false]);
+    s.turn = 0;
+    throwDie(s, 1, 0);
+    expect([s.over, trail.winners(s)]).toEqual([true, ["1"]]);
+  });
+  it("a six gives another throw, a third one in a row does not", () => {
+    const s = at("ipak", 1, 1);
+    for (const cell of [1, 1, 1]) {
+      s.at[0] = cell + 1;
+      throwDie(s, 6, 0);
+      if (s.pick) trail.act(s, "1", { type: "pick", id: "c0" }, 0);
+    }
+    expect(s.turn).toBe(1);
+  });
+  it("a choice is hidden, checked and applied", () => {
+    const s = at("ipak", 5, 1);
+    throwDie(s, 3, 0);
+    expect(trail.view(s, "1")).not.toHaveProperty("pick");
+    expect(() => trail.act(s, "1", { type: "pick", id: "metro" }, 0)).toThrow();
+    s.pick!.gifts = [5, 3, -2];
+    trail.act(s, "1", { type: "pick", id: "c0" }, 0);
+    expect(s.at[0]).toBe(13);
+  });
+  it("computers finish every board", () => {
+    for (const id of MAP_IDS) {
+      let s = trail.start(seats(0, 4), 0, id);
+      for (let i = 0; i < 3000 && !s.over; i++) trail.tick((s = store(s)), s.deadline);
+      expect(trail.winners(s)?.length).toBe(1);
+    }
+  });
+});
+
+describe("x-o", () => {
+  it("cheksiz keeps three marks each and frees the oldest square", () => {
+    const moves = [0, 1, 4, 2, 5, 6, 7];
+    expect(marks("cheksiz", moves)[0]).toEqual([4, 5, 7]);
+    expect(free("cheksiz", moves)).toContain(0);
+  });
+  it("the hard computer never loses the classic game", () => {
+    for (let n = 0; n < 12; n++) {
+      const moves: number[] = [];
+      while (result("klassik", moves) === null) moves.push(chooseCell("klassik", moves, moves.length % 2 === n % 2 ? 2 : 0));
+      expect(result("klassik", moves)).not.toBe(1 - (n % 2));
+    }
+  });
+  it("a match ends at two wins; a late move loses it", () => {
+    const s = xo.start(seats(2), 0, "klassik");
+    for (let round = 0; round < 2; round++) {
+      const [w, l] = ["1", "2"];
+      const line = [[0, 1, 2], [3, 4]];
+      while (!s.rest && !s.over) {
+        const mine = (s.first + s.moves.length) % 2 === 0;
+        const cell = line[mine ? 0 : 1].find((c) => !s.moves.includes(c)) ?? 8;
+        xo.act(s, mine ? w : l, { type: "put", cell }, 0);
+      }
+      if (s.rest) xo.tick(s, 0);
+    }
+    expect([xo.winners(s), s.wins]).toEqual([["1"], [2, 0]]);
+    const late = xo.start(seats(2), 0);
+    xo.tick(late, 0);
+    expect(xo.winners(late)).toEqual([late.first ? "1" : "2"]);
+  });
+  it("a claimed result is replayed", () => {
+    expect(judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 3, 1, 4, 2] })).toMatchObject({ won: true, points: 10 });
+    expect(() => judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 0] })).toThrow();
   });
 });

@@ -1,6 +1,7 @@
 /** Pictures of the games, shared by the menu, the lobbies and the results. */
 import type { ReactNode } from "react";
 import { Fan } from "./Card";
+import { XoBoard } from "./Xo";
 
 export function Disc({ side, king }: { side: "white" | "black"; king?: boolean }) {
   return <span className={`disc ${side} ${king ? "king" : ""}`} />;
@@ -47,6 +48,8 @@ export function Art({ id }: { id: string }) {
   if (id === "uno") return <Fan cards={["b4", "gR", "yD", "r7"]} />;
   if (id === "mafia") return <Blinds who="mafia" />;
   if (id === "checkers") return <BoardArt />;
+  if (id === "trail") return <img className="cover-pic" src="/play/trail/hero.webp" alt="" />;
+  if (id === "xo") return <XoBoard mode="klassik" moves={[4, 0, 2, 6, 3, 5]} />;
   if (id === "pong") return <Rackets single />;
   return <Towers />;
 }

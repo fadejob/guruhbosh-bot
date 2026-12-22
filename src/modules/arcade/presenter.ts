@@ -31,6 +31,8 @@ export const OFFERS = [
   "Sakrashda o'z rekordingizni yangilang. Bosib turing, qo'yib yuboring, o'rtaga tushishga harakat qiling.",
   "Duelga kimni chaqirasiz? Sakrash dueli bir daqiqa davom etadi, yo'l ikkalangizga bir xil.",
   "Tanaffus vaqti: bir partiya UNO o'ynab olamiz, keyin ishga qaytamiz. Kim stol ochadi?",
+  "Xodilka ochamizmi? Beshta taxta bor: Ipak yo'li, Dengiz yo'li, Tungi shahar, Tog' dovoni va Oy. Marraga kim birinchi yetadi?",
+  "X-O da ikki g'alabagacha kim chiqadi? Cheksiz turida har kimda atigi 3 ta belgi, eskisi o'chib boradi.",
   "Kompyuterga qarshi shashka: oson, o'rta, qiyin. O'zingizga ishonsangiz, qiyinidan boshlang.",
 ];
 

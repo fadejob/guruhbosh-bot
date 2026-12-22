@@ -8,7 +8,7 @@ import { sendHtml } from "../telegram/api";
 
 export const QUIZ_POINTS = 5;
 /** Two people against each other; games with the computer and big tables do not count here. */
-const DUELS = ["duel", "checkers"];
+const DUELS = ["duel", "checkers", "xo"];
 
 export interface Standing {
   userId: bigint;

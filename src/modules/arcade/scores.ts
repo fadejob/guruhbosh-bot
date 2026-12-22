@@ -6,14 +6,16 @@ import { advance, legalMoves, newPosition, outcome, sameMove } from "./rules/che
 import { replay } from "./rules/jump";
 import { isOver } from "./rules/pong";
 import type { AnyGame, RoomGame } from "./rules/types";
+import { MODES, free, result } from "./rules/xo";
 
-export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai"];
+export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai"];
 /** Games against the computer give few points and at most this many a day, so nobody can farm them. */
 export const SOLO_DAILY_CAP = 50;
 const LEVEL_POINTS = [3, 6, 10];
 
 /** Points of one player for a finished room game. */
 export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
+  if (type === "xo") return won ? 10 : draw ? 3 : 1; // short, so worth less
   if (people < 2) return won ? 8 : 1; // alone with computer players
   if (draw) return 8;
   if (!won) return type === "mafia" ? 5 : 3;
@@ -54,6 +56,18 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
     const won = o !== null && o !== 0 && o === (p.side === -1 ? -1 : 1);
     return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? 2 : 0 };
   }
+  if (game === "xo_ai") {
+    const mode = MODES.find((m) => m === p.mode);
+    if (!mode || !Array.isArray(p.moves) || p.moves.length > 60) throw new PlayError("Noto'g'ri natija");
+    const moves: number[] = [];
+    for (const c of p.moves as number[]) {
+      if (result(mode, moves) !== null || !free(mode, moves).includes(c)) throw new PlayError("Noto'g'ri natija");
+      moves.push(c);
+    }
+    const r = result(mode, moves);
+    const won = r === (p.side === 1 ? 1 : 0);
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : r === -1 ? 2 : 0 };
+  }
   throw new PlayError("Bunday o'yin yo'q");
 }
 
@@ -82,7 +96,7 @@ export interface BoardRow {
 
 /** `all` = points of every game; jump and pong rank by record; the rest by points. */
 export async function board(gid: string, game: string, period: string): Promise<BoardRow[]> {
-  const names = game === "all" ? undefined : game === "checkers" ? ["checkers", "checkers_ai"] : [game];
+  const names = game === "all" ? undefined : game === "checkers" || game === "xo" ? [game, `${game}_ai`] : [game];
   const record = game === "jump" || game === "pong";
   const rows = await prisma.gameResult.groupBy({
     by: ["userId"],

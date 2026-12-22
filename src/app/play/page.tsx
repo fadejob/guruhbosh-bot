@@ -7,7 +7,7 @@ import "@/play/play.css";
 const display = Sofia_Sans_Extra_Condensed({ weight: "800", subsets: ["latin", "cyrillic"], variable: "--display", display: "swap" });
 const text = Onest({ subsets: ["latin", "cyrillic"], variable: "--text", display: "swap" });
 
-export const metadata: Metadata = { title: "GURUHBOSH o'yinlar", description: "UNO, Mafiya, Shashka, Sakrash va Ping-pong" };
+export const metadata: Metadata = { title: "GURUHBOSH o'yinlar", description: "UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash va Ping-pong" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, maximumScale: 1, viewportFit: "cover" };
 
 export default function PlayPage() {

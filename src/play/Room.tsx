@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
+import { MAP_IDS, GOAL } from "@/modules/arcade/rules/trail";
+import type { MapId } from "@/modules/arcade/rules/maps";
 import { withBots } from "@/modules/arcade/rules/types";
 import { api, me, useRoom, type RoomView } from "./api";
 import { Art, BoardArt } from "./Art";
@@ -10,7 +12,9 @@ import { DuelRoom } from "./Jump";
 import { MafiaTable, ROLE } from "./Mafia";
 import { haptic, openTg } from "./tg";
 import { Back, Button, Finale, NIGHT, Notice, Plate, attempt, toast, useTint } from "./ui";
+import { MAP, Maps, Squares, TrailTable } from "./Trail";
 import { UnoTable } from "./Uno";
+import { FELT, MODE, Modes, XoRoom } from "./Xo";
 
 export type Act = (action: object) => Promise<void>;
 export interface TableProps {
@@ -19,14 +23,16 @@ export interface TableProps {
   exit: () => void;
   watching: boolean;
 }
-const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli" };
+const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O" };
 const RULES: Record<string, string> = {
   uno: "Rangi yoki belgisi mos kartani tashlang. Kartasi birinchi tugagan yutadi.",
   mafia: "Tunda mafiya ishlaydi, kunduzi hamma ovoz berib, uni topadi.",
   checkers: "Urish majburiy, damka uzoqqa yuradi. Har yurishga 1 daqiqa.",
   duel: "Hammaga bir xil yo'l, 60 soniya. Kim ko'p ball yig'sa, o'sha yutadi.",
+  trail: "Tosh tashlang va marraga birinchi yeting. ? katagida nima qilishni o'zingiz tanlaysiz.",
+  xo: "Ikki g'alabagacha, ko'pi bilan 5 ta taxta. Har yurishga 20 soniya.",
 };
-const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT };
+const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT };
 
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
@@ -63,6 +69,8 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       {room.type === "mafia" && <MafiaTable {...props} />}
       {room.type === "checkers" && <CheckersRoom {...props} />}
       {room.type === "duel" && <DuelRoom key={(room.game as { startAt: number }).startAt} {...props} />}
+      {room.type === "trail" && <TrailTable {...props} />}
+      {room.type === "xo" && <XoRoom {...props} />}
       {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> Internet uzildi, o'yin saqlangan</p>}
       {room.status === "finished" && <Result room={room} act={act} exit={exit} />}
     </>
@@ -100,18 +108,36 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
     sending.current = false;
     setWant(null);
   };
+  /** the board or mode just tapped, also shown at once */
+  const [choice, setChoice] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const option = choice ?? room.option ?? "";
+  const pick = host
+    ? (id: string) => {
+        setChoice(id);
+        void attempt(act({ type: "setup", option: id }));
+      }
+    : undefined;
+  const trail = room.type === "trail";
+  useEffect(() => {
+    if (trail && option) new Image().src = `/play/trail/${option}.webp`; // the big picture is here before the game starts
+  }, [trail, option]);
   const begin = () => {
     next.current = null; // the start carries the number itself
-    return attempt(act({ type: "start", bots }));
+    return attempt(act({ type: "start", bots, option }));
   };
   const enough = room.bots || seats.length >= room.min;
   const free = Math.min(room.max, Math.ceil((seats.length + 1) / 4) * 4) - seats.length;
   return (
     <main className={`setup lobby ${room.type}`}>
       <Back onBack={exit} />
-      <div className="lobby-art">{room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
+      <div className="lobby-art">{trail ? <img className="cover-pic" src={`/play/trail/${option}-s.webp`} alt="" /> : room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
       <h1>{seats.length > 1 ? `Stolda ${seats.length} kishi` : TITLE[room.type]}</h1>
+      {trail && <h2>{MAP[option as MapId].name}</h2>}
       <p className="how">{RULES[room.type]}</p>
+      {trail && <Maps value={option} onPick={pick} />}
+      {trail && <button className="role-link" onClick={() => setHelp(true)}>Kataklar nima qiladi?</button>}
+      {room.type === "xo" && <Modes value={option} onPick={pick} />}
       <ul className="seats">
         {seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={54} /><span>{s.id === me() ? "Siz" : s.name}</span></li>)}
         {Array.from({ length: Math.max(0, free) }, (_, i) => <li key={`free${i}`}><button className="slot" onClick={() => void invite(room)} aria-label="Do'stni chaqirish"><Icon name="plus" size={20} /></button></li>)}
@@ -132,6 +158,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
         )}
         <Button kind="line" icon="invite" disabled={room.seats.length >= room.max} onClick={() => invite(room)}>Do'stni chaqirish</Button>
       </footer>
+      {help && <Squares map={option as MapId} onClose={() => setHelp(false)} />}
     </main>
   );
 }
@@ -149,6 +176,10 @@ interface EndGame {
   scores?: Record<string, number>;
   board?: number[];
   top?: string;
+  at?: number[];
+  wins?: [number, number];
+  mode?: keyof typeof MODE;
+  gone?: number;
 }
 
 function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => void }) {
@@ -158,12 +189,13 @@ function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => voi
   const played = g.seats.some((s) => s.id === me());
   const first = g.seats.find((s) => room.winners?.includes(s.id));
   const kind = room.type;
-  const again = kind === "checkers" && !won && first ? "Qasos olaman" : "Yana bir marta";
+  const nextMap = kind === "trail" ? MAP_IDS[(MAP_IDS.indexOf(room.option as MapId) + 1) % MAP_IDS.length] : undefined;
+  const again = nextMap ? "Keyingi taxta" : kind === "checkers" && !won && first ? "Qasos olaman" : "Yana bir marta";
   const actions = (
     <>
       <Button kind="line" onClick={exit}>Chiqish</Button>
       {room.host === me() ? (
-        <Button disabled={!room.bots && room.seats.length < room.min} onClick={() => attempt(act({ type: "start" }))}>{again}</Button>
+        <Button disabled={!room.bots && room.seats.length < room.min} onClick={() => attempt(act({ type: "start", ...(nextMap ? { option: nextMap } : {}) }))}>{again}</Button>
       ) : (
         <Button disabled onClick={() => undefined}>Yangi o'yin kutilyapti</Button>
       )}
@@ -184,6 +216,22 @@ function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => voi
     const why = g.why === "time" ? "Vaqt tugadi." : g.why === "resign" ? "Raqib taslim bo'ldi." : g.why === "draw" ? "Hech kim ustun kela olmadi." : "";
     const left = `Taxtada ${count(1)} ta oq, ${count(-1)} ta qora dona qoldi.`;
     return <Finale kind="wood" art={<BoardArt />} title={title} note={`${g.why === "resign" && played && !won ? "Taslim bo'ldingiz." : why} ${left}`.trim()} gain={mine} actions={actions} />;
+  }
+  if (kind === "xo") {
+    const [a, b] = g.wins!;
+    const why = g.gone! < 0 ? "" : g.seats[g.gone!].id === me() ? "O'yinni topshirdingiz. " : `${g.seats[g.gone!].name} o'yinni topshirdi. `;
+    return <Finale kind="xo" title={title} note={`${why}Hisob ${Math.max(a, b)} ga ${Math.min(a, b)}.`} gain={mine} actions={actions} />;
+  }
+  if (kind === "trail") {
+    const at = g.at!;
+    const order = g.seats.map((_, i) => i).sort((x, y) => at[y] - at[x]);
+    return (
+      <Finale kind="trail" art={<img src={`/play/trail/p${order[0]}.webp`} alt="" />} title={title} gain={mine} actions={actions}>
+        <ol className="rank">
+          {order.map((i, k) => <li key={g.seats[i].id}><i>{k + 1}</i><img className="mini" src={`/play/trail/p${i}.webp`} alt="" /><b>{g.seats[i].id === me() ? "Siz" : g.seats[i].name}</b><small>{at[i] === GOAL ? "marrada" : `${at[i]}-katak`}</small></li>)}
+        </ol>
+      </Finale>
+    );
   }
   const scores = g.scores;
   const list = [...g.seats].sort((a, b) => (scores ? scores[b.id] - scores[a.id] : (a.cards ?? 0) - (b.cards ?? 0)));

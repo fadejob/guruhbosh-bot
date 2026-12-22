@@ -19,10 +19,12 @@ import { checkers } from "./rules/checkers";
 import { duel } from "./rules/jump";
 import { mafia } from "./rules/mafia";
 import { type RoomGame, type Rules, type Seat, RuleError, withBots } from "./rules/types";
+import { trail } from "./rules/trail";
 import { uno } from "./rules/uno";
+import { xo } from "./rules/xo";
 
-const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel };
-export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli" };
+const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel, trail, xo };
+export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O" };
 
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
@@ -34,6 +36,8 @@ interface RoomState {
   round: number;
   game: { deadline: number; seats: Seat[] } | null;
   award: Record<string, number> | null;
+  /** the board or mode the host chose */
+  option?: string;
   /** an announced duel: only these two may sit down, and the table waits for them even when empty */
   pair?: { id: string; name: string }[];
 }
@@ -107,6 +111,7 @@ function view(r: GameRoom, uid: string) {
     min: rules.min,
     max: st.pair?.length ?? rules.max,
     bots: rules.bots,
+    option: st.option ?? rules.options?.[0] ?? null,
     game: st.game ? rules.view(st.game, uid) : null,
     winners: st.game ? rules.winners(st.game) : null,
     award: st.award,
@@ -265,12 +270,13 @@ async function editInvite(r: GameRoom, msg: number, html: string, button: string
 }
 
 // ---- what a player can do ----
-export async function createRoom(me: Me, type: string): Promise<RoomView> {
+const optionOf = (rules: Rules<any>, x: unknown) => rules.options?.find((o) => o === x);
+export async function createRoom(me: Me, type: string, option?: string): Promise<RoomView> {
   if (!(type in RULES)) throw new PlayError("Bunday o'yin yo'q");
   const uid = BigInt(me.uid);
   const old = await prisma.gameRoom.findMany({ where: { groupId: BigInt(me.gid), hostId: uid, status: "waiting" } });
   await Promise.all(old.map((r) => leaveRoom(me, r.id)));
-  const state: RoomState = { seats: [{ id: me.uid, name: me.name }], round: 0, game: null, award: null };
+  const state: RoomState = { seats: [{ id: me.uid, name: me.name }], round: 0, game: null, award: null, option: optionOf(RULES[type as RoomGame], option) };
   const r = await prisma.gameRoom.create({
     data: { id: randomBytes(8).toString("base64url"), groupId: BigInt(me.gid), type, hostId: uid, state: state as unknown as Prisma.InputJsonValue },
   });
@@ -317,7 +323,7 @@ export async function leaveRoom(me: Me, id: string): Promise<void> {
     if (!st.seats.some((s) => s.id === me.uid)) return false;
     st.seats = st.seats.filter((s) => s.id !== me.uid);
     if (room.status === "playing" && st.game) {
-      if (room.type === "checkers") checkers.act(st.game as never, me.uid, { type: "resign" }, Date.now());
+      if (room.type === "checkers" || room.type === "xo") RULES[room.type].act(st.game, me.uid, { type: "resign" }, Date.now());
       else if (room.type === "duel") duel.act(st.game as never, me.uid, { type: "run", holds: [], done: true }, Date.now());
       else {
         const seat = st.game.seats.find((s) => s.id === me.uid);
@@ -338,9 +344,11 @@ export async function actRoom(me: Me, id: string, action: Record<string, unknown
   const r = await mutate(id, (st, room) => {
     const rules = RULES[room.type as RoomGame];
     const host = room.hostId === BigInt(me.uid);
-    if (action.type === "start" || action.type === "bots") {
+    if (action.type === "start" || action.type === "bots" || action.type === "setup") {
       if (!host) throw new PlayError("Buni o'yinni ochgan odam qiladi");
       if (room.status === "playing") return false;
+      st.option = optionOf(rules, action.option) ?? st.option;
+      if (action.type === "setup") return;
       if (rules.bots) {
         const now = st.seats.length - people(st.seats).length;
         const least = action.type === "start" ? rules.min - people(st.seats).length : 0;
@@ -350,7 +358,7 @@ export async function actRoom(me: Me, id: string, action: Record<string, unknown
       if (st.seats.length < rules.min) throw new PlayError("Yana o'yinchi kerak");
       st.round++;
       st.award = null;
-      st.game = rules.start(st.seats.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true } : {}) })), Date.now());
+      st.game = rules.start(st.seats.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true } : {}) })), Date.now(), st.option);
       return { status: "playing" };
     }
     if (room.status !== "playing" || !st.game) throw new PlayError("O'yin hali boshlanmagan");

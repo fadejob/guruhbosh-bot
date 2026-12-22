@@ -51,7 +51,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
       case "board":
         return NextResponse.json({ rows: await board(me.gid, b.game === "all" || GAMES.includes(b.game) ? b.game : "all", String(b.period)) });
       case "create":
-        return NextResponse.json(await createRoom(me, String(b.type)));
+        return NextResponse.json(await createRoom(me, String(b.type), b.option ? String(b.option) : undefined));
       case "join":
         return NextResponse.json(await joinRoom(me, id));
       case "leave":

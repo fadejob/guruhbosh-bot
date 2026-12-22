@@ -5,19 +5,23 @@ import { ApiError, OFFLINE, api, keepHome, lastHome, me, signIn, type BoardRow, 
 import { Art, BoardArt } from "./Art";
 import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
+import type { Mode } from "@/modules/arcade/rules/xo";
 import { Back, Button, Levels, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
 
 const loadRoom = () => import("./Room");
 const loadJump = () => import("./Jump");
 const loadPong = () => import("./Pong");
 const loadCheckers = () => import("./Checkers");
+const loadXo = () => import("./Xo");
 const Room = dynamic(() => loadRoom().then((m) => m.Room), { ssr: false });
 const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
 const Pong = dynamic(() => loadPong().then((m) => m.Pong), { ssr: false });
 const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr: false });
+const XoMenu = dynamic(() => loadXo().then((m) => m.XoMenu), { ssr: false });
+const XoAi = dynamic(() => loadXo().then((m) => m.XoAi), { ssr: false });
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number };
-export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong" };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number };
+export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O" };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ at: "home" });
@@ -55,7 +59,7 @@ export function App() {
     };
     hello();
     // fetch the games while the person looks at the menu
-    const id = setTimeout(() => void Promise.all([loadRoom(), loadJump(), loadPong(), loadCheckers()]).catch(() => undefined), 600);
+    const id = setTimeout(() => void Promise.all([loadRoom(), loadJump(), loadPong(), loadCheckers(), loadXo()]).catch(() => undefined), 600);
     return () => clearTimeout(id);
   }, [enter]);
 
@@ -82,8 +86,8 @@ export function App() {
     };
   }, [screen.at, token]);
 
-  const open = async (type: string) => {
-    await attempt(api<RoomView>("create", { type }).then((r) => setScreen({ at: "room", id: r.id })));
+  const open = async (type: string, option?: string) => {
+    await attempt(api<RoomView>("create", { type, option }).then((r) => setScreen({ at: "room", id: r.id })));
   };
 
   return (
@@ -93,6 +97,8 @@ export function App() {
       {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
       {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={(level) => setScreen({ at: "checkers_ai", level })} />}
       {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
+      {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode, level) => setScreen({ at: "xo_ai", mode, level })} />}
+      {screen.at === "xo_ai" && <XoAi mode={screen.mode} level={screen.level} onExit={goHome} />}
       {menu && (
         <>
           {problem?.offline && !s ? (
@@ -125,6 +131,8 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
   const table = (type: string) => (locked ? () => toast(problem) : () => open(type));
   const tiles: { id: string; sub: string; run: () => unknown }[] = [
     { id: "uno", sub: "2-8 kishi", run: table("uno") },
+    { id: "trail", sub: "2-6 kishi", run: table("trail") },
+    { id: "xo", sub: "2 kishi yoki yakka", run: () => go({ at: "xo" }) },
     { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
     { id: "checkers", sub: "2 kishi yoki yakka", run: () => go({ at: "checkers" }) },
     { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Yakka yoki duel", run: () => go({ at: "jump" }) },
@@ -210,7 +218,7 @@ function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFri
   );
 }
 
-const BOARDS = ["all", "uno", "mafia", "checkers", "jump", "pong"];
+const BOARDS = ["all", "uno", "trail", "xo", "mafia", "checkers", "jump", "pong"];
 const cache = new Map<string, BoardRow[]>();
 
 function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
@@ -271,7 +279,7 @@ function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
         ))}
       </ol>
       <button className="credits" onClick={() => setCredits(!credits)} aria-expanded={credits}>Mualliflar</button>
-      {credits && <p className="credits-text">Siluetlar: Lorc, Delapouite va boshqalar, game-icons.net, CC BY 3.0, rangi o'zgartirilgan. Ikonkalar: Google Material Symbols, Apache 2.0. Shriftlar: Sofia Sans va Onest, OFL.</p>}
+      {credits && <p className="credits-text">Siluetlar: Lorc, Delapouite va boshqalar, game-icons.net, CC BY 3.0, rangi o'zgartirilgan. Ikonkalar: Google Material Symbols, Apache 2.0. 3D modellar va teksturalar: Poly Haven, CC0. Shriftlar: Sofia Sans va Onest, OFL.</p>}
     </main>
   );
 }
