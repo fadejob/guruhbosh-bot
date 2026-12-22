@@ -14,17 +14,20 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
 | **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki kompyuterga qarshi 3 darajada. |
 | **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya. |
-| **Ping-pong** | Barmoq bilan raketkani suring, yuqoriga siltasangiz, zarba kuchli chiqadi. 11 ochkogacha. |
+| **Ping-pong** | Barmoq bilan raketkani suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
 
 ## Ballar
 | Natija | Ball |
 |---|---|
 | UNO g'alabasi | 20 dan 40 gacha, o'yinchi ko'p bo'lsa ko'proq |
-| Mafiya, Shashka yoki Xodilka g'alabasi | 20 |
-| Sakrash dueli | 15 |
-| X-O (do'st bilan) | g'alaba 10, durang 3, yutqazsa 1 |
-| Yutqazgan ham o'ynagani uchun | 3-5 |
-| Kompyuterga qarshi va yakka o'yinlar | 10 gacha, kuniga jami 50 dan oshmaydi |
+| Mafiya, Shashka yoki Xodilka g'alabasi | 25, durang 10 |
+| Sakrash dueli g'alabasi | 20 |
+| X-O (do'st bilan) | g'alaba 15, durang 5, yutqazsa 2 |
+| Yutqazgan ham o'ynagani uchun | 5 |
+| UNO, Mafiya, Xodilkada faqat kompyuterlar bilan | g'alaba 15, yutqazsa 3 |
+| Kompyuterga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
+| Sakrash (yakka) | har 4 ochko uchun 1 ball, 25 gacha |
+| Yakka o'yinlardan kuniga | jami 100 gacha (admin panelda o'zgaradi) |
 
 Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 

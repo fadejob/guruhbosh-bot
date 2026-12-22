@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { GOAL, ballAt, flightTime, isOver, serveLegs, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
+import { GOAL, ballAt, flightTime, isOver, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { api } from "./api";
 import { Rackets } from "./Art";
 import { haptic } from "./tg";
@@ -26,7 +26,9 @@ interface State {
   px: number; // your racket
   py: number;
   vx: number;
-  vy: number;
+  flick: number; // speed of the finger lately, in half-widths of the table per second
+  seen: { x: number; y: number; t: number; v: number } | null; // last place of the finger
+  power: number; // of the last stroke
   tx: number;
   ty: number;
   ax: number; // computer's racket
@@ -47,7 +49,7 @@ const REACH = 0.27;
 const HAND = 0.2; // height of the ball in the server's hand
 const TOSS = 0.5; // seconds from throwing the ball up to striking it on its way down
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, vy: 0, tx: 0, ty: 0, ax: 0, pz: 0.1, az: 0.13, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
+const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, flick: 0, seen: null, power: 1, tx: 0, ty: 0, ax: 0, pz: 0.1, az: 0.13, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
 
 type Point = { x: number; y: number };
 interface Scene {
@@ -132,7 +134,8 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     s.shot = { legs, t: 0, arrive: flightTime(legs), x0, x1, up, missed: false };
     s.hits++;
     const L = LEVELS[level];
-    if (up) s.aim = x1 + (Math.random() * 2 - 1) * L.slip * (1 + s.hits * 0.02);
+    // a hard ball is hard to reach for the computer as well
+    if (up) s.aim = x1 + (Math.random() * 2 - 1) * L.slip * (1 + s.hits * 0.02) * (1 + Math.max(0, s.power - 1) * 1.7);
   };
   const pace = (s: State) => 0.8 * LEVELS[level].pace * Math.max(0.72, 1 - s.hits * 0.012);
   const ballOf = (f: Shot, t = f.t) => {
@@ -167,11 +170,10 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     if (phase === "play" && !s.over) {
       const k = 1 - Math.exp(-dt * 26);
       const ox = s.px;
-      const oy = s.py;
       s.px += (s.tx - s.px) * k;
       s.py += (s.ty - s.py) * k;
       s.vx = s.vx * 0.7 + ((s.px - ox) / dt) * 0.3;
-      s.vy = s.vy * 0.7 + ((s.py - oy) / dt) * 0.3;
+      s.flick *= Math.exp(-dt * 6); // a flick just before the contact still counts
       s.swing += dt;
       s.aswing += dt;
       const goal = s.shot?.up ? s.aim : 0;
@@ -180,7 +182,8 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         s.pause -= dt;
         if (s.pause <= 0) {
           const mineServes = youServe(s.mine, s.his);
-          const legs = serveLegs(HAND, pace(s));
+          s.power = mineServes ? clamp(strikePower(s.flick), 0.85, 1.4) : 0.95 + Math.random() * 0.1 * (level + 1);
+          const legs = serveLegs(HAND, pace(s) / s.power);
           if (mineServes) send(s, true, legs, clamp(s.px, -0.9, 0.9), clamp(s.px * -0.5, -0.6, 0.6));
           else send(s, false, legs, s.ax, (Math.random() * 2 - 1) * 0.5);
           if (mineServes) s.swing = 0;
@@ -199,17 +202,19 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
               s.aswing = 0;
               // a stronger computer plays away from your racket
               const away = s.px > 0 ? -1 : 1;
-              send(s, false, strokeLegs(contact, pace(s), 0.95 + Math.random() * 0.12 * level), b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92));
+              // and a smash comes back faster than a soft ball
+              s.power = clamp(0.95 + Math.random() * 0.12 * level + (s.power - 1) * 0.35, 0.8, 1.25);
+              send(s, false, strokeLegs(contact, pace(s), s.power), b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92));
             } else b.missed = true;
           } else if (Math.abs(s.px - b.x1) <= REACH) {
             s.swing = 0;
             s.rally++;
             s.best = Math.max(s.best, s.rally);
             setRally(s.rally);
-            // sideways motion and the contact point steer, an upward flick makes it fast, a downward one slow
-            const power = clamp(1 + s.vy * 0.16, 0.8, 1.45);
-            send(s, true, strokeLegs(contact, pace(s), power), b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92));
-            haptic.hit(power > 1.2 ? "heavy" : "medium");
+            // sideways motion and the contact point steer; the ball flies as fast as the finger struck
+            s.power = strikePower(s.flick);
+            send(s, true, strokeLegs(contact, pace(s), s.power), b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92));
+            haptic.hit(s.power > 1.3 ? "heavy" : s.power < 0.95 ? "light" : "medium");
           } else b.missed = true;
         }
         if (b.t > arrive + 0.45) point(s, b.up);
@@ -232,7 +237,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     const racket = (pic: HTMLCanvasElement, x: number, y: number, z: number, swing: number, lean: number) => {
       const p = at(x, y, z);
       const rw = half * 0.46 * p.k;
-      const kick = swing < 0.18 ? Math.sin((swing / 0.18) * Math.PI) : 0;
+      const kick = swing < 0.18 ? Math.sin((swing / 0.18) * Math.PI) * s.power : 0;
       const far = y > 0.5;
       c.save();
       c.translate(p.x, p.y - kick * rw * 0.25 * (far ? -1 : 1));
@@ -276,6 +281,14 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     const r = e.currentTarget.getBoundingClientRect();
     const s = st.current;
     const half = Math.min(r.width * 0.45, r.height * 0.3);
+    const was = e.type === "pointerdown" ? null : s.seen;
+    const ms = was ? e.timeStamp - was.t : 0;
+    if (was && ms > 0) {
+      const v = Math.max(0, was.y - e.clientY) + Math.abs(e.clientX - was.x) * 0.3; // towards the net counts most
+      const speed = ms > 120 ? 0 : was.v * 0.4 + ((v / half / ms) * 1000) * 0.6;
+      s.flick = Math.max(s.flick, speed);
+      s.seen = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: speed };
+    } else if (!was) s.seen = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0 };
     s.tx = clamp((e.clientX - r.left - r.width / 2) / half, -1.15, 1.15);
     s.ty = clamp((r.bottom - e.clientY) / r.height - 0.2, -0.3, 0.6) * 2;
   };
@@ -301,7 +314,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         <section className="setup hall cover">
           <Rackets />
           <Levels value={level} onChange={setLevel} notes={notes} />
-          <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketkani suring, yuqoriga siltasangiz, zarba kuchli chiqadi.{best > 0 && ` Rekord ${best} zarba.`}</p>
+          <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketkani suring. Yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi, sekin tegsangiz, sekin.{best > 0 && ` Rekord ${best} zarba.`}</p>
           <footer><Button onClick={start}>Boshlash</Button></footer>
         </section>
       )}

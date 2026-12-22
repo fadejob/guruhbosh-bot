@@ -36,7 +36,6 @@ export function App() {
       const got = await signIn(group);
       fresh.current = !got.room;
       setS(got);
-      keepHome(got);
       if (got.room) setScreen({ at: "room", id: got.room });
     } catch (e) {
       setProblem({ text: (e as Error).message, offline: e instanceof ApiError && e.status === OFFLINE });
@@ -68,13 +67,19 @@ export function App() {
     if (menu) paintChrome(themeColor());
   }, [menu]);
 
+  useEffect(() => {
+    if (s?.token) keepHome(s); // next time the menu opens with these numbers
+  }, [s]);
+
   const goHome = useCallback(() => setScreen({ at: "home" }), []);
   const token = s?.token;
   useEffect(() => {
     if (screen.at !== "home" || !token) return;
     let live = true;
     const merge = (part: Partial<HomeData>) => {
-      if (live) setS((old) => (old ? { ...old, ...part } : old));
+      if (!live) return;
+      // nothing new: the menu is not drawn again
+      setS((old) => (old && (Object.keys(part) as (keyof HomeData)[]).some((k) => JSON.stringify(old[k]) !== JSON.stringify(part[k])) ? { ...old, ...part } : old));
     };
     if (!fresh.current) void api<HomeData>("home").then(merge, () => undefined);
     fresh.current = false;
@@ -99,17 +104,19 @@ export function App() {
       {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
       {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode, level) => setScreen({ at: "xo_ai", mode, level })} />}
       {screen.at === "xo_ai" && <XoAi mode={screen.mode} level={screen.level} onExit={goHome} />}
+      {/* the menu stays in place behind a game, so coming back shows it at once instead of building it again */}
+      <div style={{ display: screen.at === "home" ? "contents" : "none" }}>
+        {problem?.offline && !s ? (
+          <Notice art={<Icon name="offline" size={210} />} title="Internet uzildi" note="Ulanish tiklangach, shu yerdan davom etasiz.">
+            <Button onClick={() => enter()}>Qayta urinish</Button>
+          </Notice>
+        ) : (
+          <Home s={s} problem={problem?.text ?? ""} onGroup={enter} go={setScreen} open={open} />
+        )}
+      </div>
       {menu && (
         <>
-          {problem?.offline && !s ? (
-            <Notice art={<Icon name="offline" size={210} />} title="Internet uzildi" note="Ulanish tiklangach, shu yerdan davom etasiz.">
-              <Button onClick={() => enter()}>Qayta urinish</Button>
-            </Notice>
-          ) : screen.at === "home" ? (
-            <Home s={s} problem={problem?.text ?? ""} onGroup={enter} go={setScreen} open={open} />
-          ) : (
-            <Board s={s} onPlay={goHome} />
-          )}
+          {screen.at === "board" && <Board s={s} onPlay={goHome} />}
           <nav className="tabs">
             {(["home", "board"] as const).map((t) => (
               <button key={t} className={screen.at === t ? "on" : ""} aria-current={screen.at === t ? "page" : undefined} onClick={() => (haptic.tap(), setScreen({ at: t }))}>

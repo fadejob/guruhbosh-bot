@@ -42,7 +42,7 @@ export function shuffle<T>(list: T[]): T[] {
 export const pickOne = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 export const isAuto = (s: Seat) => !!s.bot || (s.missed ?? 0) >= 2;
 
-const BOT_NAMES = ["Botir", "Robiya", "Temirbek", "Chipjon", "Dasturxon", "Mikrosxema", "Batareyka", "Zaryadka", "Vayfayjon", "Pikselbek", "Kesh"];
+const BOT_NAMES = ["Botir", "Robiya", "Sherzod", "Gulnoza", "Rustam", "Zulfiya", "Farhod", "Malika", "Ulug'bek", "Nodira", "Temur", "Barno"];
 /** The same seats with exactly `n` computer players (as far as `max` allows). Phone and server get the same answer, so the phone need not wait. */
 export function withBots(seats: Seat[], n: number, max: number): Seat[] {
   const people = seats.filter((s) => !s.bot).length;

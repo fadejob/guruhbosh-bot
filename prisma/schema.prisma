@@ -94,7 +94,7 @@ model GroupSettings {
   answersPerDay    Int      @default(0) // 0 = no limit
   roastsPerHour    Int      @default(3) // per person
   memesPerHour     Int      @default(4)
-  soloPointsPerDay Int      @default(50)
+  soloPointsPerDay Int      @default(100)
   memoryEnabled    Boolean  @default(true)
   language         String   @default("uz")
   timezone         String   @default("Asia/Tashkent")

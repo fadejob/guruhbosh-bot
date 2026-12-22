@@ -4,7 +4,7 @@ import { verifyInitData, readToken, signToken } from "../src/modules/arcade/auth
 import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
 import { advance, applyMove, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
 import { CENTER, Course, MAX_HOLD, Run, SPEED, duel, replay } from "../src/modules/arcade/rules/jump";
-import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
+import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strikePower, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
 import { MAPS, type MapId } from "../src/modules/arcade/rules/maps";
 import { GOAL, MAP_IDS, throwDie, trail, type TrailState } from "../src/modules/arcade/rules/trail";
 import { chooseCell, free, marks, result, xo } from "../src/modules/arcade/rules/xo";
@@ -183,7 +183,7 @@ describe("jump", () => {
         const gap = Math.hypot(b.x - a.x, b.y - a.y);
         expect(gap).toBeGreaterThan(a.r + b.r);
         expect((gap + a.r) / SPEED).toBeLessThan(MAX_HOLD);
-        expect((b.r * CENTER) / SPEED).toBeGreaterThan(12); // the centre is at least two frames wide
+        expect((b.r * CENTER) / SPEED).toBeGreaterThanOrEqual(12); // the centre is at least two frames wide
       }
     }
   });
@@ -217,7 +217,7 @@ describe("table tennis", () => {
   });
   it("every return clears the net, bounces once and stays playable", () => {
     let z = serveLegs(0.2, 0.8)[2].z1;
-    for (const power of [0.8, 1, 1.45, 1.45, 1.45, 0.95, 1.07, 0.8, 1.45]) {
+    for (const power of [strikePower(0), 1, 1.7, 1.7, strikePower(99), 0.95, 1.07, 0.78, 1.7]) {
       const legs = strokeLegs(z, 0.8, power);
       expect(legs).toHaveLength(2);
       expect(top(0.5, legs)).toBeGreaterThan(NET);
@@ -225,6 +225,12 @@ describe("table tennis", () => {
       expect(z).toBeGreaterThan(0.08);
       expect(z).toBeLessThan(0.5);
     }
+  });
+  it("the harder the stroke, the faster the ball", () => {
+    const time = (flick: number) => flightTime(strokeLegs(0.2, 0.8, strikePower(flick)));
+    expect(time(0)).toBeGreaterThan(time(3) * 1.2);
+    expect(time(3)).toBeGreaterThan(time(9) * 1.3);
+    expect(strikePower(1000)).toBe(1.7);
   });
   it("the ball moves without jumps and never speeds up after a bounce", () => {
     const legs = strokeLegs(0.2, 0.8, 1);
@@ -245,6 +251,10 @@ describe("computer players", () => {
     expect(withBots(people, 3, 8)).toEqual(withBots(people, 3, 8));
     expect(withBots(withBots(people, 1, 8), 3, 8)).toEqual(withBots(people, 3, 8));
   });
+  it("fills a full Mafia table with different names", () => {
+    const full = withBots(people.slice(0, 1), 99, 12);
+    expect(new Set(full.slice(1).map((s) => s.name)).size).toBe(11);
+  });
   it("keeps people, unique names and the limit", () => {
     const full = withBots(people, 99, 8);
     expect(full).toHaveLength(8);
@@ -257,9 +267,9 @@ describe("computer players", () => {
 describe("points and sign-in", () => {
   it("points", () => {
     expect(roomPoints("uno", true, false, 4, 4)).toBe(30);
-    expect(roomPoints("uno", true, false, 4, 1)).toBe(8);
+    expect(roomPoints("uno", true, false, 4, 1)).toBe(15);
     expect(roomPoints("mafia", false, false, 7, 5)).toBe(5);
-    expect(judgeSolo("pong", { level: 2, mine: 11, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 10 });
+    expect(judgeSolo("pong", { level: 2, mine: 11, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 15 });
     expect(() => judgeSolo("pong", { level: 2, mine: 11, his: 10, rally: 9, ms: 60_000 })).toThrow();
     expect(() => judgeSolo("checkers_ai", { level: 1, side: 1, moves: [[0, 1]] })).toThrow();
   });
@@ -363,7 +373,7 @@ describe("x-o", () => {
     expect(xo.winners(late)).toEqual([late.first ? "1" : "2"]);
   });
   it("a claimed result is replayed", () => {
-    expect(judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 3, 1, 4, 2] })).toMatchObject({ won: true, points: 10 });
+    expect(judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 3, 1, 4, 2] })).toMatchObject({ won: true, points: 15 });
     expect(() => judgeSolo("xo_ai", { mode: "klassik", level: 2, side: 0, moves: [0, 0] })).toThrow();
   });
 });

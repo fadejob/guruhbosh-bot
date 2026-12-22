@@ -6,7 +6,7 @@ import type { TableProps } from "./Room";
 import { haptic } from "./tg";
 import { Back, Button, Finale, NIGHT, Plate, Seconds, attempt, newRunId, toast, useTint } from "./ui";
 
-const HOP = 210; // ms for one square-to-square leap
+const HOP = 230; // ms for one square-to-square leap
 const same = (a: Board, b: Board) => a.every((p, i) => p === b[i]);
 
 /** Board you tap: choose a piece, then each landing square. Pieces keep their identity, so moves slide. */
@@ -34,25 +34,30 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
     walked.current = 0;
     ids.current = { board, at, next, gone };
   }, [board, last]);
-  useEffect(() => setPath([]), [board]);
+  useEffect(() => setPath((p) => (p.length ? [] : p)), [board]);
   // the piece leaps along its path, square by square; only transforms move, so any phone keeps up
   useLayoutEffect(() => {
     const go = leap.current;
     leap.current = null;
     const el = go && cells.current?.querySelector<HTMLElement>(`[data-id="${go.id}"]`);
     if (!go || !el?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const spot = (i: number) => {
+    const spots = go.path.map((i) => {
       const k = flip ? 63 - i : i;
       return [(k & 7) * 100, (k >> 3) * 100];
-    };
-    const frames: Keyframe[] = go.path.flatMap((i, n) => {
-      const [x, y] = spot(i);
-      const here = { transform: `translate(${x}%, ${y}%) scale(1)`, easing: "ease-out" };
-      if (n === go.path.length - 1) return [here];
-      const [x2, y2] = spot(go.path[n + 1]);
-      return [here, { transform: `translate(${(x + x2) / 2}%, ${(y + y2) / 2 - 22}%) scale(1.16)`, easing: "ease-in" }];
     });
-    el.animate(frames, { duration: HOP * (go.path.length - 1) });
+    // one unbroken motion over the whole path: it only slows down at the very start and end, never in the middle
+    const hops = spots.length - 1;
+    const steps = hops * 12;
+    const frames: Keyframe[] = Array.from({ length: steps + 1 }, (_, f) => {
+      const t = f / steps;
+      const far = (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2) * 0.5 + t * 0.5;
+      const n = Math.min(hops - 1, Math.floor(far * hops));
+      const u = far * hops - n;
+      const [x, y] = spots[n].map((v, d) => v + (spots[n + 1][d] - v) * u);
+      const lift = 4 * u * (1 - u);
+      return { transform: `translate(${x.toFixed(2)}%, ${(y - lift * 24).toFixed(2)}%) scale(${(1 + lift * 0.13).toFixed(3)})` };
+    });
+    el.animate(frames, { duration: HOP * hops });
   }, [board, flip]);
 
   const fits = moves.filter((m) => path.every((x, i) => m.path[i] === x));
@@ -132,7 +137,9 @@ export function CheckersRoom({ room, act, exit, watching }: TableProps) {
   useTint(NIGHT);
   const [sent, setSent] = useState<{ from: Board; pos: Position; move: Move } | null>(null);
   const [sure, setSure] = useState(false);
-  const ahead = sent && sent.from === g.board ? sent : null; // our move, shown before the server confirms it
+  // our move, shown before the server confirms it; an answer sent before our move arrived must not take the piece back
+  const ahead = sent && (sent.from === g.board || same(sent.from, g.board)) ? sent : null;
+  useEffect(() => setSent((x) => (x && !same(x.from, g.board) ? null : x)), [g.board]);
   const board = ahead?.pos.board ?? g.board;
   const side = ahead?.pos.side ?? g.side;
   const myTurn = !watching && !g.over && side === g.mySide;

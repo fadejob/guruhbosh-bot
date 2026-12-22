@@ -29,13 +29,16 @@ function onward(p: Leg, to: number): Leg {
   return { t: p.t * w, from: p.to, to, z0: 0, z1: BOUNCE * (p.z0 - p.z1 + p.arc) * w - arc, arc };
 }
 
+/** How hard a stroke is, from the speed of the finger (half-widths of the table per second): a touch only blocks the ball, a flick smashes it. */
+export const strikePower = (flick: number) => Math.min(1.7, 0.78 + Math.max(0, flick) * 0.09);
+
 /** A return: over the net, one bounce on the other half, then to the racket. `power` 1 = normal; harder is faster and flatter. */
 export function strokeLegs(z0: number, seconds: number, power: number): Leg[] {
-  const first: Leg = { t: (0.7 * seconds) / power, from: 0, to: 0.72, z0, z1: 0, arc: 0.9 - 0.45 * Math.max(0, power - 1) };
+  const first: Leg = { t: (0.7 * seconds) / power, from: 0, to: 0.72, z0, z1: 0, arc: 0.9 / Math.sqrt(power) };
   return [first, onward(first, 1)];
 }
 
-/** A serve must bounce on the server's own half first, then once on the other half. */
+/** `seconds` already holds the strength of the serve. A serve must bounce on the server's own half first, then once on the other half. */
 export function serveLegs(z0: number, seconds: number): Leg[] {
   const over: Leg = { t: 0.62 * seconds, from: 0.2, to: 0.74, z0: 0, z1: 0, arc: 0.78 };
   const own: Leg = { t: over.t * 0.37, from: 0, to: 0.2, z0, z1: 0, arc: over.arc * 0.37 ** 2 };

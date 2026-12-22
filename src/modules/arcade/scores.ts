@@ -10,21 +10,23 @@ import type { AnyGame, RoomGame } from "./rules/types";
 import { MODES, free, result } from "./rules/xo";
 
 export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai"];
-const LEVEL_POINTS = [3, 6, 10];
+const LEVEL_POINTS = [5, 10, 15];
+const DRAWN = 5; // a draw against the computer
+const TRIED = 2; // a game played to its end and lost
 
 /** Points of one player for a finished room game. */
 export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
-  if (type === "xo") return won ? 10 : draw ? 3 : 1; // short, so worth less
-  if (people < 2) return won ? 8 : 1; // alone with computer players
-  if (draw) return 8;
-  if (!won) return type === "mafia" ? 5 : 3;
+  if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
+  if (people < 2) return won ? 15 : 3; // alone with computer players
+  if (draw) return 10;
+  if (!won) return 5;
   if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));
-  return type === "duel" ? 15 : 20;
+  return type === "duel" ? 20 : 25;
 }
 
 const today = () => localMidnight(new Date(), "Asia/Tashkent");
 
-/** Games against the computer give few points and only so many a day (set in the panel), so nobody can farm them. */
+/** Games against the computer give fewer points and only so many a day (set in the panel), so nobody can farm them. */
 export async function soloLeft(gid: bigint, uid: bigint): Promise<number> {
   const { soloPointsPerDay } = await getSettings(gid);
   const r = await prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, solo: true, createdAt: { gte: today() } }, _sum: { points: true } });
@@ -37,13 +39,13 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
   if (game === "jump") {
     if (!Array.isArray(p.holds) || p.holds.length > 3000) throw new PlayError("Noto'g'ri natija");
     const score = replay(Number(p.seed) || 0, p.holds.map(Number));
-    return { score, won: false, points: Math.min(10, Math.floor(score / 8)) };
+    return { score, won: false, points: score ? Math.max(1, Math.min(25, Math.floor(score / 4))) : 0 };
   }
   if (game === "pong") {
     const [mine, his, rally, ms] = [p.mine, p.his, p.rally, p.ms].map((x) => Math.floor(Number(x)));
     if (!isOver(mine, his) || !(Math.min(mine, his) >= 0) || !(rally >= 0) || rally > ms / 350) throw new PlayError("Noto'g'ri natija");
     const won = mine > his;
-    return { score: rally, won, points: won ? LEVEL_POINTS[level] : 1 };
+    return { score: rally, won, points: won ? LEVEL_POINTS[level] : TRIED };
   }
   if (game === "checkers_ai") {
     if (!Array.isArray(p.moves) || p.moves.length > 400) throw new PlayError("Noto'g'ri natija");
@@ -55,7 +57,7 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
     }
     const o = outcome(pos);
     const won = o !== null && o !== 0 && o === (p.side === -1 ? -1 : 1);
-    return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? 2 : 0 };
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? DRAWN : o === null ? 0 : TRIED };
   }
   if (game === "xo_ai") {
     const mode = MODES.find((m) => m === p.mode);
@@ -67,7 +69,7 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
     }
     const r = result(mode, moves);
     const won = r === (p.side === 1 ? 1 : 0);
-    return { score: 0, won, points: won ? LEVEL_POINTS[level] : r === -1 ? 2 : 0 };
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : r === -1 ? DRAWN : r === null ? 0 : TRIED };
   }
   throw new PlayError("Bunday o'yin yo'q");
 }

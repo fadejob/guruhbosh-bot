@@ -18,6 +18,7 @@ const DEPTH = 280; // walls fade into the night
 const FLY = 0.4; // seconds in the air
 const SPIN = 0.8; // the somersault ends at this share of the flight, so the landing is upright
 const PAWN = { w: 40, h: 67 };
+const FULL = 420; // ms of holding that press the pawn down completely
 
 interface Anim {
   run: Run;
@@ -232,10 +233,9 @@ function puff(s: Anim, x: number, y: number, n: number) {
   }
 }
 
-/** The playing field and the bar that fills while you hold. `live` false = input is ignored. */
+/** The playing field; the pawn itself shows the power while you hold. `live` false = input is ignored. */
 function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; onScore: (run: Run) => void; onEnd: (run: Run) => void }) {
   const a = useRef<Anim>(freshAnim(seed));
-  const power = useRef<HTMLElement>(null);
   const art = useRef<{ k: number; pawn: HTMLCanvasElement; towers: Map<string, HTMLCanvasElement>; sky: HTMLCanvasElement | null; skySize: string } | null>(null);
   const ref = useCanvas((c, dt, w, h) => {
     const s = a.current;
@@ -245,7 +245,6 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     if (!pics || pics.k !== k) pics = art.current = { k, pawn: sprite("/play/pawn.svg", PAWN.w * k, PAWN.h * k), towers: new Map(), sky: null, skySize: "" };
     const pawnArt = pics.pawn;
     if (s.charge >= 0) s.charge = Math.max(0, Math.min(MAX_HOLD, performance.now() - s.pressed));
-    if (power.current) power.current.style.transform = `scaleX(${s.charge > 0 ? s.charge / MAX_HOLD : 0})`;
     s.land += dt;
     s.born += dt;
     if (s.t >= 0) {
@@ -292,9 +291,9 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     }
     c.drawImage(pics.sky, 0, 0, w, h);
 
-    const squash = s.charge >= 0 ? Math.min(1, s.charge / 500) : s.land < 0.16 ? Math.sin((s.land / 0.16) * Math.PI) * 0.35 : 0;
+    const squash = s.charge >= 0 ? Math.min(1, s.charge / FULL) ** 0.8 : s.land < 0.16 ? Math.sin((s.land / 0.16) * Math.PI) * 0.35 : 0;
     // the pillar under the pawn gives way while the jump is charged and when it lands
-    const sink = (s.charge >= 0 ? squash * 9 : s.land < 0.3 && !s.fall ? Math.sin((s.land / 0.3) * Math.PI) * 6 : 0) * k;
+    const sink = (s.charge >= 0 ? squash * 12 : s.land < 0.3 && !s.fall ? Math.sin((s.land / 0.3) * Math.PI) * 6 : 0) * k;
     // the pawn: on its tile, in the air, or falling past the edge
     let px = run.x;
     let py = run.y;
@@ -316,8 +315,8 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
         c.fill();
       }
       const drop = s.fall ? 1500 * s.fall * s.fall : 0;
-      const pw = PAWN.w * k * (1 + squash * 0.16);
-      const ph = PAWN.h * k * (1 - squash * 0.3);
+      const pw = PAWN.w * k * (1 + squash * 0.3);
+      const ph = PAWN.h * k * (1 - squash * 0.45);
       c.globalAlpha = s.fall ? Math.max(0, 1 - s.fall * 1.6) : 1;
       const spin = s.t >= 0 ? 1 - (1 - Math.min(1, s.t / SPIN)) ** 2 : 0;
       const angle = s.side * (s.fall ? Math.min(2.6, s.fall * 7) : spin * Math.PI * 2);
@@ -398,7 +397,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     if (s.charge < 0) return;
     const ms = Math.round(Math.max(0, Math.min(MAX_HOLD, e.timeStamp - s.pressed))); // the finger's own time, not the time of the last frame
     s.charge = -1;
-    if (!live || ms * SPEED < 6) return; // an accidental touch is not a jump
+    if (!live || ms < 1) return;
     s.from = { x: s.run.x, y: s.run.y };
     s.side = s.run.course.tile(s.run.index + 1).x > s.run.course.tile(s.run.index).x ? 1 : -1;
     s.height = 34 + ms * SPEED * 0.38;
@@ -410,10 +409,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     s.t = 0;
   };
   return (
-    <>
-      <canvas ref={ref} className="field" onPointerDown={down} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
-      <div className="power" aria-hidden><i ref={power} /></div>
-    </>
+    <canvas ref={ref} className="field" onPointerDown={down} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
   );
 }
 
