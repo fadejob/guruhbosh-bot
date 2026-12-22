@@ -4,14 +4,17 @@
  */
 import { prisma, logger } from "../../lib/infra";
 import { ANSWER_ONLY, IDEA_FIRST, leaksExample, personaMessages, talkMessages } from "../ai/persona";
-import { aiBanter, aiStructured, LineOptions, LineScores } from "../ai/schemas";
-import { aiAvailable, useGroq } from "../ai/mistral";
+import { aiBanter, aiFirstOf, LineOptions, LineScores } from "../ai/schemas";
+import { aiAvailable, useGemini, useGroq } from "../ai/mistral";
 import { env } from "../../lib/env";
 import { buildContext, contextPrompt, formatTranscript, realPeopleText, talkContext, type GroupContext } from "../context/memory";
 import { renderMentions, normalizeAiMentions, escapeHtml, displayName, membersForPrompt } from "../mentions/mentions";
 import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
-import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation } from "../emotion/emotion";
+import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation, treatment } from "../emotion/emotion";
+import { WALK_OUTS } from "../rival/lines";
+import { account, accountText } from "../rival/record";
+import { endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
 import { botInfo, sendHtml, typing } from "../telegram/api";
 import { kvGet, kvSet } from "../../lib/kv";
 import { slipsIn } from "../../lib/uzbek";
@@ -62,9 +65,9 @@ export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members"
 const OPTIONS_JSON = `JSON, exactly three options: {"options":[{"idea":"","text":""},{"idea":"","text":""},{"idea":"","text":""}]`;
 
 const FALLBACKS = [
-  "miyam hozir biroz qotib qoldi, keyinroq javob beraman 🫠",
-  "hozir ilhom yo'q, choy ichib kelaman ☕",
-  "server ham sizlarning gaplaringizdan charchadi shekilli 😅",
+  "hozir miyam qotib qoldi. sevinma, birozdan keyin javobini olasan",
+  "server meni sotdi, keyin gaplashamiz. bu taslim bo'lish emas",
+  "javobim tayyor edi, internet yutib yubordi. kutib tur",
 ];
 
 /** Answer a message addressed to the bot: only that message, in one random feeling. Jokes, roasts and clips have their own paths. */
@@ -73,10 +76,9 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
     await sendHtml(groupId, escapeHtml(FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)]), { replyTo: tgMessageId });
     return;
   }
-  await typing(groupId);
 
   const find = (id: number) => prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId: id } }, include: { user: true } });
-  const [ctx, trigger, bot, last] = await Promise.all([talkContext(groupId), find(tgMessageId), botInfo(), kvGet(`feeling:${groupId}`)]);
+  const [ctx, trigger, bot, last, sulking] = await Promise.all([talkContext(groupId), find(tgMessageId), botInfo(), kvGet(`feeling:${groupId}`), isSulking(groupId)]);
   if (!trigger) return;
   const author = trigger.user ? displayName(trigger.user) : "kimdir";
   const replied = trigger.replyToTgId ? await find(trigger.replyToTgId) : null;
@@ -84,6 +86,15 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   const spoken = (trigger.text ?? "").replace(new RegExp(`@${bot.username}`, "gi"), "").trim() || (trigger.text ?? "");
 
   const kind = situation(spoken, !!replied?.fromBot);
+  if (sulking) {
+    // it has walked out: only a kind word or a sad person brings it back early
+    if (kind !== "sad" && treatment(spoken) !== "praise") return logInteraction(groupId, "reply_sulking", null, null);
+    await endSulk(groupId);
+  } else if (kind === "insult" && (await startSulk(groupId, 0.35))) {
+    await sendHtml(groupId, escapeHtml(await nextOf(`rival:line:walkout:${groupId}`, WALK_OUTS)), { replyTo: tgMessageId });
+    return;
+  }
+  await typing(groupId);
   const feeling = pickFeeling(kind, last);
   await kvSet(`feeling:${groupId}`, feeling, 86400);
   const plain = async () => {
@@ -94,12 +105,17 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   };
 
   try {
+    const history = trigger.userId ? accountText(await account(groupId, trigger.userId), author) : "";
     const earlier = ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId);
     const now = new Date().toLocaleString("en-GB", { timeZone: "Asia/Tashkent", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const before = `Hozir: ${now}. Oxirgi xabarlar faqat gapni tushunish uchun, ularni o'zing eslatma:\n${formatTranscript(earlier) || "(yo'q)"}`;
-    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}`;
-    const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most. The bot speaks in a random mood, now "${FEELINGS[feeling]}": anger, sulking, irony or joy in the tone are wanted.${kind === "sad" ? " That person is down: only warm, sincere support is right, any teasing scores 0." : ""}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
-    const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? "")].join(" ");
+    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} Buni faqat gap o'yin, kuch yoki yutish haqida bo'lsa ishlat.` : ""}`;
+    const manner =
+      kind === "sad"
+        ? " That person is down and the bot has called a truce: only warm, sincere support is right, any teasing or bragging scores 0."
+        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one mild rough word (jinni, tentak, ahmoq) are wanted, not required; offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
+    const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most.${manner}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
+    const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? ""), history].join(" ");
     let feedback = "";
     for (let i = 0; i < LINE_TRIES; i++) {
       const { data, meta } = await aiBanter(LineOptions, talkMessages(before, `${question}${feedback}\n${OPTIONS_JSON}}]`), { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 });
@@ -118,9 +134,10 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
 
 /** Independent reading of finished lines: understandable, logical, and nothing in them invented. */
 type JudgeContext = Pick<GroupContext, "members" | "msgs" | "memories" | "recentJokes">;
-async function scoreLines(ctx: JudgeContext, task: string, lines: string[], model?: string) {
+async function scoreLines(ctx: JudgeContext, task: string, lines: string[], models: string[]) {
   const talk = ctx.msgs.filter((m) => !m.fromBot).slice(-12).map((m) => `${m.user ? displayName(m.user) : "?"}: ${(m.text ?? "").slice(0, 160)}`).join("\n");
-  const { data } = await aiStructured(
+  const { data } = await aiFirstOf(
+    models.map((model) => ({ model, timeoutMs: 9000 })),
     LineScores,
     [
       {
@@ -143,7 +160,7 @@ For every line, in the same order:
 Return JSON: {"lines":[{"gap":"","score":0}]} with exactly ${lines.length} items.`,
       },
     ],
-    { temperature: 0, maxTokens: 500, model },
+    { temperature: 0, maxTokens: 500 },
   );
   if (data.lines.length !== lines.length) throw new Error("scores do not match the lines");
   return data.lines;
@@ -166,7 +183,8 @@ export function pickLine(reads: Read[][]): number | null {
 export async function bestLine(ctx: JudgeContext, task: string, drafts: string[], o: { real: string; wording?: boolean; fits?: (text: string) => boolean }): Promise<{ text: string | null; why: string }> {
   const lines = [...new Set(drafts.map((d) => humanize(d, ctx.recentJokes)))].filter((l) => l && !leaksExample(l, o.real, { wording: o.wording }) && (o.fits?.(l) ?? true));
   if (!lines.length) return { text: null, why: `yaroqli variant yo'q: ${drafts.join(" / ")}` };
-  const readers = [undefined, ...(useGroq() ? [env().GROQ_SPARE_MODEL] : [])];
+  const second = [...(useGemini() ? [env().GEMINI_FAST_MODEL] : []), ...(useGroq() ? [env().GROQ_SPARE_MODEL] : [])];
+  const readers = second.length ? [[], second] : [[]]; // [] = the main model
   const reads = (await Promise.allSettled(readers.map((m) => scoreLines(ctx, task, lines, m)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const best = pickLine(reads);
   const why = lines.map((l, i) => `"${l.slice(0, 100)}" ${reads.map((r) => r[i].score).join("+") || "tekshirilmadi"} ${reads.find((r) => r[i].score < 7)?.[i].gap.slice(0, 80) ?? ""}`).join(" | ");

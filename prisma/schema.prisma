@@ -307,7 +307,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String // joke | cheer | offer | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
+  kind      String // joke | cheer | offer | rival_duel | rival_wait | rival_back | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -495,6 +495,7 @@ model GameResult {
   score     Int      @default(0) // record of a solo game
   won       Boolean  @default(false)
   solo      Boolean  @default(false)
+  rival     Int? // for the bot itself: 1 it won, -1 this person beat it, 0 a draw, null it was not the opponent
   runKey    String // room round or the phone's run id: a result counts once
   createdAt DateTime @default(now())
 

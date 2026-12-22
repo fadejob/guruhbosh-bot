@@ -1,4 +1,5 @@
 "use client";
+import { BOT_NAME } from "@/modules/arcade/rules/types";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, OFFLINE, api, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
@@ -143,7 +144,7 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
     { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
     { id: "checkers", sub: "2 kishi yoki yakka", run: () => go({ at: "checkers" }) },
     { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Yakka yoki duel", run: () => go({ at: "jump" }) },
-    { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : "Kompyuterga qarshi", run: () => go({ at: "pong" }) },
+    { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : `${BOT_NAME}ga qarshi`, run: () => go({ at: "pong" }) },
   ];
   return (
     <main className="home">

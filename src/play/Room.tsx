@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
 import { MAP_IDS, GOAL } from "@/modules/arcade/rules/trail";
 import type { MapId } from "@/modules/arcade/rules/maps";
-import { withBots } from "@/modules/arcade/rules/types";
+import { BOT_NAME, withBots } from "@/modules/arcade/rules/types";
 import { api, me, useRoom, type RoomView } from "./api";
 import { Art, BoardArt } from "./Art";
 import { CardFace, Fan } from "./Card";
@@ -145,7 +145,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
       <footer>
         {host && room.bots && (
           <div className="stepper">
-            <span>Kompyuter o'yinchilar</span>
+            <span>{BOT_NAME} va sheriklari</span>
             <button disabled={!bots} onClick={() => void addBots(-1)} aria-label="Kamaytirish"><Icon name="minus" /></button>
             <b>{bots}</b>
             <button disabled={seats.length >= room.max} onClick={() => void addBots(1)} aria-label="Ko'paytirish"><Icon name="plus" /></button>

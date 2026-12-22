@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): the daily joke, duels and their start call, quiz questions and results, the presenter's calls, the week's points
+ *  - planned events (scheduled_events with done=false): the daily joke, the bot's own challenge, duels and their start call, quiz questions and results, the presenter's calls, the week's points
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,10 +8,10 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { cheerDay, duelDay, jokeDay, localMidnight, offerDay, quizDay, weeklyDay } from "./plan";
+import { cheerDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, quizDay, rivalDay, weeklyDay } from "./plan";
 
-const DAILY = ["joke", "cheer", "offer", "duel", "quiz", "quiz_results", "weekly"] as const;
-const PLANNED = [...DAILY, "duel_start"] as const;
+const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "quiz", "quiz_results", "weekly"] as const;
+const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back"] as const;
 const KEEP_LATE = new Set(["quiz_results", "weekly"]); // people already earned it: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
@@ -24,7 +24,7 @@ async function once(groupId: bigint, kind: string, windowMs: number): Promise<bo
   return true;
 }
 
-/** Make sure the group has today's joke, duels, quiz and presenter's calls; each is planned once a day. The bot posts nothing else on its own. */
+/** Make sure the group has today's joke, duels, quiz and presenter's calls; each is planned once a day. Besides these the bot only stirs up a silent group (see background). */
 export async function ensurePlan(s: GroupSettings, now: Date) {
   const { groupId } = s;
   const today = localMidnight(now, s.timezone);
@@ -32,6 +32,7 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
   const has = new Set(rows.map((r) => r.kind));
   const plan = [
     ...(s.autoJokes && s.activityLevel > 0 && !has.has("joke") ? jokeDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && !has.has("rival_duel") ? rivalDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("duel") ? duelDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("quiz") && !has.has("quiz_results") ? quizDay(now, s.timezone) : []),
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("cheer") ? cheerDay(now, s.timezone) : []),
@@ -66,6 +67,7 @@ export async function tick() {
       try {
         await ensurePlan(g.settings, now);
         await background(g.id, g.lastMessageAt, now);
+        await stirUp(g.settings, g.lastMessageAt, g.lastBotMessageAt, now);
       } catch (e) {
         logger.warn({ e: (e as Error).message, group: g.id.toString() }, "tick failed for group");
       }
@@ -76,6 +78,14 @@ export async function tick() {
   } finally {
     await kvDel("tick:running");
   }
+}
+
+/** Once per silence and at most every five hours: nobody is provoked twice without having written in between. */
+async function stirUp(s: GroupSettings, lastPerson: Date | null, lastBot: Date | null, now: Date) {
+  if (!s.gamesEnabled || s.activityLevel < 1 || !mayProvoke(now, s.timezone, lastPerson, lastBot)) return;
+  const last = await prisma.scheduledEvent.findFirst({ where: { groupId: s.groupId, kind: "provoke" }, orderBy: { runAt: "desc" } });
+  if (last && last.runAt > lastPerson!) return;
+  if (await once(s.groupId, "provoke", 5 * 60 * 60_000)) await enqueueAi({ type: "provoke", groupId: s.groupId.toString() });
 }
 
 async function background(groupId: bigint, lastMessageAt: Date | null, now: Date) {

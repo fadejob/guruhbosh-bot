@@ -31,10 +31,22 @@ export const JOKE_WINDOW: [number, number] = [9, 18];
 export const jokeDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, JOKE_WINDOW, rand).map((runAt) => ({ kind: "joke" as const, runAt }));
 
-/** Two duel announcements a day, around lunch and in the evening; the second one starts by 19:00, so its points are in the day's results. */
-export const DUEL_WINDOWS: [number, number][] = [[11, 12.5], [17.5, 18.5]];
+/** Around lunch the bot calls somebody out itself; in the evening it calls two members to a duel that starts by 19:00, so its points are in the day's results. */
+export const RIVAL_WINDOW: [number, number] = [11, 12.5];
+export const DUEL_WINDOW: [number, number] = [17.5, 18.5];
+export const rivalDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, RIVAL_WINDOW, rand).map((runAt) => ({ kind: "rival_duel" as const, runAt }));
 export const duelDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
-  DUEL_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "duel" as const, runAt }));
+  pickIn(now, timeZone, DUEL_WINDOW, rand).map((runAt) => ({ kind: "duel" as const, runAt }));
+
+/** Hours in which the bot may stir up a silent group, and how long the silence must have lasted. */
+export const PROVOKE_HOURS: [number, number] = [10, 21.5];
+export const QUIET_MIN = 180;
+export function mayProvoke(now: Date, timeZone: string, lastPerson: Date | null, lastBot: Date | null): boolean {
+  const hour = (now.getTime() - localMidnight(now, timeZone).getTime()) / (60 * MIN);
+  const since = (d: Date | null) => (d ? (now.getTime() - d.getTime()) / MIN : Infinity);
+  return hour >= PROVOKE_HOURS[0] && hour < PROVOKE_HOURS[1] && since(lastPerson) >= QUIET_MIN && since(lastPerson) < Infinity && since(lastBot) >= 60;
+}
 
 /** The duel starts at the next full or half hour that leaves people at least 30 minutes. */
 export const duelStart = (now: Date): Date => new Date(Math.ceil((now.getTime() + 30 * MIN) / (30 * MIN)) * 30 * MIN);

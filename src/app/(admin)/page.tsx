@@ -11,7 +11,7 @@ export default async function Home() {
   if (!(await signedIn()))
     return (
       <main className="login">
-        <h1>GURUHBOSH</h1>
+        <h1>ZARDA</h1>
         <Note />
         {process.env.ADMIN_PASSWORD ? (
           <form action={login}>

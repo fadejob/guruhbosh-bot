@@ -3,7 +3,7 @@ import { Onest } from "next/font/google";
 import "./admin.css";
 
 const text = Onest({ subsets: ["latin", "cyrillic"], variable: "--text", display: "swap" });
-export const metadata = { title: "GURUHBOSH boshqaruvi", robots: { index: false } };
+export const metadata = { title: "ZARDA boshqaruvi", robots: { index: false } };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

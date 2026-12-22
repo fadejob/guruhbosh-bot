@@ -63,7 +63,7 @@ export function formatTranscript(rows: Rows): string {
   return rows
     .filter((m) => !m.fromBot || !leaksExample(m.text ?? "", real, { wording: true })) // an old slip must not become a "fact"
     .map((m) => {
-      const who = m.fromBot ? "GURUHBOSH (sen)" : m.user ? `${displayName(m.user)} [ID ${m.userId}]` : "?";
+      const who = m.fromBot ? "ZARDA (sen)" : m.user ? `${displayName(m.user)} [ID ${m.userId}]` : "?";
       const kind = m.kind !== "text" ? `(${m.kind}) ` : "";
       return `${who}: ${kind}${redact(m.text ?? "").slice(0, 400)}`;
     })

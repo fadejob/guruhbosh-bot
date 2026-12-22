@@ -1,4 +1,4 @@
-export const metadata = { title: "GURUHBOSH", description: "AI Telegram comedian" };
+export const metadata = { title: "ZARDA", description: "AI Telegram rival" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

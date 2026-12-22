@@ -277,7 +277,9 @@ describe("points and sign-in", () => {
     expect(roomPoints("uno", true, false, 4, 4)).toBe(30);
     expect(roomPoints("uno", true, false, 4, 1)).toBe(15);
     expect(roomPoints("mafia", false, false, 7, 5)).toBe(5);
-    expect(judgeSolo("pong", { level: 2, mine: 11, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 15 });
+    expect(judgeSolo("pong", { level: 2, mine: 11, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 15, rival: -1 });
+    expect(judgeSolo("xo_ai", { mode: "klassik", level: 0, side: 1, moves: [0, 3, 1, 4, 2] })).toMatchObject({ won: false, rival: 1 });
+    expect(judgeSolo("xo_ai", { mode: "klassik", level: 0, side: 0, moves: [0] }).rival).toBeNull(); // unfinished
     expect(() => judgeSolo("pong", { level: 2, mine: 11, his: 10, rally: 9, ms: 60_000 })).toThrow();
     expect(() => judgeSolo("checkers_ai", { level: 1, side: 1, moves: [[0, 1]] })).toThrow();
   });

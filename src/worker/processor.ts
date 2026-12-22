@@ -16,9 +16,10 @@ import { announceWeek } from "../modules/arcade/points";
 import { postCheer, postOffer } from "../modules/arcade/presenter";
 import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
+import { afterGame, callOut, closeCall, comeBack, provoke } from "../modules/rival/rival";
 import { digestImported } from "../modules/history/history";
 
-export const AI_BUSY = "🤖 Miyam hozir biroz qizib ketdi (AI vaqtincha ishlamayapti). Birozdan keyin qayta urinib ko'r!";
+export const AI_BUSY = "Miyam qizib ketdi (AI vaqtincha ishlamayapti). Taslim bo'ldi deb o'ylama, birozdan keyin qayta yoz 😤";
 
 /** User-requested AI work must never end in silence: on failure send a short apology instead (never for the bot's own ideas). */
 async function orApology(groupId: bigint, replyTo: number | undefined, fn: () => Promise<unknown>) {
@@ -95,6 +96,16 @@ export async function runAiJob(d: AiJob) {
         return announceDuel(groupId);
       case "duel_start":
         return callDuel(groupId);
+      case "rival_result":
+        return afterGame(groupId, { userId: BigInt(d.userId), game: d.game, outcome: d.outcome, replyTo: d.replyTo });
+      case "rival_duel":
+        return callOut(groupId);
+      case "rival_wait":
+        return closeCall(groupId);
+      case "rival_back":
+        return comeBack(groupId);
+      case "provoke":
+        return provoke(groupId);
       case "quiz_results":
         return announceResults(groupId);
       case "prediction":

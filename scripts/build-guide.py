@@ -35,6 +35,6 @@ table{width:100%;border-collapse:collapse;background:var(--card);border:1px soli
 th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top} th{color:var(--mut);font-weight:500;font-size:13px}
 tr:last-child td{border-bottom:0}
 code{font:14px ui-monospace,Consolas,monospace;background:color-mix(in srgb,var(--acc) 12%,transparent);padding:1px 6px;border-radius:5px;white-space:nowrap}"""
-page = f'<!DOCTYPE html>\n<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>GURUHBOSH — qo\'llanma</title>\n<style>\n{css}\n</style></head><body><main>\n' + '\n'.join(out) + '\n</main></body></html>\n'
+page = f'<!DOCTYPE html>\n<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>ZARDA — qo\'llanma</title>\n<style>\n{css}\n</style></head><body><main>\n' + '\n'.join(out) + '\n</main></body></html>\n'
 open('public/qollanma.html', 'w', encoding='utf8').write(page)
 print('ok', len(page))

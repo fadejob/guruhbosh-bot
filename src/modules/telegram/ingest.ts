@@ -21,6 +21,9 @@ import { addFeedback, textFeedback } from "../emotion/feedback";
 import { linkImports } from "../history/history";
 import { env } from "../../lib/env";
 
+/** The bot's name in a sentence; "zarda qilma" and "zarda bo'ldi" are ordinary words, not a call. */
+export const CALLED = /\b(?:guruhbosh|kuldir|zarda(?:jon|ga|ni|ning|dan|da)?)\b(?!\s+(?:qil|bo.?l))/i;
+
 /** Returns true the first time an update id is seen (Redis fast path + DB unique key). */
 export async function firstTimeUpdate(updateId: number, type: string, groupId?: bigint): Promise<boolean> {
   try {
@@ -151,7 +154,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   const lower = (m.text ?? m.caption ?? "").toLowerCase();
   res.mentionedBot =
     lower.includes(`@${bot.username.toLowerCase()}`) ||
-    /\b(guruhbosh|kuldir)\b/i.test(lower) ||
+    CALLED.test(lower) ||
     !!m.entities?.some((e) => e.type === "text_mention" && e.user?.id === bot.id);
   res.replyToBot = m.reply_to_message?.from?.id === bot.id;
   if (res.replyToBot && m.reply_to_message) {

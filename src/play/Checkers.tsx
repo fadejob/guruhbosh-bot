@@ -1,3 +1,4 @@
+import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
 import { api, me, myName } from "./api";
@@ -287,12 +288,12 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
       <div className="duo">
         <Player gold id={me()} name={myName()} title="Siz" taken={12 - left(other)} active={myTurn} note={colour(g.mySide)} />
         <div className="clock"><Hourglass /><small>{(log.current.length >> 1) + 1}-yurish</small></div>
-        <Player id="bot" name="Kompyuter" taken={12 - left(g.mySide)} active={!myTurn && result === null} note={`${["Oson", "O'rta", "Qiyin"][level]} daraja`} />
+        <Player id="bot" name={BOT_NAME} taken={12 - left(g.mySide)} active={!myTurn && result === null} note={`${["Oson", "O'rta", "Qiyin"][level]} daraja`} />
       </div>
       <BoardView key={g.run} board={g.pos.board} moves={moves} last={g.last} flip={g.mySide === -1} onMove={go} />
-      <Call must={!!moves[0]?.captured.length}>{result !== null ? "" : myTurn ? "Navbat sizda" : "Kompyuter o'ylayapti"}</Call>
+      <Call must={!!moves[0]?.captured.length}>{result !== null ? "" : myTurn ? "Navbat sizda" : `${BOT_NAME} o'ylayapti`}</Call>
       {result !== null && (
-        <Finale kind="wood" art={<BoardArt />} title={result === 0 ? "Durang" : result === g.mySide ? "Yutdingiz" : "Kompyuter yutdi"} note={`Sizda ${left(g.mySide)} ta, kompyuterda ${left(other)} ta dona qoldi.`} gain={gain ?? 0} actions={
+        <Finale kind="wood" art={<BoardArt />} title={result === 0 ? "Durang" : result === g.mySide ? "Yutdingiz" : `${BOT_NAME} yutdi`} note={`Sizda ${left(g.mySide)} ta, raqibda ${left(other)} ta dona qoldi.`} gain={gain ?? 0} actions={
           <>
             <Button kind="line" onClick={onExit}>Chiqish</Button>
             <Button onClick={() => { log.current = []; setGain(null); setG(fresh()); }}>{result === other ? "Qasos olaman" : "Yana bir marta"}</Button>

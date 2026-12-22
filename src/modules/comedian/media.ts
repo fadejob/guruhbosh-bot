@@ -4,6 +4,7 @@ import { prisma, logger } from "../../lib/infra";
 import { describeImage, transcribe } from "../ai/mistral";
 import { downloadFile, botInfo } from "../telegram/api";
 import { redact } from "../moderation/moderation";
+import { CALLED } from "../telegram/ingest";
 
 function ffmpegToMp3(input: Buffer): Promise<Buffer | null> {
   return new Promise((resolve) => {
@@ -51,6 +52,6 @@ export async function enrichMedia(groupId: bigint, tgMessageId: number, file: { 
 
 export async function mentionsBot(text: string): Promise<boolean> {
   const b = await botInfo();
-  return text.toLowerCase().includes(b.username.toLowerCase()) || /\b(guruhbosh|kuldir)\b/i.test(text);
+  return text.toLowerCase().includes(b.username.toLowerCase()) || CALLED.test(text);
 }
 

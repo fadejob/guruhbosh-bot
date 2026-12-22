@@ -1,6 +1,6 @@
-# GURUHBOSH — foydalanish qo'llanmasi
+# ZARDA — foydalanish qo'llanmasi
 
-Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, savol beradi va o'yin o'ynatadi. Yozishmalarni o'qib, guruhning ohangini o'rganib boradi.
+😈 Guruhning asabiy dushmani: o'zini eng zo'r deb biladi, yutsa maqtanadi, yutqazsa bahona topib, qasos talab qiladi. Bahonasi hisobni o'zgartirmaydi: natijani faqat o'yinning o'zi hal qiladi.
 
 ## O'yinlar
 - Guruhda `/oyin` yozing va **O'yinlarni ochish** tugmasini bosing.
@@ -9,10 +9,10 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | O'yin | Qanday o'ynaladi |
 |---|---|
 | **UNO** (2-8 kishi) | Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi. |
-| **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
-| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan ikki g'alabagacha yoki kompyuterga qarshi 3 darajada. |
-| **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
-| **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki kompyuterga qarshi 3 darajada. |
+| **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
+| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan ikki g'alabagacha yoki Zardaga qarshi 3 darajada. |
+| **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
+| **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki Zardaga qarshi 3 darajada. |
 | **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya. |
 | **Ping-pong** | Barmoq bilan raketkani yon tomonga va oldinga suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
 
@@ -24,33 +24,41 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | Sakrash dueli g'alabasi | 20 |
 | X-O (do'st bilan) | g'alaba 15, durang 5, yutqazsa 2 |
 | Yutqazgan ham o'ynagani uchun | 5 |
-| UNO, Mafiya, Xodilkada faqat kompyuterlar bilan | g'alaba 15, yutqazsa 3 |
-| Kompyuterga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
+| UNO, Mafiya, Xodilkada faqat Zarda va sheriklari bilan | g'alaba 15, yutqazsa 3 |
+| Zardaga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
+| Guruhdagi X-O dueli (Zarda bilan) | g'alaba 10, durang 5, yutqazsa 2 |
 | Sakrash (yakka) | har 4 ochko uchun 1 ball, 25 gacha |
 | Yakka o'yinlardan kuniga | jami 100 gacha (admin panelda o'zgaradi) |
 
 Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## Bot bilan gaplashish
-- `@kuldir_bizni_bot` deb belgilang yoki xabariga **reply** qiling. Aynan yozgan gapingizga qisqa javob beradi. Kayfiyati har safar tasodifiy: jahl, kulgi, hayrat, kinoya va boshqalar. Xafa odamga faqat dalda beradi.
+- `@kuldir_bizni_bot` deb belgilang, **Zarda** deb chaqiring yoki xabariga **reply** qiling. Aynan yozgan gapingizga raqibdek javob beradi: jahl, kinoya, maqtanish, shubha. Savolga baribir to'g'ri javob aytadi, xafa odam bilan urushmaydi.
+- Haqorat qilsangiz, ba'zan jahl bilan 10 daqiqaga ketib qoladi va gaplarga javob bermaydi, keyin o'zi qaytadi. Maqtasangiz, oldinroq qaytadi.
 - **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi. Latifa yoqmasa, unga "tushunmadim" yoki "manosiz" deb reply qiling: bot uni bu guruhda boshqa aytmaydi.
 - **Tuzlash:** botni belgilab, "Azizni roast qil" yoki shunchaki "roast qil" deb yozing. Ism aytilmasa, kimni tuzlashni o'zi tanlaydi.
 - **Video:** botni belgilab, "video tashla futbol haqida" deb yozing.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
+## Raqiblik
+- **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. Ko'pincha X-O, shu xabarning o'zida tugmalar bilan o'ynaladi: 3 raund, birinchi yurish galma-gal. Bot har yurishini aytib turadi. Ba'zan ilovadagi Shashka yoki Ping-pongga chaqiradi. Ikki soatda kelmasangiz, "qochdi" deb yozadi.
+- **Natijadan keyin:** yutsa, yutqazganni belgilab maqtanadi, yutqazsa bahona topadi. Tagida qasos tugmasi bo'ladi. Ilovadagi o'yinlardan bir odam haqida 10 daqiqada ko'pi bilan bitta xabar yozadi, tunda yozmaydi.
+- **Hisob:** har bir odam bilan nechta yutgan va yutqazganini eslab yuradi. Ketma-ket ikki marta yutsangiz, X-O dueli qiyinlashadi va bot sizni o'zi qidirib keladi.
+- **Jimlik:** guruh 3 soat jim bo'lsa, kunduzi bitta gap tashlab ko'radi. Hech kim yozmasa, qayta yozmaydi.
+
 ## O'zi nima qiladi
-- O'zidan faqat aniq narsa bilan chiqadi: ertalabki chaqiriq, latifa, mantiqiy savol, duel, o'yinga taklif va natijalar. Boshqa gap yozmaydi, videoni faqat so'rasangiz tashlaydi.
+- Yuqoridagilardan tashqari o'zidan ertalabki chaqiriq, latifa, mantiqiy savol, a'zolar dueli, o'yinga taklif va natijalarni yozadi. Videoni faqat so'rasangiz tashlaydi.
 - Ertalab 8:15-9:00 da kunni ochadi: qatnashishga chaqiradi va bu hafta kim oldinda ekanini aytadi. Kunduzi 15:00-16:00 da o'yinga taklif qiladi.
 - Kuniga bitta latifa aytadi, 9:00 dan 18:00 gacha tasodifiy vaqtda.
 - Kuniga 3 ta mantiqiy savol beradi, har birida 4 variant va bitta urinish.
 - **Har kuni soat 19:30 da natijalar:** to'g'ri javoblar, kim nima degani va kunning ballari. Eng past ball olgan tuzlanadi.
 - **Yakshanba kuni 19:35 da haftalik ballar:** savollar va duellardan yig'ilgan ballar qo'shib hisoblanadi, hafta g'olibi e'lon qilinadi. Har to'g'ri javob 5 ball, duel ballari yuqoridagi jadvaldagidek (Sakrash dueli va do'st bilan Shashka).
-- Kuniga 2 marta kun duelini e'lon qiladi (11:00-12:30 va 17:30-18:30 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi. Vaqti kelganda kelmagan raqibni chaqiradi, oxirida g'olibni e'lon qiladi.
+- Kuniga bir marta kun duelini e'lon qiladi (17:30-18:30 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi. Vaqti kelganda kelmagan raqibni chaqiradi, oxirida g'olibni e'lon qiladi.
 - Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.
 - 23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.
 
 ## Qoidalar
-- Bot so'kinmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.
+- Jahlda "tentak", "jinni" kabi yengil dag'al so'z ishlatadi, lekin uyatli so'kinmaydi, tahdid qilmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.
 - Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi (bu son admin panelda o'zgaradi).
 
 ## Admin panel

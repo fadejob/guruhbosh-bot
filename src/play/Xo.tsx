@@ -1,3 +1,4 @@
+import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MODES, chooseCell, free, lineOf, marks, result, type Mode, type XoState } from "@/modules/arcade/rules/xo";
 import { api, me } from "./api";
@@ -58,7 +59,7 @@ export function XoMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFr
       <Modes value={mode} onPick={setMode} />
       <Levels value={level} onChange={setLevel} notes={["xato qilib turadi", "ko'zi ochiq", "kechirmaydi"]} />
       <footer>
-        <Button onClick={() => onStart(mode, level)}>Kompyuterga qarshi</Button>
+        <Button onClick={() => onStart(mode, level)}>{BOT_NAME}ga qarshi</Button>
         <Button kind="line" icon="friends" onClick={() => onFriend(mode)}>Do'st bilan o'ynash</Button>
       </footer>
     </main>
@@ -143,16 +144,16 @@ export function XoAi({ mode, level, onExit }: { mode: Mode; level: number; onExi
   return (
     <Table onExit={onExit}
       left={<Side side={mine} name="Siz" note={`${score[0]} g'alaba`} on={myTurn} />}
-      right={<Side side={1 - mine} name="Kompyuter" note={`${score[1]} g'alaba`} on={done === null && !myTurn} />}
+      right={<Side side={1 - mine} name={BOT_NAME} note={`${score[1]} g'alaba`} on={done === null && !myTurn} />}
       middle={<small>{MODE[mode].name}</small>}
-      call={done !== null ? "" : myTurn ? (mode === "cheksiz" && moves.length >= 6 ? "Yursangiz, xira belgingiz o'chadi" : "Navbat sizda") : "Kompyuter o'ylayapti"}
+      call={done !== null ? "" : myTurn ? (mode === "cheksiz" && moves.length >= 6 ? "Yursangiz, xira belgingiz o'chadi" : "Navbat sizda") : `${BOT_NAME} o'ylayapti`}
       board={<XoBoard mode={mode} moves={moves} can={myTurn} onPut={(c) => {
         if (!free(mode, moves).includes(c)) return;
         haptic.hit("light");
         setMoves([...moves, c]);
       }} />}
     >
-      {done !== null && <Finale kind="xo" title={done < 0 ? "Durang" : done === mine ? "Yutdingiz" : "Kompyuter yutdi"} gain={gain} actions={<><Button kind="line" onClick={onExit}>Chiqish</Button><Button onClick={again}>Yana bir marta</Button></>} />}
+      {done !== null && <Finale kind="xo" title={done < 0 ? "Durang" : done === mine ? "Yutdingiz" : `${BOT_NAME} yutdi`} gain={gain} actions={<><Button kind="line" onClick={onExit}>Chiqish</Button><Button onClick={again}>Yana bir marta</Button></>} />}
     </Table>
   );
 }

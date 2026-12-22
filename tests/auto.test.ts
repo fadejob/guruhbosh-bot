@@ -3,7 +3,7 @@ import { fold, slipsIn, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, tellsWhat, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { cheerDay, duelDay, duelStart, jokeDay, lastResults, lastWeekEnd, localMidnight, offerDay, quizDay, weeklyDay } from "../src/modules/scheduler/plan";
+import { cheerDay, duelDay, duelStart, jokeDay, lastResults, lastWeekEnd, localMidnight, mayProvoke, offerDay, quizDay, rivalDay, weeklyDay } from "../src/modules/scheduler/plan";
 import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
 import { classify, FEELINGS, pickFeeling, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
@@ -107,7 +107,7 @@ describe("scheduling", () => {
     expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T16:00:00"), tashkent("2026-12-22T19:30:00")]);
     expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ)).toEqual([]);
   });
-  it("tells one joke between 9 and 18 and calls two duels", () => {
+  it("tells one joke between 9 and 18 and calls one duel of its own and one of two members", () => {
     const night = tashkent("2026-12-22T00:05:00");
     const hour = (d: Date) => (d.getTime() - tashkent("2026-12-22T00:00:00").getTime()) / 36e5;
     for (let i = 0; i < 200; i++) {
@@ -117,8 +117,16 @@ describe("scheduling", () => {
       expect(hour(plan[0].runAt)).toBeLessThan(18);
     }
     expect(jokeDay(tashkent("2026-12-22T18:00:00"), TZ)).toEqual([]);
-    expect(duelDay(night, TZ)).toHaveLength(2);
-    expect(duelDay(tashkent("2026-12-22T14:00:00"), TZ)).toHaveLength(1);
+    expect([...rivalDay(night, TZ), ...duelDay(night, TZ)].map((e) => e.kind)).toEqual(["rival_duel", "duel"]);
+    expect(rivalDay(tashkent("2026-12-22T14:00:00"), TZ)).toEqual([]);
+  });
+  it("stirs up only a group that is silent by day", () => {
+    const at = (t: string) => tashkent(`2026-12-22T${t}:00`);
+    expect(mayProvoke(at("14:00"), TZ, at("10:30"), at("11:00"))).toBe(true);
+    expect(mayProvoke(at("14:00"), TZ, at("12:00"), null)).toBe(false); // they were just talking
+    expect(mayProvoke(at("14:00"), TZ, at("10:30"), at("13:30"))).toBe(false); // the bot has just written
+    expect(mayProvoke(at("22:00"), TZ, at("10:30"), null)).toBe(false);
+    expect(mayProvoke(at("14:00"), TZ, null, null)).toBe(false); // nobody has ever written
   });
   it("ends the day at 19:30 and the week on Sunday at 19:30", () => {
     expect(lastResults(tashkent("2026-12-22T19:30:00"), TZ)).toEqual(tashkent("2026-12-22T19:30:00"));
@@ -283,7 +291,7 @@ describe("choosing a line", () => {
 describe("example leaks", () => {
   it("blocks people and events that exist only in the prompt examples", () => {
     expect(leaksExample("kamolning birinchi oyligi shu oshga yetadi, ortig'i yo'q", "Ali Vali")).toBe(true);
-    expect(leaksExample("birinchi oylikdan osh sendan", "Ali", { wording: true })).toBe(true);
+    expect(leaksExample("lekin o'yinda baribir mendan pastsan", "Ali", { wording: true })).toBe(true);
     expect(leaksExample("kamol qani", "Kamol: salom")).toBe(false);
     expect(leaksExample("dushanba kuni ertalab turish jinoyat bo'lishi kerak", "", { wording: true })).toBe(false);
   });
@@ -297,6 +305,8 @@ describe("logical answers", () => {
   it("knows a complaint about the bot's line from other talk", () => {
     for (const t of ["yo'q bu manosiz? tugallanmagan", "tushunmadim", "gaping mantiqsiz-ku", "bu bema'ni gap", "nima demoqchisan"]) expect(situation(t, true), t).toBe("complaint");
     expect(situation("tushunmadim", false)).not.toBe("complaint");
+    for (const t of ["ishdan bo'shadim, kayfiyat yo'q", "bobom vafot etdi", "imtihondan yiqildim", "yuragim siqilyapti", "mashinamni urib olishdi"]) expect(situation(t, true), t).toBe("sad");
+    expect(situation("kayfiyat zo'r", true)).not.toBe("sad");
     for (const t of ["hayotim manosiz", "ertaga kelaman", "mantiqli gap"]) expect(situation(t, true), t).not.toBe("complaint");
   });
   it("draws a new feeling every time, but never mocks a sad person", () => {
@@ -307,7 +317,8 @@ describe("logical answers", () => {
       expect(f).not.toBe(last);
       seen.add((last = f));
     }
-    expect(seen.size).toBe(Object.keys(FEELINGS).length);
+    expect(seen.size).toBe(Object.keys(FEELINGS).length - 1);
+    expect(seen.has("mehr")).toBe(false); // the truce is only for people who are down
     for (const l of [null, "mehr", "jahl"]) expect(pickFeeling("sad", l)).toBe("mehr");
     for (let i = 0; i < 50; i++) expect(["jahl", "kinoya", "qaysarlik"]).toContain(pickFeeling("insult"));
   });

@@ -1,5 +1,8 @@
 /** Points, records and leaderboards. Everything is summed from `game_results`. */
-import { prisma } from "../../lib/infra";
+import { after } from "next/server";
+import { prisma, logger } from "../../lib/infra";
+import { enqueueAi } from "../../queue/queues";
+import type { Outcome } from "../rival/record";
 import { getSettings } from "../admin/settings";
 import { localMidnight } from "../scheduler/plan";
 import { PlayError, type Me } from "./auth";
@@ -33,19 +36,25 @@ export async function soloLeft(gid: bigint, uid: bigint): Promise<number> {
   return Math.max(0, soloPointsPerDay - (r._sum.points ?? 0));
 }
 
+/** Tell the bot in the group how a game against it ended; it decides itself whether to say something. */
+export const tellRival = (gid: bigint, uid: bigint, game: string, outcome: Outcome, run: string, replyTo?: number) =>
+  after(() =>
+    enqueueAi({ type: "rival_result", groupId: gid.toString(), userId: uid.toString(), game, outcome, replyTo }, { jobId: `rival-${run}` }).catch((e) => logger.warn({ e: (e as Error).message }, "rival not told")),
+  );
+
 /** Work out what a solo game was worth from its moves; the phone's own claim is never trusted where it can be replayed. */
-export function judgeSolo(game: string, p: Record<string, any>): { score: number; won: boolean; points: number } {
+export function judgeSolo(game: string, p: Record<string, any>): { score: number; won: boolean; points: number; rival: Outcome | null } {
   const level = Math.min(2, Math.max(0, Math.floor(Number(p.level)) || 0));
   if (game === "jump") {
     if (!Array.isArray(p.holds) || p.holds.length > 3000) throw new PlayError("Noto'g'ri natija");
     const score = replay(Number(p.seed) || 0, p.holds.map(Number));
-    return { score, won: false, points: score ? Math.max(1, Math.min(25, Math.floor(score / 4))) : 0 };
+    return { score, won: false, points: score ? Math.max(1, Math.min(25, Math.floor(score / 4))) : 0, rival: null };
   }
   if (game === "pong") {
     const [mine, his, rally, ms] = [p.mine, p.his, p.rally, p.ms].map((x) => Math.floor(Number(x)));
     if (!isOver(mine, his) || !(Math.min(mine, his) >= 0) || !(rally >= 0) || rally > ms / 350) throw new PlayError("Noto'g'ri natija");
     const won = mine > his;
-    return { score: rally, won, points: won ? LEVEL_POINTS[level] : TRIED };
+    return { score: rally, won, points: won ? LEVEL_POINTS[level] : TRIED, rival: won ? -1 : 1 };
   }
   if (game === "checkers_ai") {
     if (!Array.isArray(p.moves) || p.moves.length > 400) throw new PlayError("Noto'g'ri natija");
@@ -57,7 +66,7 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
     }
     const o = outcome(pos);
     const won = o !== null && o !== 0 && o === (p.side === -1 ? -1 : 1);
-    return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? DRAWN : o === null ? 0 : TRIED };
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? DRAWN : o === null ? 0 : TRIED, rival: o === null ? null : won ? -1 : o === 0 ? 0 : 1 };
   }
   if (game === "xo_ai") {
     const mode = MODES.find((m) => m === p.mode);
@@ -69,7 +78,7 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
     }
     const r = result(mode, moves);
     const won = r === (p.side === 1 ? 1 : 0);
-    return { score: 0, won, points: won ? LEVEL_POINTS[level] : r === -1 ? DRAWN : r === null ? 0 : TRIED };
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : r === -1 ? DRAWN : r === null ? 0 : TRIED, rival: r === null ? null : won ? -1 : r === -1 ? 0 : 1 };
   }
   throw new PlayError("Bunday o'yin yo'q");
 }
@@ -84,7 +93,8 @@ export async function saveSolo(me: Me, game: string, run: string, payload: Recor
     prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, game }, _max: { score: true } }),
   ]);
   const points = Math.min(r.points, left);
-  await prisma.gameResult.createMany({ data: { groupId: gid, userId: uid, game, points, score: r.score, won: r.won, solo: true, runKey: `s:${run}` }, skipDuplicates: true });
+  const saved = await prisma.gameResult.createMany({ data: { groupId: gid, userId: uid, game, points, score: r.score, won: r.won, solo: true, rival: r.rival, runKey: `s:${run}` }, skipDuplicates: true });
+  if (saved.count && r.rival !== null) tellRival(gid, uid, game, r.rival, run);
   const before = best._max.score ?? 0;
   return { score: r.score, points, best: Math.max(before, r.score), record: r.score > before };
 }
@@ -99,7 +109,7 @@ export interface BoardRow {
 
 /** `all` = points of every game; jump and pong rank by record; the rest by points. */
 export async function board(gid: string, game: string, period: string): Promise<BoardRow[]> {
-  const names = game === "all" ? undefined : game === "checkers" || game === "xo" ? [game, `${game}_ai`] : [game];
+  const names = game === "all" ? undefined : game === "checkers" || game === "xo" ? [game, `${game}_ai`, `${game}_duel`] : [game];
   const record = game === "jump" || game === "pong";
   const rows = await prisma.gameResult.groupBy({
     by: ["userId"],

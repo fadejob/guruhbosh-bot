@@ -1,3 +1,4 @@
+import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { GOAL, ballAt, flightTime, isOver, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { api } from "./api";
@@ -320,7 +321,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       <div className="score">
         <p className={yours ? "serves" : ""}><b>{score[0]}</b><span>Siz</span></p>
         {rally > 2 && <p className="mid"><b>{rally}</b><span>zarba</span></p>}
-        <p className={yours ? "" : "serves"}><b>{score[1]}</b><span>Kompyuter</span></p>
+        <p className={yours ? "" : "serves"}><b>{score[1]}</b><span>{BOT_NAME}</span></p>
       </div>
       {phase === "menu" && (
         <section className="setup hall cover">
@@ -331,7 +332,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         </section>
       )}
       {end && (
-        <Finale kind="hall" art={<Rackets />} title={end.won ? "Yutdingiz" : "Kompyuter yutdi"} note={`Eng uzun o'yin ${end.rally} zarba${end.record ? ", yangi rekord" : ""}.`} gain={end.points} actions={
+        <Finale kind="hall" art={<Rackets />} title={end.won ? "Yutdingiz" : `${BOT_NAME} yutdi`} note={`Eng uzun o'yin ${end.rally} zarba${end.record ? ", yangi rekord" : ""}.`} gain={end.points} actions={
           <>
             <Button kind="line" onClick={onExit}>Chiqish</Button>
             <Button onClick={start}>Yana</Button>

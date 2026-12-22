@@ -364,7 +364,7 @@ const roastBattle: GameModule<BattleState> = {
       for (const [me, other] of [[A, B], [B, A]] as const) {
         if (!c.state.roasts[me.id.toString()]) {
           const r = await gen(ShortText, `${me.firstName} nomidan ${other.firstName} ga qisqa, do'stona, haqoratsiz roast yoz (1-2 gap). JSON {"text":"..."}`);
-          c.state.roasts[me.id.toString()] = `(GURUHBOSH yordami) ${r.text}`;
+          c.state.roasts[me.id.toString()] = `(ZARDA yordami) ${r.text}`;
         }
       }
       c.state.phase = "vote";

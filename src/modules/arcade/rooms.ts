@@ -14,11 +14,12 @@ import { botInfo, sendHtml, tg } from "../telegram/api";
 import { PlayError, type Me } from "./auth";
 import { resultHtml } from "./host";
 import { broadcast, liveChannel } from "./live";
-import { roomPoints, soloLeft } from "./scores";
+import type { Outcome } from "../rival/record";
+import { roomPoints, soloLeft, tellRival } from "./scores";
 import { checkers } from "./rules/checkers";
 import { duel } from "./rules/jump";
 import { mafia } from "./rules/mafia";
-import { type RoomGame, type Rules, type Seat, RuleError, withBots } from "./rules/types";
+import { type RoomGame, type Rules, type Seat, BOT_ID, RuleError, withBots } from "./rules/types";
 import { trail } from "./rules/trail";
 import { uno } from "./rules/uno";
 import { xo } from "./rules/xo";
@@ -227,15 +228,29 @@ async function awards(r: GameRoom, st: RoomState, winners: string[]): Promise<Re
   return out;
 }
 
+/** How a table with the bot at it ended between the bot and each person; people who neither beat it nor lost to it are left out (pure). */
+export function rivals(seats: Seat[], winners: string[]): Record<string, Outcome> {
+  if (!seats.some((s) => s.id === BOT_ID)) return {};
+  const botWon = winners.includes(BOT_ID);
+  const list = people(seats).flatMap((p): [string, Outcome][] => (!winners.length ? [[p.id, 0]] : winners.includes(p.id) === botWon ? [] : [[p.id, botWon ? 1 : -1]]));
+  return Object.fromEntries(list);
+}
+
 async function settle(r: GameRoom, st: RoomState, winners: string[]) {
   const award = st.award!;
   const ids = Object.keys(award);
+  const against = rivals(st.game!.seats, winners);
   await prisma.gameResult
     .createMany({
-      data: ids.map((id) => ({ groupId: r.groupId, userId: BigInt(id), game: r.type, points: award[id], won: winners.includes(id), solo: ids.length < 2, runKey: `${r.id}:${st.round}` })),
+      data: ids.map((id) => ({ groupId: r.groupId, userId: BigInt(id), game: r.type, points: award[id], won: winners.includes(id), solo: ids.length < 2, rival: against[id] ?? null, runKey: `${r.id}:${st.round}` })),
       skipDuplicates: true,
     })
     .catch((e) => logger.error({ e: (e as Error).message, room: r.id }, "game result not saved"));
+  const met = Object.entries(against);
+  if (met.length) {
+    const [uid, outcome] = met[Math.floor(Math.random() * met.length)]; // one person is enough to tease
+    tellRival(r.groupId, BigInt(uid), r.type, outcome, `${r.id}-${st.round}`);
+  }
   const names = winners.map((id) => st.game!.seats.find((s) => s.id === id)?.name ?? "?");
   const text = names.length
     ? `🏆 <b>${TITLES[r.type as RoomGame]}</b>: ${escapeHtml(names.join(", "))} yutdi`

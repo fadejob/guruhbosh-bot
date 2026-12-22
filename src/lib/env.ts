@@ -10,6 +10,10 @@ const schema = z.object({
   MISTRAL_API_KEY: z.string().default(""),
   /** Comma-separated Groq keys, used round-robin (primary AI provider when set). */
   GROQ_API_KEYS: z.string().default(""),
+  /** Comma-separated Gemini keys: when set, Gemini writes the bot's own lines and helps to choose them; Groq takes over whenever it is busy. */
+  GEMINI_API_KEYS: z.string().default(""),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-4-hydrogen"),
+  GEMINI_FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GROQ_CHAT_MODEL: z.string().default("openai/gpt-oss-120b"),
   /** Model that writes the jokes (separate daily quota); GROQ_CHAT_MODEL is the fallback and does everything else. */
   GROQ_BANTER_MODEL: z.string().default("qwen/qwen3.8-27b"),

@@ -6,7 +6,7 @@ const ASK = "(?:chi|gin|vor|ib|ing|sang|sangchi|asanmi|aqol|qol)?\\b";
 const JOKE = /\b(?:latifa|lotifa|anekdot)/;
 const TELL = new RegExp(`\\b(?:ayt|ber|tashla|yoz|top|yubor|jonat|qil)${ASK}|\\b(?:bormi|kerak|qani)\\b`);
 const ROAST = new RegExp(`\\broast\\s+qil${ASK}|\\b(?:tuzla|kuydir)${ASK}`);
-const FILLER = /^(?:bot|botjon|guruhbosh|kuldir|kuldir_bizni_bot|bitta|bita|bir|zor|yaxshi|qattiq|ozi|endi|qani|xozir|iltimos|kimnidir|birortasini|biror|kimni|xoxlasang|odamni|meni|mani|ozimni)$/;
+const FILLER = /^(?:bot|botjon|zarda|zardajon|guruhbosh|kuldir|kuldir_bizni_bot|bitta|bita|bir|zor|yaxshi|qattiq|ozi|endi|qani|xozir|iltimos|kimnidir|birortasini|biror|kimni|xoxlasang|odamni|meni|mani|ozimni)$/;
 
 /** Folded words without @handles of the bot. */
 const wordsOf = (text: string) => fold(text).match(/[a-z_0-9]{2,}/g) ?? [];

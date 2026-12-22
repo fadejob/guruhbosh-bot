@@ -12,13 +12,13 @@ export const LIMITS = {
   answersPerDay: { label: "Butun guruh, kuniga", note: "0 bo'lsa, cheklanmaydi", min: 0, max: 5000 },
   roastsPerHour: { label: "Bir odamni tuzlash, soatiga", note: "Undan keyin bot rad etadi", min: 0, max: 20 },
   memesPerHour: { label: "Meme, soatiga", note: "Rasm yasash eng ko'p kuch oladi", min: 0, max: 20 },
-  soloPointsPerDay: { label: "Yakka o'yin balli, kuniga", note: "Bir odam kompyuterdan shuncha ball oladi", min: 0, max: 500 },
+  soloPointsPerDay: { label: "Yakka o'yin balli, kuniga", note: "Bir odam botga qarshi o'yinlardan shuncha ball oladi", min: 0, max: 500 },
 } as const satisfies Partial<Record<keyof GroupSettings, { label: string; note: string; min: number; max: number }>>;
 export type LimitKey = keyof typeof LIMITS;
 
 export const SWITCHES = {
   autoJokes: "Kunlik latifa",
-  gamesEnabled: "Savollar, duellar va takliflar",
+  gamesEnabled: "Savollar, duellar va provokatsiya",
   roastEnabled: "Tuzlash",
   memesEnabled: "Meme",
 } as const satisfies Partial<Record<keyof GroupSettings, string>>;

@@ -38,7 +38,7 @@ export const BOOL_KEYS = {
 export function settingsText(s: GroupSettings): string {
   const b = (v: boolean) => (v ? "✅" : "❌");
   return [
-    `<b>GURUHBOSH sozlamalari</b>`,
+    `<b>ZARDA sozlamalari</b>`,
     `Faollik: <b>${s.activityLevel}</b>/3`,
     `${b(s.autoJokes)} avtomatik hazil  ·  ${b(s.welcomeNew)} yangi a'zoni kutib olish`,
     `${b(s.roastEnabled)} roast  ·  ${b(s.memesEnabled)} meme  ·  ${b(s.gamesEnabled)} o'yinlar  ·  ${b(s.memoryEnabled)} xotira`,

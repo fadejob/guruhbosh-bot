@@ -16,19 +16,20 @@ import { getMembers } from "../context/memory";
 import { answerQuiz } from "../quiz/quiz";
 import { addFeedback, reactionScore } from "../emotion/feedback";
 import { startGroup } from "../arcade/auth";
+import { onPress } from "../rival/duel";
+import { afterGame } from "../rival/rival";
 
 const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
 
-export const HELP = `<b>GURUHBOSH</b> — guruhning hazilkash a'zosi 😎
+export const HELP = `😈 <b>ZARDA</b>, bu guruhning eng kuchli raqibi. Yordamchi emasman, lekin mayli, bir marta aytaman:
 
-• Meni <b>@ bilan belgilang</b> yoki xabarimga <b>reply</b> qiling — gapingizni o'qib, javob beraman
-• <b>Video tashla futbol haqida</b> — meni belgilab yozing, kanaldan kulgilisini topaman
-• <b>Latifa ayt</b> yoki <b>Azizni roast qil</b> — meni belgilab yozing, qahramoni guruhdan bo'ladi
-• /roast @user — yoki birovning xabariga reply qilib /roast
-• /roastme — o'zingni roast qildir
-• /oyin — UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
+• Meni <b>@ bilan belgilang</b>, <b>Zarda</b> deb chaqiring yoki xabarimga <b>reply</b> qiling. Javobini olasiz
+• Kuniga bittangizni <b>duelga</b> o'zim chaqiraman: X-O shu yerning o'zida, 3 raund. Hisobni eslab yuraman
+• /oyin: UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong. U yerda ham raqib menman 🎮
+• <b>Video tashla futbol haqida</b>, <b>latifa ayt</b>, <b>Azizni roast qil</b>: meni belgilab yozing
+• /roast @user yoki birovning xabariga reply qilib /roast, o'zingiz uchun /roastme
 
-Boshlovchi ham o'zimman: kuniga bitta latifa, 3 ta mantiqiy savol va ikkita kun dueli ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
+3 ta mantiqiy savol va a'zolar dueli ham mendan ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
 
 const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
 
@@ -79,9 +80,9 @@ export function createBot(): Bot {
     await upsertGroup(ctx.chat);
     const old = ctx.myChatMember.old_chat_member.status;
     if ((old === "left" || old === "kicked") && (st === "member" || st === "administrator")) {
-      await sendHtml(groupId, `Salom, xalq! Men <b>GURUHBOSH</b> — endi bu guruhning rasmiy hazilkashiman 😎\nHammani kuzataman, eslab qolaman va o'z vaqtida "tuzlayman". Yordam: /help`);
+      await sendHtml(groupId, `Keldim. Men <b>ZARDA</b>, bu guruhning eng kuchli raqibi 😈\nOldingi zo'rlaringiz endi iste'foga chiqsin. Kimligimni bilmoqchi bo'lsangiz: /help`);
     } else if (st === "administrator" && old !== "administrator") {
-      await sendHtml(groupId, "Adminlik uchun rahmat 🫡 endi kuchim to'liq. Qochib qutulolmaysizlar 😈");
+      await sendHtml(groupId, "Admin bo'ldim. Endi kuchim to'liq, qochib qutulolmaysizlar 😈");
     }
   });
 
@@ -89,7 +90,7 @@ export function createBot(): Bot {
     const url = isGroup(ctx) ? `https://t.me/${(await botInfo()).username}?startapp=${startGroup(BigInt(ctx.chat.id))}` : null;
     const button = url ? { text: "O'yinlarni ochish", url } : playButton();
     if (!button) return ctx.reply("O'yinlar hozircha yopiq");
-    await ctx.reply("🎮 Nima o'ynaymiz? UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
+    await ctx.reply("🎮 Qaysi o'yinda yutqazmoqchisan? UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
   });
   bot.command(["start", "help", "yordam"], (ctx) => {
     const button = isGroup(ctx) ? null : playButton(); // Telegram allows web_app buttons in private chats only
@@ -116,6 +117,13 @@ export function createBot(): Bot {
     if (!chatId) return ctx.answerCallbackQuery();
     const groupId = BigInt(chatId);
     if (data.startsWith("quiz:")) return ctx.answerCallbackQuery({ text: await answerQuiz(groupId, BigInt(ctx.from.id), data) });
+    if (data.startsWith("rv:")) {
+      const msg = ctx.callbackQuery.message!.message_id;
+      const r = await onPress(groupId, BigInt(ctx.from.id), msg, data, { id: BigInt(ctx.from.id), firstName: ctx.from.first_name, username: ctx.from.username ?? null });
+      await ctx.answerCallbackQuery(r.text ? { text: r.text } : undefined).catch(() => undefined); // an old press cannot be answered any more
+      if (r.finished) await afterGame(groupId, { ...r.finished, game: "xo_duel", replyTo: msg, duel: true });
+      return;
+    }
     if (data.startsWith("set:")) {
       if (!(await isGroupAdmin(groupId, ctx.from.id))) return ctx.answerCallbackQuery({ text: "Faqat adminlar uchun", show_alert: true });
       const key = data.slice(4);

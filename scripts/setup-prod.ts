@@ -28,6 +28,7 @@ const open = await prisma.$queryRawUnsafe<{ t: string }[]>(`select relname::text
 for (const { t } of open) await sql(`alter table public."${t}" enable row level security`);
 
 const api = tg();
+await api.setMyName("Zarda");
 await api.setMyCommands(BOT_COMMANDS, { scope: { type: "all_group_chats" } });
 await api.setMyCommands(BOT_COMMANDS.filter((c) => !c.command.startsWith("roast")), { scope: { type: "default" } });
 await api.setChatMenuButton({ menu_button: { type: "web_app", text: "O'yinlar", web_app: { url: `${url}/play` } } });

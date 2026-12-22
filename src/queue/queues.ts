@@ -29,6 +29,11 @@ export type AiJob =
   | { type: "weekly"; groupId: string }
   | { type: "cheer"; groupId: string }
   | { type: "offer"; groupId: string }
+  | { type: "rival_result"; groupId: string; userId: string; game: string; outcome: 1 | 0 | -1; replyTo?: number }
+  | { type: "rival_duel"; groupId: string }
+  | { type: "rival_wait"; groupId: string }
+  | { type: "rival_back"; groupId: string }
+  | { type: "provoke"; groupId: string }
   | { type: "prediction"; groupId: string; replyTo?: number }
   | { type: "summarize"; groupId: string }
   | { type: "tick" }

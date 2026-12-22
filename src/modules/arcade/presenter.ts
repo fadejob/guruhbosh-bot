@@ -1,48 +1,40 @@
-/** The bot as the group's presenter: a morning call to take part and an afternoon invitation to a game. Ready lines, no AI. */
+/** The bot as the group's presenter: a morning call to take part and an afternoon invitation to a game. Ready lines, no AI, in the voice of the group's rival. */
 import { prisma } from "../../lib/infra";
-import { kvGet, kvSet } from "../../lib/kv";
 import { getSettings } from "../admin/settings";
 import { displayName, escapeHtml } from "../mentions/mentions";
 import { lastWeekEnd } from "../scheduler/plan";
+import { nextOf } from "../rival/rival";
 import { botInfo, sendHtml } from "../telegram/api";
 import { startGroup } from "./auth";
 import { namesOf, standings } from "./points";
 
 export const CHEERS = [
-  "Xayrli tong! Bugun 3 ta mantiqiy savol va 2 ta duel bor. Birinchi savolga kim birinchi javob beradi?",
-  "Yangi kun, yangi hisob. Kecha yutqazgan bo'lsangiz ham, bugun hamma noldan boshlaydi.",
-  "Kuchli odam hech qachon yutqazmagan odam emas, yutqazgandan keyin yana o'yinga chiqqan odam. Bugun maydon ochiq.",
-  "Bugun bitta savolga javob bering, bitta duelda qatnashing. Kechqurun natijada ismingiz chiqadi.",
-  "Javobni bilmasangiz ham o'ylab ko'ring. Miya ham mushakdek, ishlatgan sari kuchayadi.",
-  "Birinchi qadam eng qiyini. Bugungi birinchi savolga javob bering, qolgani osonroq ketadi.",
-  "G'olib bo'lish uchun avval qatnashish kerak. Tomoshabinga ball berilmaydi.",
-  "Omad tayyor turgan odamga keladi. Bugungi savollar va duellarga tayyormisiz?",
-  "Kichik natija ham natija: har kuni bitta to'g'ri javob, hafta oxirida bu allaqachon jiddiy ball.",
-  "Shoshilmang, savolni oxirigacha o'qing. To'g'ri javob tez javobdan qimmatroq.",
-  "Raqibingiz ham sizdek odam, u ham xato qiladi. Bugun kimdir sizni duelga chaqirsa, qochmang.",
-  "Bugun soat 19:30 da natijalar chiqadi. Ro'yxatning tepasida kim turishini hozirdan hal qilsa bo'ladi.",
+  "Turinglar! Bugun 3 ta savol va 2 ta duel bor, bittasiga o'zim chiqaman. Kim birinchi yutqazadi?",
+  "Yangi kun. Kecha kim yutganini unutdim, faqat o'zim yutganlarimni eslayman. Boshladik.",
+  "Men uyg'oqman, demak bugun kimdir yer tishlaydi. Hozircha nomzodlar ko'p.",
+  "Bugun bitta savolga javob bering, bitta duelga chiqing. Yutolmasangiz ham, urinib ko'rgan bo'lasiz.",
+  "Ertalabdan ogohlantiraman: bugun duelda hech kimni ayamayman. Choyni oldinroq ichib oling.",
+  "Bugungi birinchi savolni topgan odam bir soat maqtansin, ruxsat. Keyin baribir men gapiraman.",
+  "Tomoshabinga ball berilmaydi. Qo'rqsangiz ham maydonga chiqing, men sekin uraman.",
+  "Kim tayyor? Savollar oson, raqib esa qiyin. Raqib menman.",
+  "Har kuni bitta to'g'ri javob hafta oxirida jiddiy ball bo'ladi. Sizlarga maslahat berayapman, unutinglar buni.",
+  "Shoshilmang, savolni oxirigacha o'qing. Keyin \"savol noto'g'ri edi\" degan gapni eshitgim yo'q, bu mening bahonam.",
+  "Bugun kimnidir duelga chaqiraman. Kimligini aytmayman, hammangiz xavotir olib yuring.",
+  "Bugun soat 19:30 da natijalar chiqadi. Ro'yxatning pastida ismingiz tursa, meni ayblamang.",
 ];
 
 export const OFFERS = [
-  "UNO o'ynaymizmi? Ikki kishi yig'ilsa ham boshlanadi, odam ko'p bo'lsa g'olibga ko'proq ball tushadi.",
-  "Mafiyaga odam yig'amizmi? Kim yolg'onni yaxshiroq yashirishini ko'ramiz. Odam yetmasa, o'rnini kompyuter to'ldiradi.",
-  "Shashkada kim zo'r? Do'stingizni stolga chaqiring, yurishga bir daqiqa beriladi.",
-  "Ping-pongda kompyuterni qiyin darajada yutgan bormi? Bir urinib ko'ring, 11 ochkogacha.",
-  "Sakrashda o'z rekordingizni yangilang. Bosib turing, qo'yib yuboring, o'rtaga tushishga harakat qiling.",
-  "Duelga kimni chaqirasiz? Sakrash dueli bir daqiqa davom etadi, yo'l ikkalangizga bir xil.",
-  "Tanaffus vaqti: bir partiya UNO o'ynab olamiz, keyin ishga qaytamiz. Kim stol ochadi?",
-  "Xodilka ochamizmi? Beshta taxta bor: Ipak yo'li, Dengiz yo'li, Tungi shahar, Tog' dovoni va Oy. Marraga kim birinchi yetadi?",
-  "X-O da ikki g'alabagacha kim chiqadi? Cheksiz turida har kimda atigi 3 ta belgi, eskisi o'chib boradi.",
-  "Kompyuterga qarshi shashka: oson, o'rta, qiyin. O'zingizga ishonsangiz, qiyinidan boshlang.",
+  "UNO o'ynaymizmi? Stolga meni ham qo'shinglar, oxirgi kartangizda ushlab olaman.",
+  "Mafiyaga odam yig'amiz. Yolg'onni mendan yaxshi gapiradigan bormi? Yo'q deb o'ylayman.",
+  "Shashkada kim menga chiqadi? Qiyin darajani tanlang, oson yutish menga ham zavq bermaydi.",
+  "Ping-pongda meni qiyin darajada yutgan bormi? 11 ochkogacha, bahona qabul qilinmaydi. Mendan tashqari.",
+  "Sakrashda rekordingizni yangilang. Yangilay olmasangiz, telefonni ayblang, men doim shunday qilaman.",
+  "Bir-biringizni duelga chaqiring. Yutgan odam keyin menga chiqadi, o'shanda ko'ramiz.",
+  "Ish kutib turadi. Bir partiya UNO, keyin yana ishlaydigan bo'lib ko'rinasizlar. Kim stol ochadi?",
+  "Xodilka ochamizmi? Beshta taxta bor, beshalasida ham marraga birinchi men yetmoqchiman.",
+  "X-O bilasizlarmi? Bilaman deganlar bitta stolga chiqsin, qolgani tomosha qilsin.",
+  "Shashka: oson, o'rta, qiyin. O'zingizga ishonsangiz, qiyinidan boshlang. Ishonmasangiz, to'g'ri qilasiz.",
 ];
-
-/** Lines come round in order, so one is not heard again until all the others were. */
-async function nextOf(key: string, lines: string[]): Promise<string> {
-  const last = await kvGet(key);
-  const i = (Number(last ?? Math.floor(Math.random() * lines.length)) + 1) % lines.length;
-  await kvSet(key, String(i), 60 * 86400);
-  return lines[i];
-}
 
 export async function postCheer(groupId: bigint): Promise<boolean> {
   const { timezone, gamesEnabled } = await getSettings(groupId);

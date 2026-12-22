@@ -1,6 +1,6 @@
 /** Strict JSON contracts for every AI response. Anything that fails validation is discarded. */
 import { z } from "zod";
-import { chatJson, useGroq, type ChatMessage } from "./mistral";
+import { chatJson, useGemini, useGroq, type ChatMessage } from "./mistral";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/infra";
 
@@ -75,14 +75,28 @@ export async function aiStructured<T extends z.ZodTypeAny>(
   throw lastErr;
 }
 
-/** aiStructured for the bot's own voice: the banter model first, the main chat model when it fails or is out of quota. */
-export async function aiBanter<T extends z.ZodTypeAny>(schema: T, messages: ChatMessage[], opts: Parameters<typeof aiStructured>[2] = {}) {
-  const model = env().GROQ_BANTER_MODEL;
-  if (!useGroq() || model === env().GROQ_CHAT_MODEL) return aiStructured(schema, messages, opts);
-  try {
-    return await aiStructured(schema, messages, { ...opts, model, maxTokens: Math.min(opts.maxTokens ?? 250, 500) });
-  } catch (e) {
-    logger.warn({ e: (e as Error).message, model }, "banter model failed, using the main model");
-    return aiStructured(schema, messages, opts);
+/** Ask the preferred models in turn; the main chat model answers when none of them does. */
+export async function aiFirstOf<T extends z.ZodTypeAny>(models: { model: string; maxTokens?: number; timeoutMs?: number }[], schema: T, messages: ChatMessage[], opts: Parameters<typeof aiStructured>[2] = {}) {
+  for (const m of models) {
+    try {
+      return await aiStructured(schema, messages, { ...opts, ...m });
+    } catch (e) {
+      logger.warn({ e: (e as Error).message, model: m.model }, "model failed, asking the next one");
+    }
   }
+  return aiStructured(schema, messages, opts);
+}
+
+/** aiStructured for the bot's own voice: Gemini writes the best Uzbek, then the banter model, then the main one. */
+export function aiBanter<T extends z.ZodTypeAny>(schema: T, messages: ChatMessage[], opts: Parameters<typeof aiStructured>[2] = {}) {
+  const banter = env().GROQ_BANTER_MODEL;
+  return aiFirstOf(
+    [
+      ...(useGemini() ? [{ model: env().GEMINI_CHAT_MODEL, timeoutMs: 14_000 }] : []),
+      ...(useGroq() && banter !== env().GROQ_CHAT_MODEL ? [{ model: banter, maxTokens: Math.min(opts.maxTokens ?? 250, 500) }] : []),
+    ],
+    schema,
+    messages,
+    opts,
+  );
 }

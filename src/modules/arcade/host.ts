@@ -13,10 +13,10 @@ export function startHtml([a, b]: [string, string], [aHere, bHere]: [boolean, bo
 }
 
 export const WIN_LINES = [
-  "{W} bugungi duelni oldi. {L}, revansh uchun maydon ochiq.",
-  "Bahs tugadi: {W} yutdi. {L} bugun yutqazdi, lekin maydonga chiqqani uchun hurmat.",
-  "G'olib {W}! {L}, taslim bo'lma, yana bir marta urinib ko'r.",
-  "Maydon javobini berdi: bugun {W} zo'r keldi. {L}, navbat senga ham keladi.",
+  "{W} bugungi duelni oldi. {L}, revansh uchun maydon ochiq. G'olib esa endi menga chiqsin.",
+  "Bahs tugadi: {W} yutdi. {L} yutqazdi, lekin hech bo'lmasa qochmadi.",
+  "G'olib {W}! {L}, bahona kerak bo'lsa, menda ko'p, qarzga beraman.",
+  "Bugun {W} zo'r keldi. {L}, xafa bo'lma, zo'rning ham zo'ri bor, u ham bo'lsa men.",
 ];
 const DRAW = "{W} va {L} teng keldi. Kim zo'rligini revansh hal qiladi.";
 

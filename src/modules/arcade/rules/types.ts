@@ -42,6 +42,9 @@ export function shuffle<T>(list: T[]): T[] {
 export const pickOne = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 export const isAuto = (s: Seat) => !!s.bot || (s.missed ?? 0) >= 2;
 
+/** The group's bot is the first computer player at every table; the others only fill the empty seats. */
+export const BOT_NAME = "Zarda";
+export const BOT_ID = "bot1";
 const BOT_NAMES = ["Botir", "Robiya", "Sherzod", "Gulnoza", "Rustam", "Zulfiya", "Farhod", "Malika", "Ulug'bek", "Nodira", "Temur", "Barno"];
 /** The same seats with exactly `n` computer players (as far as `max` allows). Phone and server get the same answer, so the phone need not wait. */
 export function withBots(seats: Seat[], n: number, max: number): Seat[] {
@@ -52,7 +55,7 @@ export function withBots(seats: Seat[], n: number, max: number): Seat[] {
   const shift = [...(seats.find((s) => !s.bot)?.id ?? "")].reduce((a, c) => a + c.charCodeAt(0), 0);
   for (let k = 1; out.length - people < want; k++) {
     if (out.some((s) => s.id === `bot${k}`)) continue;
-    out.push({ id: `bot${k}`, name: BOT_NAMES[(shift + k) % BOT_NAMES.length], bot: true });
+    out.push({ id: `bot${k}`, name: k === 1 ? BOT_NAME : BOT_NAMES[(shift + k) % BOT_NAMES.length], bot: true });
   }
   return out;
 }

@@ -1,5 +1,6 @@
 /**
- * AI client (stateless REST): Groq (primary, round-robin keys) with Mistral as the alternative provider.
+ * AI client (stateless REST): Gemini for the bot's own lines, Groq for everything else and as its stand-in (both with round-robin keys),
+ * Mistral as the alternative provider.
  * - timeout + retry with backoff on 429/5xx
  * - simple circuit breaker so a Mistral outage never blocks the rest of the bot
  */
@@ -28,22 +29,21 @@ export class AiUnavailableError extends Error {
 }
 
 // ---- providers ----
-type Provider = "groq" | "mistral";
-const BASES: Record<Provider, string> = { groq: "https://api.groq.com/openai/v1", mistral: BASE };
+type Provider = "gemini" | "groq" | "mistral";
+const BASES: Record<Provider, string> = { gemini: "https://generativelanguage.googleapis.com/v1beta/openai", groq: "https://api.groq.com/openai/v1", mistral: BASE };
 
-export function groqKeys(): string[] {
-  return env()
-    .GROQ_API_KEYS.split(/[,\s]+/)
-    .map((k) => k.trim())
-    .filter(Boolean);
-}
+const keyList = (s: string) => s.split(/[,\s]+/).filter(Boolean);
+export const groqKeys = () => keyList(env().GROQ_API_KEYS);
+export const geminiKeys = () => keyList(env().GEMINI_API_KEYS);
 export const useGroq = () => groqKeys().length > 0;
+export const useGemini = () => geminiKeys().length > 0;
+const isGemini = (model: string) => model.startsWith("gemini");
 
-// round-robin over Groq keys; a key that got 429 rests until its retry-after passes, but only for that model: limits are counted per model
+// round-robin over keys; a key that got 429 rests until its retry-after passes, but only for that model: limits are counted per model
 let rr = Math.floor(Math.random() * 1000);
 const keyRestUntil = new Map<string, number>();
 const restId = (key: string, model: string) => `${model}|${key}`;
-export function pickGroqKey(keys = groqKeys(), now = Date.now(), model = ""): string | null {
+export function pickKey(keys = groqKeys(), now = Date.now(), model = ""): string | null {
   for (let i = 0; i < keys.length; i++) {
     const k = keys[(rr + i) % keys.length];
     if ((keyRestUntil.get(restId(k, model)) ?? 0) <= now) {
@@ -53,7 +53,7 @@ export function pickGroqKey(keys = groqKeys(), now = Date.now(), model = ""): st
   }
   return null;
 }
-export function restGroqKey(key: string, ms: number, model = "") {
+export function restKey(key: string, ms: number, model = "") {
   keyRestUntil.set(restId(key, model), Date.now() + ms);
 }
 /** How long until some key may be used for this model again. */
@@ -63,12 +63,13 @@ const LAST_WAIT_MS = 25_000; // every model is busy: a per-minute limit is worth
 
 // ---- circuit breaker (per provider) ----
 const breaker: Record<Provider, { failures: number; openUntil: number }> = {
+  gemini: { failures: 0, openUntil: 0 },
   groq: { failures: 0, openUntil: 0 },
   mistral: { failures: 0, openUntil: 0 },
 };
 const providerUp = (p: Provider) => Date.now() > breaker[p].openUntil;
 export function aiAvailable() {
-  return useGroq() ? providerUp("groq") : providerUp("mistral");
+  return (useGemini() && providerUp("gemini")) || providerUp(useGroq() ? "groq" : "mistral");
 }
 function recordFailure(p: Provider) {
   const b = breaker[p];
@@ -91,7 +92,7 @@ async function request(
   const attempts = (init.retries ?? 2) + (provider === "groq" ? keys.length : 0);
   let lastErr: unknown;
   for (let attempt = 0; attempt <= attempts; attempt++) {
-    const key = provider === "groq" ? pickGroqKey(keys, Date.now(), model) : keys[0];
+    const key = provider === "groq" ? pickKey(keys, Date.now(), model) : keys[0];
     if (!key) {
       const wait = groqWait(keys, model);
       if (wait > MAX_WAIT_MS) throw new AiUnavailableError(`groq limit reached for ${model}`, wait); // not an outage: the breaker stays closed
@@ -116,7 +117,7 @@ async function request(
       if (res.status === 429 || res.status >= 500) {
         const ra = Number(res.headers.get("retry-after")) || 0;
         if (provider === "groq" && res.status === 429) {
-          restGroqKey(key, Math.max(ra * 1000, 1000), model);
+          restKey(key, Math.max(ra * 1000, 1000), model);
           continue; // switch to the next key immediately
         }
         await sleep(Math.max(ra * 1000, 600 * 2 ** Math.min(attempt, 3)));
@@ -135,12 +136,46 @@ async function request(
   throw lastErr;
 }
 
+/**
+ * One Gemini call inside one time limit. Its free models are often overloaded, so nothing is waited for:
+ * a key without quota is skipped, and after the second "busy" the caller goes on with Groq.
+ */
+async function askGemini(model: string, body: object, timeoutMs: number): Promise<Response> {
+  if (!providerUp("gemini")) throw new AiUnavailableError("gemini circuit open");
+  const keys = geminiKeys();
+  const signal = AbortSignal.timeout(timeoutMs);
+  let last = "no key is free";
+  for (let i = 0, busy = 0; i <= keys.length && busy < 2; i++) {
+    const key = pickKey(keys, Date.now(), model);
+    if (!key) throw new AiUnavailableError(`gemini limit reached for ${model}: ${last}`);
+    let res: Response;
+    try {
+      res = await fetch(`${BASES.gemini}/chat/completions`, { method: "POST", signal, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch (e) {
+      last = (e as Error).message;
+      break;
+    }
+    if (res.ok) {
+      breaker.gemini.failures = 0;
+      return res;
+    }
+    last = `${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`;
+    if (res.status >= 500) busy++;
+    else if (res.status === 429) restKey(key, 60_000, model);
+    else if (res.status === 401 || res.status === 403) restKey(key, 12 * 60 * 60_000, model); // this key has no free tier
+    else break;
+  }
+  recordFailure("gemini");
+  throw new AiUnavailableError(`gemini ${model} ${last}`);
+}
+
 type ChatOpts = { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number };
 
 /** When a model's free quota is used up, the next one answers; each has its own daily limit. */
 export async function chat(messages: ChatMessage[], opts: ChatOpts = {}): Promise<ChatResult> {
   const first = opts.model ?? (useGroq() ? env().GROQ_CHAT_MODEL : env().MISTRAL_CHAT_MODEL);
   const spare = useGroq() && !messages.some((m) => Array.isArray(m.content)) ? [env().GROQ_CHAT_MODEL, env().GROQ_SPARE_MODEL, env().GROQ_BANTER_MODEL] : [];
+  if (isGemini(first)) return chatOnce(messages, opts); // the caller has its own second choice
   let lastErr: unknown;
   let soonest = { model: first, ms: Infinity };
   for (const model of new Set([first, ...spare])) {
@@ -180,29 +215,34 @@ export function shrinkMessages(messages: ChatMessage[]): ChatMessage[] {
 }
 
 async function chatOnce(messages: ChatMessage[], opts: ChatOpts): Promise<ChatResult> {
-  const groq = useGroq();
+  const gemini = isGemini(opts.model ?? "");
+  const groq = !gemini && useGroq();
   const model = opts.model ?? (groq ? env().GROQ_CHAT_MODEL : env().MISTRAL_CHAT_MODEL);
   const hasImage = messages.some((m) => Array.isArray(m.content));
   const reasoning = groq && model.startsWith("openai/gpt-oss");
   const started = Date.now();
-  const res = await request("/chat/completions", {
-    provider: groq ? "groq" : "mistral",
+  const body = {
     model,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    timeoutMs: opts.timeoutMs ?? 25_000,
-    body: JSON.stringify({
-      model,
-      messages: groq ? messages.map((m) => toOpenAiMessage(m)) : messages,
-      temperature: opts.temperature ?? 0.8,
-      ...(groq
-        ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? (env().GROQ_REASONING === "high" ? 1500 : 700) : 0) } // reasoning tokens count too
-        : { max_tokens: opts.maxTokens ?? 600 }),
-      ...(reasoning ? { reasoning_effort: env().GROQ_REASONING, include_reasoning: false } : {}),
-      ...(groq && !reasoning && !hasImage ? { reasoning_effort: "none" } : {}),
-      ...(opts.json ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
+    messages: gemini || groq ? messages.map((m) => toOpenAiMessage(m)) : messages,
+    temperature: opts.temperature ?? 0.8,
+    ...(groq
+      ? { max_completion_tokens: (opts.maxTokens ?? 600) + (reasoning ? (env().GROQ_REASONING === "high" ? 1500 : 700) : 0) } // reasoning tokens count too
+      : { max_tokens: (opts.maxTokens ?? 600) + (gemini ? 1200 : 0) }),
+    ...(reasoning ? { reasoning_effort: env().GROQ_REASONING, include_reasoning: false } : {}),
+    ...(gemini ? { reasoning_effort: "low" } : {}),
+    ...(groq && !reasoning && !hasImage ? { reasoning_effort: "none" } : {}),
+    ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+  };
+  const res = gemini
+    ? await askGemini(model, body, opts.timeoutMs ?? 14_000)
+    : await request("/chat/completions", {
+        provider: groq ? "groq" : "mistral",
+        model,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        timeoutMs: opts.timeoutMs ?? 25_000,
+        body: JSON.stringify(body),
+      });
   const j = (await res.json()) as {
     model: string;
     choices: { message: { content: string | Array<{ type: string; text?: string }> } }[];
