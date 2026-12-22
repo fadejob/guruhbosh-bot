@@ -13,9 +13,9 @@ export interface Tile {
 }
 export type Landing = "center" | "edge" | "stay" | "fall";
 
-export const SPEED = 0.5; // world units per ms of holding
-export const MAX_HOLD = 700;
-export const CENTER = 0.3; // share of the radius that counts as the centre
+export const SPEED = 0.165; // world units per ms of holding: an ordinary jump takes about half a second
+export const MAX_HOLD = 1_500;
+export const CENTER = 0.32; // share of the radius that counts as the centre
 
 /** mulberry32 */
 function rng(seed: number) {
@@ -40,14 +40,18 @@ export class Course {
       const n = this.tiles.length;
       const p = this.tiles[n - 1];
       const hard = Math.min(1, n / 45);
-      const r = Math.round(42 - 16 * hard - this.rand() * 6);
-      const gap = Math.round(p.r + r + 22 + this.rand() * (70 + 45 * hard));
+      const big = this.rand() < 0.1 ? 1.25 : 1;
+      const r = Math.round(Math.min(48, Math.max(17, (41 - 21 * hard) * (0.86 + this.rand() * 0.26) * big)));
+      const gap = Math.round(Math.min(230, p.r + r + 25 + 30 * hard + this.rand() * (33 + 60 * hard)));
       const right = this.rand() < 0.5;
       this.tiles.push({ x: p.x + (right ? gap : 0), y: p.y + (right ? 0 : gap), r, round: this.rand() < 0.4, hue: Math.floor(this.rand() * 5) });
     }
     return this.tiles[i];
   }
 }
+
+/** Standing on the tile: inside its circle or its square. */
+export const isOn = (t: Tile, x: number, y: number) => (t.round ? Math.hypot(x - t.x, y - t.y) <= t.r : Math.max(Math.abs(x - t.x), Math.abs(y - t.y)) <= t.r);
 
 export class Run {
   score = 0;
@@ -72,16 +76,15 @@ export class Run {
     this.holds.push(ms);
     this.x += (dx / need) * dist;
     this.y += (dy / need) * dist;
-    const off = Math.hypot(next.x - this.x, next.y - this.y);
-    if (off <= next.r) {
+    if (isOn(next, this.x, this.y)) {
       this.index++;
-      const center = off <= next.r * CENTER;
+      const center = Math.hypot(next.x - this.x, next.y - this.y) <= next.r * CENTER;
       this.combo = center ? this.combo + 1 : 0;
       const gained = center ? Math.min(10, this.combo * 2) : 1;
       this.score += gained;
       return { how: center ? "center" : "edge", gained };
     }
-    if (Math.hypot(from.x - this.x, from.y - this.y) <= from.r) return { how: "stay", gained: 0 };
+    if (isOn(from, this.x, this.y)) return { how: "stay", gained: 0 };
     this.dead = true;
     return { how: "fall", gained: 0 };
   }

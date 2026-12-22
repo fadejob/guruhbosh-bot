@@ -14,7 +14,7 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, s
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini kompyuter to'ldiradi. |
 | **Shashka** | Do'st bilan (yurishga 1 daqiqa) yoki kompyuterga qarshi 3 darajada. |
 | **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya. |
-| **Ping-pong** | Barmoq bilan raketkani suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
+| **Ping-pong** | Barmoq bilan raketkani yon tomonga va oldinga suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
 
 ## Ballar
 | Natija | Ball |

@@ -11,6 +11,7 @@ interface Shot {
   t: number;
   arrive: number; // when the ball reaches the receiver's end
   x0: number;
+  y0: number; // how far over the table it was struck
   x1: number; // where it gets there; the ball never turns on its way
   up: boolean; // flies towards the computer
   missed: boolean;
@@ -24,7 +25,7 @@ interface State {
   best: number;
   hits: number;
   px: number; // your racket
-  py: number;
+  py: number; // how far forward it is held, 0 = your end of the table
   vx: number;
   flick: number; // speed of the finger lately, in half-widths of the table per second
   seen: { x: number; y: number; t: number; v: number } | null; // last place of the finger
@@ -46,6 +47,9 @@ const LEVELS = [
   { speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
 ];
 const REACH = 0.27;
+const FRONT = 0.3; // your racket goes this far forward: the ball bounces there, and only after the bounce may it be struck
+const NEAR = 0.8; // your end and the vanishing line, as shares of the screen height
+const HORIZON = 0.2;
 const HAND = 0.2; // height of the ball in the server's hand
 const TOSS = 0.5; // seconds from throwing the ball up to striking it on its way down
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -66,8 +70,8 @@ interface Scene {
 
 /** Everything that stands still, painted once per screen size. */
 function buildScene(w: number, h: number): Scene {
-  const near = h * 0.8;
-  const horizon = h * 0.2;
+  const near = h * NEAR;
+  const horizon = h * HORIZON;
   const half = Math.min(w * 0.45, h * 0.3);
   const at = (x: number, y: number, z = 0) => {
     const k = 1 / (1 + 1.1 * y);
@@ -130,8 +134,8 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
   const [end, setEnd] = useState<{ won: boolean; rally: number; points?: number; best?: number; record?: boolean } | null>(null);
   const st = useRef<State>(fresh());
 
-  const send = (s: State, up: boolean, legs: Leg[], x0: number, x1: number) => {
-    s.shot = { legs, t: 0, arrive: flightTime(legs), x0, x1, up, missed: false };
+  const send = (s: State, up: boolean, legs: Leg[], x0: number, x1: number, y0 = 0) => {
+    s.shot = { legs, t: 0, arrive: flightTime(legs), x0, x1, y0, up, missed: false };
     s.hits++;
     const L = LEVELS[level];
     // a hard ball is hard to reach for the computer as well
@@ -140,7 +144,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
   const pace = (s: State) => 0.8 * LEVELS[level].pace * Math.max(0.72, 1 - s.hits * 0.012);
   const ballOf = (f: Shot, t = f.t) => {
     const p = ballAt(f.legs, t);
-    return { x: f.x0 + (f.x1 - f.x0) * p.y, y: f.up ? p.y : 1 - p.y, z: p.z };
+    return { x: f.x0 + (f.x1 - f.x0) * p.y, y: f.up ? f.y0 + (1 - f.y0) * p.y : 1 - p.y, z: p.z };
   };
   const point = (s: State, mine: boolean) => {
     if (mine) s.mine++;
@@ -168,10 +172,10 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     const L = LEVELS[level];
     // ---- motion ----
     if (phase === "play" && !s.over) {
-      const k = 1 - Math.exp(-dt * 26);
+      const k = 1 - Math.exp(-dt * 38);
       const ox = s.px;
       s.px += (s.tx - s.px) * k;
-      s.py += (s.ty - s.py) * k;
+      s.py += ((!s.shot && youServe(s.mine, s.his) ? 0 : s.ty) - s.py) * k; // a serve is struck from behind the end line
       s.vx = s.vx * 0.7 + ((s.px - ox) / dt) * 0.3;
       s.flick *= Math.exp(-dt * 6); // a flick just before the contact still counts
       s.swing += dt;
@@ -195,36 +199,41 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         const was = b.t;
         b.t += dt;
         const arrive = b.arrive;
-        const contact = b.legs[b.legs.length - 1].z1;
-        if (was < arrive && b.t >= arrive && !b.missed) {
-          if (b.up) {
+        if (b.up) {
+          const contact = b.legs[b.legs.length - 1].z1;
+          if (was < arrive && b.t >= arrive) {
             if (Math.abs(s.ax - b.x1) <= REACH) {
               s.aswing = 0;
-              // a stronger computer plays away from your racket
+              // a stronger computer plays away from your racket, and a smash comes back faster than a soft ball
               const away = s.px > 0 ? -1 : 1;
-              // and a smash comes back faster than a soft ball
               s.power = clamp(0.95 + Math.random() * 0.12 * level + (s.power - 1) * 0.35, 0.8, 1.25);
               send(s, false, strokeLegs(contact, pace(s), s.power), b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92));
             } else b.missed = true;
-          } else if (Math.abs(s.px - b.x1) <= REACH) {
+          }
+        } else if (!b.missed) {
+          // the racket meets the ball where it is held, but never before the ball has bounced
+          const ball = ballOf(b, Math.min(b.t, arrive));
+          const bounced = b.t >= arrive - b.legs[b.legs.length - 1].t;
+          if (bounced && ball.y <= s.py + 0.01 && Math.abs(s.px - ball.x) <= REACH) {
             s.swing = 0;
             s.rally++;
             s.best = Math.max(s.best, s.rally);
             setRally(s.rally);
             // sideways motion and the contact point steer; the ball flies as fast as the finger struck
             s.power = strikePower(s.flick);
-            send(s, true, strokeLegs(contact, pace(s), s.power), b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92));
+            const y0 = clamp(ball.y, 0, FRONT);
+            send(s, true, strokeLegs(Math.max(0.12, ball.z), pace(s) * (1 - y0), s.power), ball.x, clamp((ball.x - s.px) * 2.2 + s.vx * 0.16 + ball.x * 0.25, -0.92, 0.92), y0);
             haptic.hit(s.power > 1.3 ? "heavy" : s.power < 0.95 ? "light" : "medium");
-          } else b.missed = true;
+          } else if (b.t >= arrive) b.missed = true;
         }
         if (b.t > arrive + 0.45) point(s, b.up);
       }
       // the racket that is about to strike meets the ball at its height
       const f = s.shot;
-      const near = f && !f.missed && f.arrive - f.t < 0.22 ? f.legs[f.legs.length - 1].z1 : null;
+      const last = f?.legs[f.legs.length - 1];
       const rise = 1 - Math.exp(-dt * 18);
-      s.pz += ((near !== null && !f!.up ? near : 0.1 + s.py * 0.25) - s.pz) * rise;
-      s.az += ((near !== null && f!.up ? near : 0.13) - s.az) * rise;
+      s.pz += ((f && last && !f.up && !f.missed && f.t >= f.arrive - last.t ? Math.max(0.08, ballOf(f).z) : 0.1) - s.pz) * rise;
+      s.az += ((f && last && f.up && !f.missed && f.arrive - f.t < 0.22 ? last.z1 : 0.13) - s.az) * rise;
     }
     // ---- picture ----
     let sc = scene.current;
@@ -274,7 +283,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     if (ball && ball.y > 0.5) paintBall();
     c.drawImage(net, 0, 0, w, h);
     if (ball && ball.y <= 0.5) paintBall();
-    racket(red, s.px, 0, s.pz, s.swing, s.vx * 0.12);
+    racket(red, s.px, s.py, s.pz, s.swing, s.vx * 0.12);
   });
 
   const move = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -290,7 +299,9 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       s.seen = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: speed };
     } else if (!was) s.seen = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0 };
     s.tx = clamp((e.clientX - r.left - r.width / 2) / half, -1.15, 1.15);
-    s.ty = clamp((r.bottom - e.clientY) / r.height - 0.2, -0.3, 0.6) * 2;
+    // the same perspective as on screen, backwards: the racket stands under the finger
+    const depth = ((e.clientY - r.top) / r.height - HORIZON) / (NEAR - HORIZON) / 1.315 + 0.24;
+    s.ty = clamp((1 / Math.max(0.3, depth) - 1) / 1.1, 0, FRONT);
   };
   const start = () => {
     st.current = fresh();
@@ -314,7 +325,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         <section className="setup hall cover">
           <Rackets />
           <Levels value={level} onChange={setLevel} notes={notes} />
-          <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketkani suring. Yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi, sekin tegsangiz, sekin.{best > 0 && ` Rekord ${best} zarba.`}</p>
+          <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketka barmog'ingiz ortidan yuradi, oldinga ham. Yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi, sekin tegsangiz, sekin.{best > 0 && ` Rekord ${best} zarba.`}</p>
           <footer><Button onClick={start}>Boshlash</Button></footer>
         </section>
       )}

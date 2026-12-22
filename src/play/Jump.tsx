@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MAX_HOLD, Run, SPEED, type Landing, type Tile } from "@/modules/arcade/rules/jump";
+import { MAX_HOLD, Run, SPEED, isOn, type Landing, type Tile } from "@/modules/arcade/rules/jump";
 import { api, clockSkew, me } from "./api";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
@@ -15,15 +15,18 @@ const TONES: { top: string; mid: string; left: Rgb; right: Rgb; line: string; ar
   { top: "#5b3a8c", mid: "#7450ab", left: [74, 46, 118], right: [48, 29, 82], line: "#ecc46a", art: "rosette" },
 ];
 const DEPTH = 280; // walls fade into the night
-const FLY = 0.4; // seconds in the air
-const SPIN = 0.8; // the somersault ends at this share of the flight, so the landing is upright
 const PAWN = { w: 40, h: 67 };
-const FULL = 420; // ms of holding that press the pawn down completely
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2);
 
 interface Anim {
   run: Run;
   charge: number; // ms held, or -1
   t: number; // flight progress 0..1, or -1
+  fly: number; // seconds this flight takes
+  left: number; // the tile it started from
+  push: number; // how far that tile was pressed down, 0..1
+  pull: { a: number; r: number; h: number; age: number; teal: boolean }[]; // sparks drawn to the pawn while it gathers power
   from: { x: number; y: number };
   how: Landing;
   gained: number;
@@ -40,7 +43,7 @@ interface Anim {
   quiet: number; // seconds without any motion: then the last picture simply stays
   size: string;
 }
-const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [], dust: [], ring: null, pressed: 0, born: 9, side: 1, height: 0, quiet: 0, size: "" });
+const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, fly: 0.4, left: 0, push: 0, pull: [], from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [], dust: [], ring: null, pressed: 0, born: 9, side: 1, height: 0, quiet: 0, size: "" });
 
 /** The course grows up-right and up-left on an isometric plane. */
 const iso = (x: number, y: number) => ({ x: (x - y) * 0.866, y: -(x + y) * 0.5 });
@@ -248,7 +251,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     s.land += dt;
     s.born += dt;
     if (s.t >= 0) {
-      s.t += dt / FLY;
+      s.t += dt / s.fly;
       if (s.t >= 1) {
         s.t = -1;
         s.land = 0;
@@ -276,7 +279,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     const ease = 1 - Math.exp(-dt * 5);
     s.cam.x += (aim.x - s.cam.x) * ease;
     s.cam.y += (aim.y - s.cam.y) * ease;
-    const moving = s.charge >= 0 || s.t >= 0 || s.land < 0.35 || s.born < 0.35 || (s.fall > 0 && s.fall < 1) || s.floats.length > 0 || s.dust.length > 0 || !!s.ring || Math.hypot(aim.x - s.cam.x, aim.y - s.cam.y) > 0.1;
+    const moving = s.charge >= 0 || s.t >= 0 || s.land < 0.35 || s.born < 0.35 || (s.fall > 0 && s.fall < 1) || s.floats.length > 0 || s.dust.length > 0 || s.pull.length > 0 || !!s.ring || Math.hypot(aim.x - s.cam.x, aim.y - s.cam.y) > 0.1;
     const size = `${w}x${h}`;
     s.quiet = moving || size !== s.size ? 0 : s.quiet + dt;
     s.size = size;
@@ -291,9 +294,12 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     }
     c.drawImage(pics.sky, 0, 0, w, h);
 
-    const squash = s.charge >= 0 ? Math.min(1, s.charge / FULL) ** 0.8 : s.land < 0.16 ? Math.sin((s.land / 0.16) * Math.PI) * 0.35 : 0;
-    // the pillar under the pawn gives way while the jump is charged and when it lands
-    const sink = (s.charge >= 0 ? squash * 12 : s.land < 0.3 && !s.fall ? Math.sin((s.land / 0.3) * Math.PI) * 6 : 0) * k;
+    const power = s.charge >= 0 ? s.charge / MAX_HOLD : 0;
+    const press = easeOut(power);
+    const bounce = s.charge < 0 && s.land < 0.24 && !s.fall ? Math.sin((s.land / 0.24) * Math.PI) : 0;
+    // the pillar under the pawn gives way while the jump is charged, and swings when the pawn lands
+    const sink = (s.charge >= 0 ? power * 14 : s.land < 0.6 && !s.fall ? 9 * Math.sin(s.land * 15) * Math.exp(-s.land * 8) : 0) * k;
+    if (s.charge >= 0 && s.pull.length < 24 && Math.random() < dt * 60 * (0.2 + power * 0.7)) s.pull.push({ a: Math.random() * Math.PI * 2, r: 38 + Math.random() * 28, h: 5 + Math.random() * 48, age: 0, teal: Math.random() < 0.3 });
     // the pawn: on its tile, in the air, or falling past the edge
     let px = run.x;
     let py = run.y;
@@ -308,17 +314,30 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     let drawn = false;
     const paint = () => {
       drawn = true;
-      if (!s.fall && !lift) {
+      // its shadow stays on the tiles and shrinks as it rises
+      if (!s.fall && (isOn(run.course.tile(s.left), px, py) || isOn(here, px, py))) {
+        const small = Math.max(0.4, 1 - lift / 110);
         c.fillStyle = "rgba(4,7,18,.42)";
         c.beginPath();
-        c.ellipse(pawn.x + 3 * k, pawn.y + 1 * k + sink, 21 * k, 9 * k, 0, 0, Math.PI * 2);
+        c.ellipse(pawn.x + 3 * k, pawn.y + 1 * k + sink, 21 * k * small, 9 * k * small, 0, 0, Math.PI * 2);
         c.fill();
       }
+      if (s.charge >= 0) {
+        // the ring around the feet tightens and lights up with the power
+        c.strokeStyle = "#ffd98a";
+        c.globalAlpha = 0.3 + power * 0.65;
+        c.lineWidth = (2 + power * 2) * k;
+        c.beginPath();
+        c.ellipse(pawn.x, pawn.y + sink, (36 - 14 * press) * k, (20 - 8 * press) * k, 0, 0, Math.PI * 2);
+        c.stroke();
+        c.globalAlpha = 1;
+      }
       const drop = s.fall ? 1500 * s.fall * s.fall : 0;
-      const pw = PAWN.w * k * (1 + squash * 0.3);
-      const ph = PAWN.h * k * (1 - squash * 0.45);
+      const stretch = s.t >= 0 ? Math.max(0, 1 - s.t * 4) : 0;
+      const pw = PAWN.w * k * (1 + press * 0.2 + bounce * 0.1 - stretch * 0.08);
+      const ph = PAWN.h * k * (1 - press * 0.4 - bounce * 0.15 + stretch * 0.12);
       c.globalAlpha = s.fall ? Math.max(0, 1 - s.fall * 1.6) : 1;
-      const spin = s.t >= 0 ? 1 - (1 - Math.min(1, s.t / SPIN)) ** 2 : 0;
+      const spin = s.t >= 0 ? easeInOut(Math.min(1, Math.max(0, (s.t - 0.08) / 0.84))) : 0;
       const angle = s.side * (s.fall ? Math.min(2.6, s.fall * 7) : spin * Math.PI * 2);
       const footY = pawn.y + 6 * k - lift * k + drop * k + (s.t < 0 && !s.fall ? sink : 0);
       c.save();
@@ -339,7 +358,9 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       const tw = ((t.round ? t.r * 1.2247 : t.r * 1.732) * k + 1) * 2;
       const th = (t.round ? t.r * 0.7071 : t.r) * k + 1;
       const rise = i === run.index + 1 && s.born < 0.3 ? Math.min(1, 1 - s.born / 0.3) ** 3 : 0; // the next pillar comes up out of the dark
-      p.y += rise * 70 * k + (i === run.index && s.t < 0 ? sink : 0);
+      const since = s.t * s.fly;
+      const back = s.t >= 0 && i === s.left ? s.push * 14 * k * Math.exp(-since * 8) * Math.cos(since * 16) : 0; // springs back after the push
+      p.y += rise * 70 * k + (i === run.index && s.t < 0 ? sink : 0) + back;
       c.globalAlpha = 1 - rise;
       c.drawImage(tower, p.x - tw / 2, p.y - th, tw, th * 2 + DEPTH * k);
       c.globalAlpha = 1;
@@ -363,6 +384,17 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       c.globalAlpha = 1;
     } else s.ring = null;
     if (!drawn) paint();
+    s.pull = s.pull.filter((q) => (q.age += dt) < 0.45 && s.charge >= 0);
+    for (const q of s.pull) {
+      const u = q.age / 0.45;
+      const near = 1 - u * u;
+      c.globalAlpha = Math.min(1, u * 4) * 0.9;
+      c.fillStyle = q.teal ? "#7fe0d2" : "#ffd98a";
+      c.beginPath();
+      c.arc(pawn.x + Math.cos(q.a) * q.r * near * k, pawn.y + sink + (Math.sin(q.a) * q.r * 0.5 * near - q.h * near - 14 * (1 - near)) * k, (2.4 - u) * k, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = 1;
     s.dust = s.dust.filter((d) => (d.age += dt) < 0.45);
     c.fillStyle = "#f3dca6";
     for (const d of s.dust) {
@@ -400,16 +432,19 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     if (!live || ms < 1) return;
     s.from = { x: s.run.x, y: s.run.y };
     s.side = s.run.course.tile(s.run.index + 1).x > s.run.course.tile(s.run.index).x ? 1 : -1;
-    s.height = 34 + ms * SPEED * 0.38;
+    s.height = 41 + ms * SPEED * 0.18;
+    s.fly = 0.4 + ms * SPEED * 0.0007;
+    s.left = s.run.index;
+    s.push = ms / MAX_HOLD;
     puff(s, s.run.x, s.run.y, 6);
     const r = s.run.jump(ms);
     s.how = r.how;
     s.gained = r.gained;
-    if (r.gained) s.born = 0.1 - FLY; // the pillar after that one starts to rise just before the landing
+    if (r.gained) s.born = 0.1 - s.fly; // the pillar after that one starts to rise just before the landing
     s.t = 0;
   };
   return (
-    <canvas ref={ref} className="field" onPointerDown={down} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
+    <canvas ref={ref} className="field" onPointerDown={down} onPointerUp={up} onPointerCancel={() => (a.current.charge = -1)} onContextMenu={(e) => e.preventDefault()} />
   );
 }
 

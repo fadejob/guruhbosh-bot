@@ -183,11 +183,19 @@ describe("jump", () => {
         const gap = Math.hypot(b.x - a.x, b.y - a.y);
         expect(gap).toBeGreaterThan(a.r + b.r);
         expect((gap + a.r) / SPEED).toBeLessThan(MAX_HOLD);
-        expect((b.r * CENTER) / SPEED).toBeGreaterThanOrEqual(12); // the centre is at least two frames wide
+        expect((b.r * CENTER) / SPEED).toBeGreaterThan(30); // the centre is wide enough for a finger
       }
     }
   });
-  it("too short a jump falls", () => expect(new Run(5).jump(116).how).toBe("fall"));
+  it("a quick tap only shifts the pawn on its tile; an ordinary jump takes 0.4 to 0.7 s", () => {
+    expect(new Run(5).jump(150).how).toBe("stay");
+    for (let seed = 0; seed < 50; seed++) {
+      const ms = new Course(seed).tile(1).x + new Course(seed).tile(1).y;
+      expect(ms / SPEED).toBeGreaterThan(500);
+      expect(ms / SPEED).toBeLessThan(950);
+    }
+  });
+  it("too short a jump falls", () => expect(new Run(5).jump(340).how).toBe("fall"));
   it("duel: best score wins", () => {
     const s = duel.start(seats(2), 0);
     duel.act(s, "1", { type: "run", holds: perfect(s.seed, 5).holds, done: true }, 0);
