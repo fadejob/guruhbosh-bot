@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as lines from "../src/modules/rival/lines";
 import { accountOf, accountText, gamesText, tallyHtml } from "../src/modules/rival/record";
-import { duelView, isDecided, outcomeOf, press, type Duel } from "../src/modules/rival/duel";
 import { fearEnds, isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
 import { ENOUGH, afraidOf, daresAgain } from "../src/modules/rival/fear";
 import { TAILS, roughEnough, roughIn } from "../src/modules/rival/rude";
@@ -17,7 +16,6 @@ beforeAll(() => {
 });
 
 const ali = { id: 7n, username: "ali", firstName: "A<b" };
-const duel = (o: Partial<Duel> = {}): Duel => ({ uid: "7", name: "Ali", tag: "@ali", level: 1, round: 1, wins: [0, 0], moves: [], begun: false, ...o });
 
 describe("the account with a person", () => {
   it("counts the losing streak back from the last game", () => {
@@ -74,45 +72,6 @@ describe("whom it calls", () => {
   });
 });
 
-describe("X-O duel in the chat", () => {
-  it("waits for the person, then follows the turn", () => {
-    const d = duel();
-    expect(press(d, { type: "put", cell: 0 })).toBeNull();
-    expect(press(d, { type: "go" })).toEqual({ mine: null }); // the person moves first in round 1
-    const { mine } = press(d, { type: "put", cell: 0 })!;
-    expect(d.moves).toEqual([0, mine]);
-    expect(press(d, { type: "put", cell: 0 })).toBeNull(); // taken
-    expect(press(d, { type: "put", cell: NaN })).toBeNull();
-    expect(duelView(d, mine).html).toContain("Navbat senda, @ali");
-  });
-  it("counts a board once and gives the bot the first move of round 2", () => {
-    const d = duel({ begun: true, moves: [0, 3, 1, 8] });
-    press(d, { type: "put", cell: 2 });
-    expect([d.wins, isDecided(d)]).toEqual([[0, 1], false]);
-    expect(press(d, { type: "put", cell: 4 })).toBeNull();
-    const v = duelView(d, null);
-    expect(v.keyboard.at(-1)).toEqual([{ text: "Keyingi raund", data: "rv:next" }]);
-    expect(press(d, { type: "next" })!.mine).not.toBeNull();
-    expect([d.round, d.moves.length]).toEqual([2, 1]);
-  });
-  it("always ends, and the score matches the boards", () => {
-    for (let g = 0; g < 150; g++) {
-      const d = duel({ level: 1 });
-      press(d, { type: "go" });
-      let guard = 0;
-      while (!isDecided(d) && guard++ < 60) {
-        const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((c) => !d.moves.includes(c));
-        if (!press(d, { type: "next" })) press(d, { type: "put", cell: free[Math.floor(Math.random() * free.length)] });
-      }
-      expect(isDecided(d)).toBe(true);
-      expect(d.wins[0] + d.wins[1]).toBeLessThanOrEqual(3);
-      expect(outcomeOf(d)).toBe(Math.sign(d.wins[0] - d.wins[1]));
-      expect(press(d, { type: "next" })).toBeNull();
-      expect(duelView(d, null).html).toContain("Duel tugadi");
-    }
-  });
-});
-
 describe("tables with the bot", () => {
   const seats = [{ id: "7", name: "Ali" }, { id: "8", name: "Vali" }, { id: "bot1", name: "Zarda", bot: true }, { id: "bot2", name: "Temur", bot: true }];
   it("says who lost to it and who beat it", () => {
@@ -158,7 +117,7 @@ describe("asked for a duel", () => {
   it("knows the game, the wish and the people", () => {
     const g = (t: string) => duelRequest(t)?.game;
     expect(g("Zarda, shashkada duelga chiq")).toBe("checkers");
-    expect(g("x-o o'ynaymizmi")).toBe("xo_duel");
+    expect(g("x-o o'ynaymizmi")).toBe("xo");
     expect(g("menga chiq tennisda")).toBe("pong");
     expect(g("xodilka o'ynaymiz")).toBe("trail");
     expect(duelRequest("Зарда, дуэлга чиқ") ?? duelRequest("Зарда дуелга чиқ")).toEqual({ game: undefined });

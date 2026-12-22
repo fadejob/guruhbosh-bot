@@ -48,7 +48,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () 
   const last = () => sent.filter((s) => s.method === "sendMessage").at(-1)!;
 
   it("calls to every game, takes a no, plays at its own table", { timeout: 60_000 }, async () => {
-    const games = ["xo_duel", "duel", "checkers", "uno", "pong", "trail", "mafia"];
+    const games = ["xo", "duel", "checkers", "uno", "pong", "trail", "mafia"];
     expect(await Promise.all(games.map((game) => callOut(G, { userId: ali, game, self: true, replyTo: 5 })))).toEqual(games.map(() => true));
     expect(sent.filter((s) => s.text.includes("Duelga chaqiraman")).length).toBe(7);
     await callOut(G, { userId: ali, game: "checkers" });
@@ -93,7 +93,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () 
     await beat(vali, 3);
     await callOut(G);
     expect(last().text).toContain("⚔️ <b>Duel:");
-    expect(await announceDuel(G, { pair: [ali, vali], game: "xo_duel" })).toBe(true);
+    expect(await announceDuel(G, { pair: [ali, vali], game: "xo" })).toBe(true);
     expect(last().text).toContain("Duel: X-O");
   });
 

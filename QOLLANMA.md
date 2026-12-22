@@ -26,7 +26,6 @@
 | Yutqazgan ham o'ynagani uchun | 5 |
 | Stolda faqat Zarda va sheriklari bilan (istalgan o'yin) | g'alaba 15, durang 5, yutqazsa 3 |
 | Zardaga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
-| Guruhdagi X-O dueli (Zarda bilan) | g'alaba 10, durang 5, yutqazsa 2 |
 | Sakrash (yakka) | har 4 ochko uchun 1 ball, 25 gacha |
 | Yakka o'yinlardan kuniga | jami 100 gacha (admin panelda o'zgaradi) |
 
@@ -41,12 +40,12 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
 ## Raqiblik
-- **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. O'yinlar navbat bilan almashadi: X-O (shu xabarning o'zida, 3 raund), Sakrash dueli, Shashka, UNO, Ping-pong, Xodilka, Mafiya. Ikki soatda kelmasangiz, "qochdi" deb yozadi. O'ynashni istamasangiz, **Istamayman** tugmasini bosing.
+- **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. O'yinlar navbat bilan almashadi: X-O, Sakrash dueli, Shashka, UNO, Ping-pong, Xodilka, Mafiya. Hamma o'yin ilovada: tugmani bossangiz, Zarda o'tirgan stol ochiladi. Ikki soatda kelmasangiz, "qochdi" deb yozadi. O'ynashni istamasangiz, **Istamayman** tugmasini bosing.
 - **O'zingiz chaqirsangiz:** "Zarda, shashkada duelga chiq" deb yozing. Ikki kishini chiqarish uchun: "Zarda, Aziz bilan Bobur duel qilsin". Bir odam soatiga 5 marta so'rashi mumkin.
 - **Qo'rqish:** kim uni 3 marta yutsa, o'sha odam bilan 2-3 kun duelga chiqmaydi va bahona topadi. Keyin qasos olgani o'zi qaytadi. Hammadan qo'rqib qolsa, ikki a'zoni bir-biriga chiqaradi.
-- **Hammasini kuzatadi:** siz do'stingiz bilan o'ynasangiz ham natijani biladi va gap tashlaydi. Bunday xabar 20 daqiqada ko'pi bilan bitta bo'ladi.
-- **Natijadan keyin:** yutsa, yutqazganni belgilab maqtanadi, yutqazsa bahona topadi. Tagida qasos tugmasi bo'ladi. Ilovadagi o'yinlardan bir odam haqida 10 daqiqada ko'pi bilan bitta xabar yozadi, tunda yozmaydi.
-- **Hisob:** har bir odam bilan nechta yutgan va yutqazganini eslab yuradi. Ketma-ket ikki marta yutsangiz, X-O dueli qiyinlashadi va bot sizni o'zi qidirib keladi.
+- **Hammasini kuzatadi:** siz do'stingiz bilan o'ynasangiz ham natijani biladi va gap tashlaydi. Har natijaga darhol yozadi, faqat ketma-ket tugagan o'yinlarda daqiqasiga bittadan ko'p emas. Tunda (23:00-08:00) jim turadi.
+- **Natijadan keyin:** yutsa, yutqazganni belgilab maqtanadi, yutqazsa bahona topadi. Tagidagi qasos tugmasi ilovada yangi stol ochadi.
+- **Hisob:** har bir odam bilan nechta yutgan va yutqazganini eslab yuradi. Ketma-ket ikki marta yutsangiz, Zarda qiyinroq o'ynaydi va bot sizni o'zi qidirib keladi.
 - **Jimlik:** guruh 3 soat jim bo'lsa, kunduzi bitta gap tashlab ko'radi. Hech kim yozmasa, qayta yozmaydi.
 
 ## O'zi nima qiladi

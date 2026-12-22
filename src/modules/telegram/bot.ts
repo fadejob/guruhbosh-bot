@@ -17,8 +17,8 @@ import { onPollAnswer } from "../polls/polls";
 import { answerQuiz } from "../quiz/quiz";
 import { addFeedback, reactionScore } from "../emotion/feedback";
 import { startGroup } from "../arcade/auth";
-import { onPress } from "../rival/duel";
-import { afterGame, refuse } from "../rival/rival";
+import { IN_APP } from "../rival/lines";
+import { refuse } from "../rival/rival";
 
 const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
 
@@ -121,14 +121,8 @@ export function createBot(): Bot {
     if (data.startsWith("rv:")) {
       const msg = ctx.callbackQuery.message!.message_id;
       const person = { id: BigInt(ctx.from.id), firstName: ctx.from.first_name, username: ctx.from.username ?? null };
-      if (data.startsWith("rv:no:")) {
-        const text = await refuse(groupId, person.id, msg, data, person);
-        return void (await ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined));
-      }
-      const r = await onPress(groupId, person.id, msg, data, person);
-      await ctx.answerCallbackQuery(r.text ? { text: r.text } : undefined).catch(() => undefined); // an old press cannot be answered any more
-      if (r.finished) await afterGame(groupId, { ...r.finished, game: "xo_duel", replyTo: msg, duel: true });
-      return;
+      const text = data.startsWith("rv:no:") ? await refuse(groupId, person.id, msg, data, person) : IN_APP; // the rest are buttons of old messages
+      return void (await ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined)); // an old press cannot be answered any more
     }
     if (data.startsWith("set:")) {
       if (!(await isGroupAdmin(groupId, ctx.from.id))) return ctx.answerCallbackQuery({ text: "Faqat adminlar uchun", show_alert: true });

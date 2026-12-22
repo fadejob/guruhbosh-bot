@@ -62,8 +62,7 @@ export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?:
   if (!pair) return false;
   const names = Object.keys(GAMES) as DuelGame[];
   const turn = (Number((await kvGet(`duel:game:${groupId}`)) ?? Math.floor(Math.random() * names.length)) + 1) % names.length; // every game has its turn
-  const asked = o.game === "xo_duel" ? "xo" : o.game;
-  const game = names.find((n) => n === asked) ?? names[turn];
+  const game = names.find((n) => n === o.game) ?? names[turn];
   if (game === names[turn]) await kvSet(`duel:game:${groupId}`, String(turn), 60 * 86400);
   const call = (Number(lastCall ?? Math.floor(Math.random() * CALLS.length)) + 1) % CALLS.length;
   const won = await prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, userId: { in: pair.map((p) => p.id) }, won: true, solo: false }, _count: { _all: true } });

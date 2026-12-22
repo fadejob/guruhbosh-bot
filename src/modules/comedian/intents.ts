@@ -21,7 +21,7 @@ export const isRoastRequest = (text: string): boolean => ROAST.test(fold(text)) 
 const NAME_END = /^(?:jon|bek|aka|xon)?(?:ni|ga|ning|dan|di)?$/;
 
 const GAME_WORDS: [RegExp, string][] = [
-  [/\bx\W{0,3}o\b|\biks\W?nol/, "xo_duel"], [/\bshashka/, "checkers"], [/\bsakrash/, "duel"], [/\b(?:ping|pong|tennis)/, "pong"], [/\buno/, "uno"], [/\bxodilka/, "trail"], [/\bmafiya|\bmafia/, "mafia"],
+  [/\bx\W{0,3}o\b|\biks\W?nol/, "xo"], [/\bshashka/, "checkers"], [/\bsakrash/, "duel"], [/\b(?:ping|pong|tennis)/, "pong"], [/\buno/, "uno"], [/\bxodilka/, "trail"], [/\bmafiya|\bmafia/, "mafia"],
 ];
 const DUEL = /\bduel(?:ga|ni)?\s+(?:chiq|chaqir|chorla|qil|boshla|och|tashkil|yubor|tashla|ber|bolsin|oyna|kerak)|\b(?:maydonga|menga|bizga)\s+chiq|\boyna(?:ymiz|ylik|ysanmi|moqchiman|gin|sin)|\bbellash(?:amiz|aylik|asanmi|sin)/;
 const NO_DUEL = /\b(?:nega|nimaga|qachon|qanday|qanaqa|kim|kimlar|necha|qancha)\b|m(?:ay|as)(?:man|san|di|miz|siz|dilar)\b|\bqilma\b|\bchaqirma\b/;

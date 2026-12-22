@@ -67,7 +67,9 @@ export async function runAiJob(d: AiJob) {
     return;
   }
 
-  await withLock(`ai:${groupId}`, async () => {
+  // a finished game is answered at once, it never waits behind the AI
+  const lock = d.type === "rival_result" || d.type === "watched" ? `rival:${groupId}` : `ai:${groupId}`;
+  await withLock(lock, async () => {
     switch (d.type) {
       case "reply": {
         if (d.reason === "clip_only" && d.media) {

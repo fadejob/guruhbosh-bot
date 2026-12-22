@@ -88,12 +88,6 @@ export const NO_SHOWS = [
   "{A} kelmadi. Bu g'alaba hisobga yozilmaydi, lekin men eslab qoldim.",
   "{A}, ikki soatdan beri ko'rinmaysan. Qo'rqqan bo'lsang, shunaqa deb yozib qo'ya qol.",
 ];
-/** The duel was begun and left unfinished. */
-export const LEFT = [
-  "{A}, duelni yarmida tashlab ketding-ku. Shunaqa qiyin bo'ldimi?",
-  "{A} o'yinning o'rtasida yo'qoldi. Natija yo'q, lekin kim qo'rqqani ma'lum.",
-];
-
 /** The group has been quiet for hours. */
 export const PROVOKES = [
   "Nega jimsizlar? Menga yutqazishdan qo'rqib, hamma yashirindimi?",
@@ -204,9 +198,8 @@ export const RECORDS = [
 
 /** Pop-ups on the duel's buttons. */
 export const NOT_YOURS = "Bu chaqiriq senga emas. Shoshilma, navbating keladi 😈";
-export const NOT_NOW = "Sen bilan hozir chiqmayman, ishim bor. Bir-ikki kundan keyin kel";
 export const TOO_LATE = "Bu duel yopilgan. Yangisini kut";
-export const NOT_FREE = "Bu katak band, ko'zingni och";
+export const IN_APP = "O'yinlar endi faqat ilovada. /oyin deb yoz, kutyapman 😈";
 
 /** Put the person, the other one (both HTML) and the number into a line. */
 export const fill = (line: string, who = "", n = 0, other = "") => line.replaceAll("{A}", () => who).replaceAll("{B}", () => other).replaceAll("{n}", String(n));
