@@ -1,4 +1,4 @@
-/** Twice a day two random members are called out to a duel in front of the whole group. */
+/** Twice a day two random members are called out to a duel; the bot hosts it: announcement, call at the start time, result (see settle in rooms.ts). */
 import { prisma, logger } from "../../lib/infra";
 import { kvGet, kvSet } from "../../lib/kv";
 import { getSettings } from "../admin/settings";
@@ -6,7 +6,8 @@ import { teasable } from "../comedian/jokes";
 import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mentions/mentions";
 import { duelStart } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
-import { createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
+import { startHtml } from "./host";
+import { challengeAt, createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
 
 type DuelGame = "duel" | "checkers";
 const GAMES: Record<DuelGame, { title: string; rule: string }> = {
@@ -56,7 +57,8 @@ export async function announceDuel(groupId: bigint): Promise<boolean> {
   const call = (Number(lastCall ?? Math.floor(Math.random() * CALLS.length)) + 1) % CALLS.length;
   const won = await prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, userId: { in: pair.map((p) => p.id) }, won: true, solo: false }, _count: { _all: true } });
   const wins = pair.map((p) => won.find((w) => w.userId === p.id)?._count._all ?? 0) as [number, number];
-  const at = new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(duelStart(new Date()));
+  const start = duelStart(new Date());
+  const at = new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(start);
 
   const room = await createChallenge(groupId, game, pair.map((p) => ({ id: p.id.toString(), name: displayName(p) })));
   try {
@@ -66,8 +68,23 @@ export async function announceDuel(groupId: bigint): Promise<boolean> {
     await dropRoom(room); // nobody was called, so nobody will come
     throw e;
   }
+  await kvSet(`duel:room:${groupId}`, room, 86400);
+  await prisma.scheduledEvent.create({ data: { groupId, kind: "duel_start", runAt: start } });
   await kvSet(`duel:pair:${groupId}`, pair.map((p) => p.id).join(","), 7 * 86400);
   await kvSet(`duel:call:${groupId}`, String(call), 30 * 86400);
   logger.info({ groupId: groupId.toString(), game }, "duel announced");
+  return true;
+}
+
+/** The announced time has come: call whoever is still missing. Silent when the duel has already been played. */
+export async function callDuel(groupId: bigint): Promise<boolean> {
+  const id = await kvGet(`duel:room:${groupId}`);
+  const table = id ? await challengeAt(id) : null;
+  if (!id || !table) return false;
+  const users = await prisma.user.findMany({ where: { id: { in: table.pair.map(BigInt) } } });
+  const [a, b] = table.pair.map((p) => users.find((u) => u.id.toString() === p));
+  if (!a || !b) return false;
+  const html = startHtml([mentionHtml(a), mentionHtml(b)], [table.here.includes(table.pair[0]), table.here.includes(table.pair[1])]);
+  await sendHtml(groupId, html, { replyTo: table.inviteMsgId ?? undefined, keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(id) }]] });
   return true;
 }

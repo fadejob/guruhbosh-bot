@@ -173,7 +173,13 @@ export function pickStyle(texts: string[], n = 10, rand: () => number = Math.ran
   return usable.map((t) => ({ t, r: rand() })).sort((a, b) => a.r - b.r).slice(0, n).map((x) => x.t);
 }
 
-/** Build the full context block for a comedian prompt. */
+/** What an ordinary answer needs: who is here and the last few messages. No memories, inside jokes or old history. */
+export async function talkContext(groupId: bigint) {
+  const [members, msgs, recentJokes] = await Promise.all([getMembers(groupId), recentMessages(groupId, 6), recentBotOutputs(groupId)]);
+  return { members, msgs, recentJokes, memories: [] as string[] };
+}
+
+/** Build the full context block for a comedian prompt: jokes, roasts, clips and the bot's own messages. */
 export async function buildContext(groupId: bigint) {
   const [members, msgs, profile, recentJokes] = await Promise.all([
     getMembers(groupId),
@@ -224,6 +230,12 @@ export function contextPrompt(ctx: GroupContext): string {
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** One thing the group knows, for a clip caption: an inside joke, a memory, an old line or something just written. */
+export function oneThing(ctx: GroupContext, rand: () => number = Math.random): string {
+  const all = [...ctx.jokes, ...ctx.memories, ...ctx.oldSnippets, ...ctx.msgs.filter((m) => !m.fromBot && m.text).slice(-4).map((m) => `${m.user ? displayName(m.user) : "kimdir"}: ${m.text!.slice(0, 200)}`)];
+  return all[Math.floor(rand() * all.length)] ?? "";
 }
 
 /**

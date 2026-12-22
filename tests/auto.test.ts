@@ -1,12 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { fold, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
+import { fold, slipsIn, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, tellsWhat, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { AUTO_MAX, AUTO_MIN, duelDay, duelStart, jokeDay, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
-import { pickAutoKind } from "../src/modules/scheduler/auto";
+import { duelDay, duelStart, jokeDay, localMidnight, quizDay } from "../src/modules/scheduler/plan";
 import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
-import { classify, HINTS, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
+import { classify, FEELINGS, pickFeeling, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
 import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
@@ -14,13 +13,13 @@ import { leaksExample } from "../src/modules/ai/persona";
 import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
 import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
-import { asksOnce, pickLine } from "../src/modules/comedian/engine";
+import { pickLine } from "../src/modules/comedian/engine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
+import { resultHtml, startHtml, WIN_LINES } from "../src/modules/arcade/host";
 import bank from "../src/data/logic.json";
 import jokes from "../src/data/jokes.json";
 
 const TZ = "Asia/Tashkent";
-const settings = { quietStart: null, quietEnd: null, timezone: TZ };
 const tashkent = (s: string) => new Date(`${s}+05:00`);
 
 describe("uzbek text", () => {
@@ -99,19 +98,6 @@ describe("taste learning", () => {
 });
 
 describe("scheduling", () => {
-  it("spontaneous messages come 10–60 minutes apart by day", () => {
-    const now = tashkent("2026-12-22T12:00:00");
-    for (let i = 0; i < 200; i++) {
-      const min = (nextAutoAt(now, settings).getTime() - now.getTime()) / 60000;
-      expect(min).toBeGreaterThanOrEqual(AUTO_MIN);
-      expect(min).toBeLessThanOrEqual(AUTO_MAX);
-    }
-  });
-  it("never at night", () => {
-    const t = nextAutoAt(tashkent("2026-12-22T22:55:00"), settings, () => 0.5);
-    expect(t.getTime()).toBeGreaterThanOrEqual(tashkent("2026-12-23T08:00:00").getTime());
-    expect(t.getTime()).toBeLessThan(tashkent("2026-12-23T09:00:00").getTime());
-  });
   it("plans three quizzes and the evening results, skipping past slots", () => {
     expect(localMidnight(tashkent("2026-12-22T03:10:00"), TZ)).toEqual(tashkent("2026-12-22T00:00:00"));
     expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ).map((e) => e.kind)).toEqual(["quiz", "quiz", "quiz", "quiz_results"]);
@@ -135,12 +121,6 @@ describe("scheduling", () => {
   it("starts a duel at a round time at least 30 minutes later", () => {
     expect(duelStart(tashkent("2026-12-22T11:10:00"))).toEqual(tashkent("2026-12-22T12:00:00"));
     expect(duelStart(tashkent("2026-12-22T19:30:00"))).toEqual(tashkent("2026-12-22T20:00:00"));
-  });
-  it("chooses allowed kinds only", () => {
-    for (let i = 0; i < 300; i++) {
-      const k = pickAutoKind({ live: false, videoLeft: false, memes: false, roast: false, last: "call" });
-      expect(["question", "opinion", "motivation"]).toContain(k);
-    }
   });
 });
 
@@ -236,6 +216,17 @@ describe("jokes and duels", () => {
     expect(pickPair([{ id: 1n }], [])).toBeNull();
     expect(pickPair([{ id: 1n }, { id: 2n }], ["1", "2"])).toHaveLength(2);
   });
+  it("calls the missing rival and names the winner", () => {
+    expect(startHtml(["A", "B"], [false, true])).toContain("B maydonda turibdi. A, raqibing");
+    expect(startHtml(["A", "B"], [false, false])).toContain("Kim birinchi chiqadi?");
+    WIN_LINES.forEach((_, i) => {
+      const html = resultHtml("Shashka", "A<b", "Vali", false, () => i / WIN_LINES.length);
+      expect(html).toContain("<b>A&lt;b</b>");
+      expect(html).toContain("<b>Vali</b>");
+      expect(html).not.toMatch(/[{}]/);
+    });
+    expect(resultHtml("Shashka", "Ali", "Vali", true)).toContain("teng keldi");
+  });
   it("announces with both names, the time and the score", () => {
     for (const c of CALLS) {
       const html = duelHtml(c, "duel", [ali, vali], "12:30", [2, 1]);
@@ -255,7 +246,6 @@ describe("choosing a line", () => {
     expect(pickLine([r(6, 7), r(6, 9)])).toBe(1);
     expect(pickLine([r(6, 5), r(6, 9)])).toBeNull();
     expect(pickLine([r(7), r(7)])).toBe(0);
-    expect(pickLine([r(7), r(7)], true)).toBeNull(); // nobody asked: the bar is higher
     expect(pickLine([])).toBeNull(); // nobody read them
   });
 });
@@ -270,20 +260,32 @@ describe("example leaks", () => {
 });
 
 describe("logical answers", () => {
+  it("catches words cut short and siz forms, not good Uzbek", () => {
+    for (const t of ["kechiras, unutib qo'y", "nima uchun shikoyat qilas?", "mendan so'ramang", "doim kechikib kelasiz", "sizga aytdim"]) expect(slipsIn(t), t).not.toEqual([]);
+    for (const t of ["bu to'g'ri emas", "bir nafas ol, xullas gap shu", "sensiz zerikarli", "tuzsiz osh ham osh", "so'rama mendan", "bunaqa bo'lmas", "foydasiz emasman", "dengizga boramiz", ...Object.values(SAFE_LINES).flat()]) expect(slipsIn(t), t).toEqual([]);
+  });
   it("knows a complaint about the bot's line from other talk", () => {
     for (const t of ["yo'q bu manosiz? tugallanmagan", "tushunmadim", "gaping mantiqsiz-ku", "bu bema'ni gap", "nima demoqchisan"]) expect(situation(t, true), t).toBe("complaint");
     expect(situation("tushunmadim", false)).not.toBe("complaint");
     for (const t of ["hayotim manosiz", "ertaga kelaman", "mantiqli gap"]) expect(situation(t, true), t).not.toBe("complaint");
   });
-  it("has a hint and a clean ready line for every situation", () => {
-    for (const k of Object.keys(HINTS) as (keyof typeof HINTS)[]) {
+  it("draws a new feeling every time, but never mocks a sad person", () => {
+    const seen = new Set<string>();
+    let last: string | null = null;
+    for (let i = 0; i < 400; i++) {
+      const f = pickFeeling("talk", last);
+      expect(f).not.toBe(last);
+      seen.add((last = f));
+    }
+    expect(seen.size).toBe(Object.keys(FEELINGS).length);
+    for (const l of [null, "mehr", "jahl"]) expect(pickFeeling("sad", l)).toBe("mehr");
+    for (let i = 0; i < 50; i++) expect(["jahl", "kinoya", "qaysarlik"]).toContain(pickFeeling("insult"));
+  });
+  it("has a clean ready line for every situation", () => {
+    for (const k of Object.keys(SAFE_LINES) as (keyof typeof SAFE_LINES)[]) {
       expect(SAFE_LINES[k].length, k).toBeGreaterThan(1);
       for (const l of SAFE_LINES[k]) expect(humanize(l), l).toBe(l);
     }
-  });
-  it("a call is one question", () => {
-    expect(asksOnce("{{u:1}} bugun nima yeding?")).toBe(true);
-    expect(asksOnce("{{u:1}} nonushta yedinmi? men och qoldim, qayerga bording?")).toBe(false);
   });
   it("a caption that says nothing about the clip is not a base for a joke", () => {
     for (const t of ["zo'r video 😂", "kulgili prikol 😂😂", "", "oxirigacha ko'ring"]) expect(tellsWhat(t), t).toBe(false);

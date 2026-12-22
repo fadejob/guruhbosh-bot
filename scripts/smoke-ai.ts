@@ -1,7 +1,7 @@
 /** Live smoke test of every Mistral capability the bot uses. Run: npx tsx scripts/smoke-ai.ts */
 import { writeFileSync } from "node:fs";
 import { chat, embed, generateImage, moderate } from "../src/modules/ai/mistral";
-import { aiStructured, ComedianDecision } from "../src/modules/ai/schemas";
+import { aiStructured, LineOptions } from "../src/modules/ai/schemas";
 import { PERSONA } from "../src/modules/ai/persona";
 import { overlayCaption } from "../src/modules/memes/meme";
 import { redis } from "../src/lib/infra";
@@ -9,9 +9,9 @@ import { redis } from "../src/lib/infra";
 const t0 = Date.now();
 const c = await chat([{ role: "user", content: "Bir so'z bilan javob ber: salom" }], { maxTokens: 10 });
 console.log("chat ok", c.model, c.latencyMs + "ms", JSON.stringify(c.text));
-const d = await aiStructured(ComedianDecision, [
+const d = await aiStructured(LineOptions, [
   { role: "system", content: PERSONA },
-  { role: "user", content: 'Ali [ID 1]: "bugun yana ishga kechikdim, avtobus kelmadi". Hazil bilan javob ber. JSON {"action":"text","text":"...","meme_idea":null,"reason":"..."}' },
+  { role: "user", content: 'Ali [ID 1]: "bugun yana ishga kechikdim, avtobus kelmadi". Hazil bilan javob ber. JSON {"options":[{"idea":"...","text":"..."}]}' },
 ]);
 console.log("comedian ok", d.meta.latencyMs + "ms", d.data);
 const e = await embed(["futbol", "football"]);

@@ -1,23 +1,5 @@
 /** Pure timing rules (unit-tested). Times are computed in the group's own timezone. */
-import type { GroupSettings } from "@prisma/client";
-import { isQuietTime } from "../admin/settings";
-
-export const AUTO_MIN = 10;
-export const AUTO_MAX = 60;
 const MIN = 60_000;
-
-type Quiet = Pick<GroupSettings, "quietStart" | "quietEnd" | "timezone">;
-/** Nobody wants a joke at 3 a.m.: 23:00–08:00 is quiet unless the group chose other hours. */
-export const withNight = (s: Quiet): Quiet => ({ timezone: s.timezone, quietStart: s.quietStart ?? 23, quietEnd: s.quietEnd ?? 8 });
-
-/** Next spontaneous message: random 10–60 minutes ahead, moved to the morning when that falls into quiet hours. */
-export function nextAutoAt(now: Date, s: Quiet, rand: () => number = Math.random): Date {
-  const gap = () => (AUTO_MIN + rand() * (AUTO_MAX - AUTO_MIN)) * MIN;
-  let t = now.getTime() + gap();
-  if (!isQuietTime(withNight(s), new Date(t))) return new Date(t);
-  while (isQuietTime(withNight(s), new Date(t))) t += 5 * MIN;
-  return new Date(t + gap() - AUTO_MIN * MIN);
-}
 
 /** Midnight (UTC instant) of the local day `d` falls into. */
 export function localMidnight(d: Date, timeZone: string): Date {

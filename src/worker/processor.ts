@@ -10,9 +10,8 @@ import { roastUser } from "../modules/roast/roast";
 import { summarizeGroup } from "../modules/context/memory";
 import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
-import { autoMessage } from "../modules/scheduler/auto";
 import { sendVideoFor } from "../modules/videos/videos";
-import { announceDuel } from "../modules/arcade/challenge";
+import { announceDuel, callDuel } from "../modules/arcade/challenge";
 import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { digestImported } from "../modules/history/history";
@@ -30,11 +29,11 @@ async function orApology(groupId: bigint, replyTo: number | undefined, fn: () =>
 }
 
 export async function processAiJob(job: Job<AiJob>) {
-  return runAiJob(job.data, job.timestamp);
+  return runAiJob(job.data);
 }
 
 /** Transport-independent job runner (BullMQ worker or serverless /api/jobs). */
-export async function runAiJob(d: AiJob, enqueuedAt: number) {
+export async function runAiJob(d: AiJob) {
   if (d.type === "tick") return tick();
   const groupId = BigInt(d.groupId);
   const started = Date.now();
@@ -74,12 +73,10 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
         if (d.reason === "media" && d.media) {
           const text = await enrichMedia(groupId, d.tgMessageId, d.media);
           if (!text) return;
-          if (await mentionsBot(text)) return handleReply(groupId, d.tgMessageId, "mention");
+          if (await mentionsBot(text)) return handleReply(groupId, d.tgMessageId);
           return;
         }
-        // drop stale ambient jobs (conversation moved on)
-        if (d.reason === "ambient" && Date.now() - enqueuedAt > 60_000) return;
-        return handleReply(groupId, d.tgMessageId, d.reason as "mention" | "reply_to_bot" | "ambient");
+        return handleReply(groupId, d.tgMessageId);
       }
       case "welcome":
         return welcome(groupId, d.userIds.map(BigInt));
@@ -88,14 +85,14 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
       case "video":
         if (await sendVideoFor(groupId, d.query, d.replyTo)) return;
         return sendHtml(groupId, "qidirdim, lekin bu mavzuda ko'rsatishga arziydigani chiqmadi. boshqacharoq ayt-chi 🤷", { replyTo: d.replyTo });
-      case "auto":
-        return autoMessage(groupId);
       case "quiz":
         return postQuiz(groupId);
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":
         return announceDuel(groupId);
+      case "duel_start":
+        return callDuel(groupId);
       case "quiz_results":
         return announceResults(groupId);
       case "prediction":

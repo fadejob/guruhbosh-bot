@@ -58,16 +58,35 @@ export function situation(text: string, toBot = false): Situation {
   return e === "JOY" ? "joy" : "talk";
 }
 
-/** One-line hints for the prompt; the AI still decides the final tone. */
-export const HINTS: Record<Situation, string> = {
-  insult: "U senga qo'pollik qildi: jahling chiqsin, qattiq va kesib qaytar, bo'sh kelma, uzr ham so'rama. So'kinma.",
-  complaint: "U oldingi gapingni tushunmadi yoki mantiqsiz dedi. O'sha hazilni davom ettirma, unga yangi voqea ham qo'shma. Yomon aytganingni bir og'izda tan ol, keyin istasang o'ziga bitta sodda ilmoq qaytar.",
-  sad: "Yozgan odam xafa yoki charchaganga o'xshaydi: ustidan kulma, avval tushun, keyin qisqa dalda yoki motivatsiya ber.",
-  angry: "Yozgan odam asabiylashganga o'xshaydi: yonini ol yoki vaziyatni hazilga bur, o'zini battar qizdirma.",
-  question: "Bu savol: avval aynan shu savolga to'g'ri va aniq javobni ayt, keyin xohlasang bir og'iz hazil qo'sh. Javobni bilmasang, bilmasligingni ayt.",
-  joy: "Yozgan odamning kayfiyati zo'r: quvonchini buzma, lekin bitta do'stona ilmoq tashla.",
-  talk: "Gapiga qo'shilib qo'ya qolma: undagi zaif joyni topib, o'z so'zi bilan unga qarshi chiq.",
+/** Extra help for messages where a plain answer is not enough. */
+export const HINTS: Partial<Record<Situation, string>> = {
+  insult: "U senga qo'pollik qildi: bo'sh kelma, uzr so'rama, lekin so'kinma.",
+  complaint: "U oldingi gapingni tushunmadi yoki mantiqsiz dedi. O'sha gapni davom ettirma, yomon aytganingni bir og'izda tan ol.",
+  sad: "Yozgan odam xafa yoki charchagan: ustidan kulma, qisqa va samimiy dalda ber.",
+  question: "Bu savol: aynan shunga to'g'ri va aniq javob ber. Bilmasang, bilmasligingni ayt.",
 };
+
+/** What the bot feels while answering; one is drawn for every answer. */
+export const FEELINGS = {
+  jahl: "jahling chiqib turibdi, keskin va qisqa gapirasan",
+  kulgi: "kulging qistayapti, quvnoq gapirasan",
+  kinoya: "kinoya bilan gapirasan",
+  hayrat: "hayron qolgansan",
+  xursandlik: "xursandsan, ko'tarinki gapirasan",
+  injiqlik: "injiqsan, erinib nolib gapirasan",
+  qaysarlik: "qaysarsan, gapiga qo'shilmaysan",
+  maqtanchoqlik: "o'zingdan mamnunsan, sal maqtanib gapirasan",
+  mehr: "mehribonsan, iliq gapirasan",
+  xotirjamlik: "xotirjamsan, sokin va aniq gapirasan",
+} as const;
+export type Feeling = keyof typeof FEELINGS;
+/** Random, never the same twice in a row; only a few situations narrow the choice (pure). */
+export function pickFeeling(kind: Situation, last?: string | null, rand: () => number = Math.random): Feeling {
+  const fitting: Partial<Record<Situation, Feeling[]>> = { sad: ["mehr"], insult: ["jahl", "kinoya", "qaysarlik"], complaint: ["xotirjamlik", "mehr", "injiqlik"], angry: ["mehr", "xotirjamlik", "kulgi"] };
+  const all = fitting[kind] ?? (Object.keys(FEELINGS) as Feeling[]);
+  const fresh = all.length > 1 ? all.filter((f) => f !== last) : all;
+  return fresh[Math.floor(rand() * fresh.length)];
+}
 
 /** Ready answers for when nothing the AI wrote was good enough: plain, always true, fit any message of that kind. */
 export const SAFE_LINES: Record<Situation, string[]> = {

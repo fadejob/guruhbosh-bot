@@ -5,7 +5,7 @@ import { levelForXp, messageEarnsXp, DAILY_MESSAGE_XP_CAP } from "../src/modules
 import { isCorrectGuess, isValidChainWord, lastLetter, normalizeAnswer } from "../src/modules/games/text";
 import { isQuietTime, ambientChance } from "../src/modules/admin/settings";
 import { canRoast } from "../src/modules/roast/roast";
-import { ComedianDecision, MemoryExtraction } from "../src/modules/ai/schemas";
+import { LineOptions, MemoryExtraction } from "../src/modules/ai/schemas";
 import { parseJsonLoose } from "../src/modules/ai/mistral";
 import { cosine } from "../src/modules/context/memory";
 import { overlayCaption } from "../src/modules/memes/meme";
@@ -102,9 +102,9 @@ describe("roast consent", () => {
 });
 
 describe("ai contracts", () => {
-  it("strict comedian decision schema", () => {
-    expect(ComedianDecision.safeParse({ action: "text", text: "hi" }).success).toBe(true);
-    expect(ComedianDecision.safeParse({ action: "dance", text: "hi" }).success).toBe(false);
+  it("strict answer schema", () => {
+    expect(LineOptions.safeParse({ options: [{ idea: "hi", text: "salom" }] }).success).toBe(true);
+    expect(LineOptions.safeParse({ text: "salom" }).success).toBe(false);
   });
   it("memory extraction rejects non-numeric user ids", () => {
     const r = MemoryExtraction.safeParse({ summary: "x", topic: "y", user_memories: [{ user_id: "ali", type: "interest", content: "futbol", source: "stated" }] });

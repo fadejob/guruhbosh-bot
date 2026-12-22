@@ -3,8 +3,8 @@ import { prisma, logger } from "../../lib/infra";
 import { personaMessages } from "../ai/persona";
 import { aiBanter, VideoPick } from "../ai/schemas";
 import { bestLine } from "../comedian/engine";
-import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
-import { normalizeAiMentions, renderMentions } from "../mentions/mentions";
+import { buildContext, oneThing, realPeopleText, type GroupContext } from "../context/memory";
+import { membersForPrompt, normalizeAiMentions, renderMentions } from "../mentions/mentions";
 import { isOutputSafe, maskProfanity } from "../moderation/moderation";
 import { sendChannelVideo, typing } from "../telegram/api";
 import { queryWords, searchVideos, tellsWhat, videoKey, type ChannelVideo } from "./search";
@@ -31,13 +31,13 @@ export function pickTopic(history: { topics: string[]; score: number }[], rand: 
   return pick(fresh.length ? fresh : TOPICS.map((t) => t.id));
 }
 
-async function captionFor(ctx: GroupContext, clips: ChannelVideo[], situation: string) {
+async function captionFor(ctx: GroupContext, thing: string, clips: ChannelVideo[], query: string) {
   const { data } = await aiBanter(
     VideoPick,
     personaMessages(
-      contextPrompt(ctx),
-      `${situation}\nQidiruv shu videolarni topdi (izohi bo'yicha):\n${clips.map((v, i) => `${i + 1}. ${v.text.slice(0, 160)}`).join("\n")}
-Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni guruhda chindan yozilgan gapga yoki a'zolar ro'yxatidagi odamga o'xshatsin; bunday gap bo'lmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima, izohda aytilmagan narsani videoda bor deb yozma. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
+      `Guruh a'zolari:\n${membersForPrompt(ctx.members)}${thing ? `\n\nGuruhdan bitta narsa (videoga mos kelsagina ishlat, mos kelmasa tilga olma):\n${thing}` : ""}`,
+      `Guruhda senga yozishdi: "${query.slice(0, 300)}"\nQidiruv shu videolarni topdi (izohi bo'yicha):\n${clips.map((v, i) => `${i + 1}. ${v.text.slice(0, 160)}`).join("\n")}
+Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni shu bitta narsaga o'xshatsin; u mos kelmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima, izohda aytilmagan narsani videoda bor deb yozma. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
 JSON qaytar: {"index":1,"idea":"the caption idea in plain English, max 12 words","text":"o'sha gap jonli o'zbekchada"}`,
     ),
     { temperature: 0.3, maxTokens: 250 },
@@ -46,20 +46,18 @@ JSON qaytar: {"index":1,"idea":"the caption idea in plain English, max 12 words"
 }
 
 /**
- * Find and send one clip. `query` = what somebody asked for; without it the bot follows the current talk or the group's taste.
+ * Find and send one clip. `query` = what somebody asked for; when it names no topic, the group's taste decides.
  * Returns false when nothing suitable was found or sent.
  */
-export async function sendVideoFor(groupId: bigint, query: string | null, replyTo?: number): Promise<boolean> {
+export async function sendVideoFor(groupId: bigint, query: string, replyTo?: number): Promise<boolean> {
   const [ctx, history] = await Promise.all([
     buildContext(groupId),
     prisma.sentVideo.findMany({ where: { groupId }, orderBy: { createdAt: "desc" }, take: 500, select: { channel: true, postId: true, topics: true, score: true } }),
   ]);
-  if (query) await typing(groupId, "upload_video");
-  const talk = ctx.msgs.filter((m) => !m.fromBot && Date.now() - m.createdAt.getTime() < 30 * 60_000).slice(-4).map((m) => m.text ?? "").join(" ");
-  let topics = detectTopics(query ?? talk);
-  let words = queryWords(query ?? "", topics);
-  const taste = !words.length;
-  if (taste) {
+  await typing(groupId, "upload_video");
+  let topics = detectTopics(query);
+  let words = queryWords(query, topics);
+  if (!words.length) {
     topics = [topicById.get(pickTopic(history.slice(0, 120)))!];
     words = queryWords("", topics);
   }
@@ -69,9 +67,10 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
   let order = clips;
   let caption = "";
   try {
-    const pick = await captionFor(ctx, clips, query ? `Guruhda senga yozishdi: "${query.slice(0, 300)}"` : taste ? "Guruhni kuldirish uchun o'zing video tashlamoqchisan." : `Guruhdagi suhbatga mos video tashlamoqchisan. Suhbat: "${talk.slice(0, 300)}"`);
+    const thing = oneThing(ctx);
+    const pick = await captionFor(ctx, thing, clips, query);
     // the model sometimes refuses a perfectly fitting clip: one about the very topic somebody asked for still goes out
-    const asked = new Set(query ? detectTopics(query).map((t) => t.id) : []);
+    const asked = new Set(detectTopics(query).map((t) => t.id));
     const chosen = clips[(pick.index ?? 0) - 1] as ChannelVideo | undefined;
     const clip = chosen ?? clips.find((v) => detectTopics(v.text).some((t) => asked.has(t.id)));
     if (!clip) return false;
@@ -79,12 +78,11 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
     const about = clip.text;
     // the AI never sees the clip itself: when the channel does not say what happens in it, its own words stay
     if (chosen && pick.text && tellsWhat(about)) {
-      const { text } = await bestLine(ctx, `videoning ostiga yozuv. Videoning asl izohi: "${about.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, [pick.text], { real: `${realPeopleText(ctx)} ${about}`, wording: true });
+      const { text } = await bestLine({ ...ctx, memories: thing ? [thing] : [] }, `videoning ostiga yozuv. Videoning asl izohi: "${about.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, [pick.text], { real: `${realPeopleText(ctx)} ${about}`, wording: true });
       if (text) caption = maskProfanity(normalizeAiMentions(text, ctx.members));
     }
   } catch (e) {
     logger.warn({ e: (e as Error).message }, "video caption AI failed");
-    if (!query) return false; // somebody asked → the clip itself still goes out
   }
   // the caption belongs to the chosen clip; if that one cannot be sent, the next goes out with its own caption
   for (const [i, v] of order.slice(0, 3).entries()) {
@@ -92,7 +90,7 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
     try {
       const m = await sendChannelVideo(groupId, `https://t.me/${videoKey(v)}`, renderMentions(text, ctx.members).html, text, replyTo);
       await prisma.sentVideo.create({
-        data: { groupId, channel: v.channel, postId: v.postId, tgMessageId: m.message_id, topics: [...new Set([...topics, ...detectTopics(v.text)].map((t) => t.id))].slice(0, 4), auto: !query },
+        data: { groupId, channel: v.channel, postId: v.postId, tgMessageId: m.message_id, topics: [...new Set([...topics, ...detectTopics(v.text)].map((t) => t.id))].slice(0, 4) },
       });
       return true;
     } catch (e) {
@@ -101,5 +99,3 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
   }
   return false;
 }
-
-export const videosToday = (groupId: bigint) => prisma.sentVideo.count({ where: { groupId, auto: true, createdAt: { gt: new Date(Date.now() - 20 * 3600_000) } } });

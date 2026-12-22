@@ -16,17 +16,17 @@ const MAX_SLEEP = 200_000;
 export async function POST(req: Request) {
   const body = await req.text();
   if (req.headers.get("x-job-signature") !== signJob(body)) return NextResponse.json({ ok: false }, { status: 401 });
-  const { job, runAt, enqueuedAt } = JSON.parse(body) as { job: AiJob; runAt: number; enqueuedAt: number };
+  const { job, runAt } = JSON.parse(body) as { job: AiJob; runAt: number };
   after(async () => {
     try {
       const wait = runAt - Date.now();
       if (wait > MAX_SLEEP) {
         await sleep(MAX_SLEEP);
-        await dispatchHttp(job, runAt - Date.now(), undefined, enqueuedAt);
+        await dispatchHttp(job, runAt - Date.now());
         return;
       }
       if (wait > 0) await sleep(wait);
-      await runAiJob(job, enqueuedAt);
+      await runAiJob(job);
     } catch (e) {
       captureError(e, { job: job.type });
     }

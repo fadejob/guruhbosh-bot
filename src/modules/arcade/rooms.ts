@@ -10,8 +10,9 @@ import { after } from "next/server";
 import { prisma, logger } from "../../lib/infra";
 import { rateLimit } from "../../lib/kv";
 import { escapeHtml } from "../mentions/mentions";
-import { botInfo, tg } from "../telegram/api";
+import { botInfo, sendHtml, tg } from "../telegram/api";
 import { PlayError, type Me } from "./auth";
+import { resultHtml } from "./host";
 import { broadcast, liveChannel } from "./live";
 import { roomPoints, soloLeft } from "./scores";
 import { checkers } from "./rules/checkers";
@@ -237,6 +238,9 @@ async function settle(r: GameRoom, st: RoomState, winners: string[]) {
   inBackground(async () => {
     const msg = await inviteOf(r.id);
     if (msg) await editInvite(r, msg, text, "Yana o'ynash");
+    if (!st.pair || st.round > 1) return; // the host closes the announced duel once; rematches only change the message above
+    const [first, second] = [...st.pair].sort((a, b) => Number(winners.includes(b.id)) - Number(winners.includes(a.id)));
+    await sendHtml(r.groupId, resultHtml(TITLES[r.type as RoomGame], first.name, second.name, winners.length !== 1), { replyTo: msg ?? undefined });
   });
 }
 
@@ -281,6 +285,12 @@ export async function createChallenge(groupId: bigint, type: "duel" | "checkers"
     data: { id: randomBytes(8).toString("base64url"), groupId, type, hostId: BigInt(pair[0].id), state: state as unknown as Prisma.InputJsonValue },
   });
   return r.id;
+}
+/** Who has come to an announced table; null = it has already been played or is gone. */
+export async function challengeAt(id: string): Promise<{ pair: string[]; here: string[]; inviteMsgId: number | null } | null> {
+  const r = await prisma.gameRoom.findUnique({ where: { id } });
+  const st = r && stateOf(r);
+  return r?.status === "waiting" && st?.pair && !st.round ? { pair: st.pair.map((p) => p.id), here: st.seats.map((s) => s.id), inviteMsgId: r.inviteMsgId } : null;
 }
 export const linkInvite = (id: string, inviteMsgId: number) => prisma.gameRoom.update({ where: { id }, data: { inviteMsgId } });
 export const dropRoom = (id: string) => prisma.gameRoom.deleteMany({ where: { id } });

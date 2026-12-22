@@ -65,14 +65,6 @@ export async function sendPhoto(groupId: bigint, photo: Buffer, captionHtml: str
   return m;
 }
 
-export async function sendVoice(groupId: bigint, fileId: string, label: string, replyTo?: number) {
-  const m = await tg().sendVoice(groupId.toString(), fileId, {
-    ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
-  });
-  await recordBotMessage(groupId, m.message_id, `[ovozli mem] ${label}`, "voice", replyTo);
-  return m;
-}
-
 /** Send a public channel post's video by its link; Telegram fetches it itself, the bot needs no access to the channel. */
 export async function sendChannelVideo(groupId: bigint, postUrl: string, captionHtml: string, plainForLog: string, replyTo?: number) {
   const m = await tg().sendVideo(groupId.toString(), postUrl, {

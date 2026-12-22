@@ -4,18 +4,18 @@
  * Usage: npx tsx scripts/dry-run.ts [replies|video|auto|quiz|jokes|duel] [half: 0 or 1, replies only, so both halves can run side by side]
  */
 import { prisma } from "../src/lib/infra";
+import { kvGet } from "../src/lib/kv";
 import { tg } from "../src/modules/telegram/api";
 import { handleReply } from "../src/modules/comedian/engine";
 import { reactMood, treatment } from "../src/modules/emotion/emotion";
 import { sendVideoFor } from "../src/modules/videos/videos";
-import { autoMessage } from "../src/modules/scheduler/auto";
 import { roastUser } from "../src/modules/roast/roast";
 import { tellJoke } from "../src/modules/comedian/jokes";
 import { announceDuel } from "../src/modules/arcade/challenge";
 import { announceResults, answerQuiz, postQuiz } from "../src/modules/quiz/quiz";
 
 const part = process.argv[2] ?? "replies";
-const no = BigInt(["replies", "video", "auto", "quiz", "jokes", "duel"].indexOf(part) + 1);
+const no = BigInt(["replies", "video", "quiz", "jokes", "duel"].indexOf(part) + 1);
 const half = Number(process.argv[3] ?? -1);
 const slot = no + BigInt(half + 1) * 10n;
 const G = -999100000n - slot;
@@ -56,16 +56,17 @@ async function main() {
 
   if (part === "replies") {
     await prisma.message.create({ data: { groupId: G, tgMessageId: 90, fromBot: true, kind: "text", text: "@test_sherzod bir kun ishga bormadi. Ertasiga qo'rqib bordi, chunki hech kim sezmagan ekan." } });
-    for (const [i, [w, text]] of ([[1, "@kuldir_bizni_bot men haqimda nima deb o'ylaysan"], [2, "sen jinni botsan, foydang yo'q"], [3, "bot, ishdan charchadim, hech narsaga kuchim yo'q 😔"], [0, "@kuldir_bizni_bot ertaga imtihonim bor lekin o'qigim kelmayapti"], [1, "bot Bekzodni tuzla"], [2, "O'zbekiston poytaxti qaysi shahar edi"], [3, "tez javob ber bot nega jimsan, buyuraman"], [1, "ertaga aniq zalga boraman, bu safar rost"],
+    for (const [i, [w, text]] of ([[1, "@kuldir_bizni_bot men haqimda nima deb o'ylaysan"], [2, "sen jinni botsan, foydang yo'q"], [3, "bot, ishdan charchadim, hech narsaga kuchim yo'q 😔"], [0, "@kuldir_bizni_bot ertaga imtihonim bor lekin o'qigim kelmayapti"], [1, "bugun nima yesam ekan"], [2, "O'zbekiston poytaxti qaysi shahar edi"], [3, "tez javob ber bot nega jimsan, buyuraman"], [1, "bugun haftaning qaysi kuni"],
       [0, "yo'q bu manosiz? tugallanmagan"], [2, "men guruhdagi eng aqlli odamman"], [3, "choy kofedan ming marta yaxshi"], [1, "pul baxt keltirmaydi"]] as [number, string][]).entries()) {
       if (half >= 0 && i % 2 !== half) continue;
       await prisma.message.create({ data: { groupId: G, tgMessageId: 100 + i, userId: people[w].id, kind: "text", text, replyToTgId: text.includes("manosiz") ? 90 : null } });
       await reactMood(G, treatment(text));
       say(`\n${people[w].firstName}: ${text}`);
-      await handleReply(G, 100 + i, "mention");
+      await handleReply(G, 100 + i);
       for (const r of await prisma.aiInteraction.findMany({ where: { groupId: G, success: false }, orderBy: { id: "asc" } })) say(`   ✗ rad etildi: ${r.output} (${r.error?.slice(0, 160)})`);
       await prisma.aiInteraction.deleteMany({ where: { groupId: G, success: false } });
       const spent = await prisma.aiInteraction.findFirst({ where: { groupId: G }, orderBy: { id: "desc" }, select: { latencyMs: true } });
+      say(`   [his: ${await kvGet(`feeling:${G}`)}]`);
       say(`   (yozish ${spent?.latencyMs} ms)`);
     }
   } else if (part === "video") {
@@ -73,14 +74,6 @@ async function main() {
       const t = Date.now();
       say(`\n${q}`);
       say(`   (${(await sendVideoFor(G, q, 1)) ? "yuborildi" : "topilmadi"}, ${Date.now() - t} ms)`);
-    }
-    say("\n[so'ralmagan, suhbatga qarab]");
-    say(`   (${await sendVideoFor(G, null)})`);
-  } else if (part === "auto") {
-    for (let i = 0; i < 6; i++) {
-      say(`\n[o'zidan #${i + 1}]`);
-      say(`   (${await autoMessage(G)})`);
-      if (i === 1) await prisma.group.update({ where: { id: G }, data: { lastMessageAt: new Date(Date.now() - 3 * 3600_000) } }); // the talk dies down
     }
   } else if (part === "jokes") {
     for (const request of ["latifa ayt", "futbol haqida latifa ayt", "kosmonavt haqida latifa ayt", "Sherzod haqida latifa ayt"]) {

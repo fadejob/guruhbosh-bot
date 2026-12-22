@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): spontaneous messages, the daily joke, duels, quiz questions and results
+ *  - planned events (scheduled_events with done=false): the daily joke, duels and their start call, quiz questions and results
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,9 +8,9 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { duelDay, jokeDay, localMidnight, nextAutoAt, quizDay } from "./plan";
+import { duelDay, jokeDay, localMidnight, quizDay } from "./plan";
 
-const PLANNED = ["auto", "joke", "duel", "quiz", "quiz_results"] as const;
+const PLANNED = ["joke", "duel", "duel_start", "quiz", "quiz_results"] as const;
 const KEEP_LATE = new Set(["quiz_results"]); // people already answered: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
@@ -23,11 +23,9 @@ async function once(groupId: bigint, kind: string, windowMs: number): Promise<bo
   return true;
 }
 
-/** Make sure the group has a next spontaneous message and today's joke, duels and quiz; each is planned once a day. */
+/** Make sure the group has today's joke, duels and quiz; each is planned once a day. The bot posts nothing else on its own. */
 export async function ensurePlan(s: GroupSettings, now: Date) {
   const { groupId } = s;
-  if (!(await prisma.scheduledEvent.findFirst({ where: { groupId, kind: "auto", done: false } })))
-    await prisma.scheduledEvent.create({ data: { groupId, kind: "auto", runAt: nextAutoAt(now, s) } });
   const today = localMidnight(now, s.timezone);
   const rows = await prisma.scheduledEvent.findMany({ where: { groupId, kind: { in: ["joke", "duel", "quiz", "quiz_results"] }, runAt: { gte: today, lt: new Date(today.getTime() + 864e5) } }, select: { kind: true } });
   const has = new Set(rows.map((r) => r.kind));
@@ -70,7 +68,7 @@ export async function tick() {
     }
     await kvCleanup().catch(() => undefined);
     await prisma.botEvent.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 7 * 864e5) } } });
-    await prisma.scheduledEvent.deleteMany({ where: { done: true, runAt: { lt: new Date(now.getTime() - 7 * 864e5) } } });
+    await prisma.scheduledEvent.deleteMany({ where: { OR: [{ done: true, runAt: { lt: new Date(now.getTime() - 7 * 864e5) } }, { kind: "auto" }] } }); // "auto" is a retired kind: left undone it would wake the timer every minute
   } finally {
     await kvDel("tick:running");
   }

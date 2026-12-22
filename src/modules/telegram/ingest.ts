@@ -194,7 +194,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     return res;
   }
 
-  // media handling (voice → transcription, photo → description) is done in the worker; only text drives ambient decisions
+  // media handling (voice → transcription, photo → description) is done in the worker
   const voiceId = m.voice?.file_id ?? m.audio?.file_id;
   const photoId = m.photo ? [...m.photo].sort((a, b) => b.width - a.width).find((p) => p.width <= 1280)?.file_id ?? m.photo[0].file_id : undefined;
   if ((voiceId && (m.voice?.duration ?? 0) <= 300) || photoId) {

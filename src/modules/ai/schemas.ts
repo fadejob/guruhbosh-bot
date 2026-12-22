@@ -8,17 +8,6 @@ import { logger } from "../../lib/infra";
 const LineOption = z.object({ idea: z.string().optional().nullable(), text: z.string().max(800).default("") });
 export const LineOptions = z.object({ options: z.array(LineOption).min(1).max(6) });
 
-export const ComedianDecision = z.object({
-  options: z.array(LineOption).max(6).default([]), // several answers, the judges choose
-  action: z.enum(["none", "text", "meme", "voice", "video"]).default("text"), // missing = plain text; an unknown action is still rejected
-  text: z.string().max(600).default(""),
-  meme_idea: z.string().max(400).optional().nullable(),
-  video_topic: z.string().max(100).optional().nullable(),
-  clip_id: z.union([z.string(), z.number()]).optional().nullable(),
-  reason: z.string().max(200).optional().nullable(),
-});
-export type ComedianDecision = z.infer<typeof ComedianDecision>;
-
 export const ShortText = z.object({ text: z.string().min(1).max(800) });
 
 /** Second look at lines before one is posted: would the group understand them, is everything in them real? */

@@ -1,23 +1,20 @@
 /**
  * Comedian engine: decides whether/how to react and produces the text.
- * One structured Mistral call returns {action, text, meme_idea}.
+ * Ordinary answers see only the message itself; jokes and the bot's own messages also get the group's memory.
  */
 import { prisma, logger } from "../../lib/infra";
-import { IDEA_FIRST, leaksExample, personaMessages } from "../ai/persona";
-import { aiBanter, aiStructured, ComedianDecision, LineOptions, LineScores } from "../ai/schemas";
+import { ANSWER_ONLY, IDEA_FIRST, leaksExample, personaMessages, talkMessages } from "../ai/persona";
+import { aiBanter, aiStructured, LineOptions, LineScores } from "../ai/schemas";
 import { aiAvailable, useGroq } from "../ai/mistral";
 import { env } from "../../lib/env";
-import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
+import { buildContext, contextPrompt, formatTranscript, realPeopleText, talkContext, type GroupContext } from "../context/memory";
 import { renderMentions, normalizeAiMentions, escapeHtml, displayName, membersForPrompt } from "../mentions/mentions";
 import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
-import { HINTS, SAFE_LINES, situation } from "../emotion/emotion";
-import { botInfo, sendHtml, sendVoice, typing, tg } from "../telegram/api";
-
-import { sendVideoFor } from "../videos/videos";
-import { enqueueAi } from "../../queue/queues";
-
-export type ReplyReason = "mention" | "reply_to_bot" | "ambient" | "media";
+import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation } from "../emotion/emotion";
+import { botInfo, sendHtml, typing } from "../telegram/api";
+import { kvGet, kvSet } from "../../lib/kv";
+import { slipsIn } from "../../lib/uzbek";
 
 async function logInteraction(
   groupId: bigint,
@@ -70,35 +67,25 @@ const FALLBACKS = [
   "server ham sizlarning gaplaringizdan charchadi shekilli 😅",
 ];
 
-/** Main reaction to a message. */
-export async function handleReply(groupId: bigint, tgMessageId: number, reason: ReplyReason) {
-  const settings = await getSettings(groupId);
-  const direct = reason === "mention" || reason === "reply_to_bot";
+/** Answer a message addressed to the bot: only that message, in one random feeling. Jokes, roasts and clips have their own paths. */
+export async function handleReply(groupId: bigint, tgMessageId: number) {
   if (!aiAvailable()) {
-    if (direct) await sendHtml(groupId, escapeHtml(FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)]), { replyTo: tgMessageId });
+    await sendHtml(groupId, escapeHtml(FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)]), { replyTo: tgMessageId });
     return;
   }
-  if (direct) await typing(groupId);
+  await typing(groupId);
 
-  const ctx = await buildContext(groupId);
-  const trigger = await prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId } }, include: { user: true } });
+  const find = (id: number) => prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId: id } }, include: { user: true } });
+  const [ctx, trigger, bot, last] = await Promise.all([talkContext(groupId), find(tgMessageId), botInfo(), kvGet(`feeling:${groupId}`)]);
   if (!trigger) return;
   const author = trigger.user ? displayName(trigger.user) : "kimdir";
-
-  const replied = trigger.replyToTgId
-    ? await prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId: trigger.replyToTgId } }, include: { user: true } })
-    : null;
-  const repliedLine = replied?.text ? `(${replied.fromBot ? "sening" : (replied.user ? displayName(replied.user) : "kimdir") + "ning"} "${replied.text.slice(0, 300)}" degan gapiga javoban)\n` : "";
-  const spoken = (trigger.text ?? "").replace(new RegExp(`@${(await botInfo()).username}`, "gi"), "").trim();
-  const extras = [
-    settings.memesEnabled ? `"action":"meme" va "meme_idea" (vaziyat rasmda chindan juda kulgili bo'lsa, 10 tadan 1 marta)` : "",
-    `"action":"video" va "video_topic" (gapning o'zi kulgili video so'rab tursa, juda kam)`,
-  ].filter(Boolean);
-  const clipList = ctx.clips.length
-    ? `\nGuruhda ishlatiladigan ovozli memlar (@ovozqanibot). Vaziyatga AYNAN mos kelsa, matn o'rniga action "voice" va clip_id tanlashing mumkin (kamdan-kam, matndan ko'ra kuchliroq bo'lsagina):\n${ctx.clips.map((c) => `#${c.id}: "${(c.transcript ?? "").slice(0, 120)}"`).join("\n")}`
-    : "";
+  const replied = trigger.replyToTgId ? await find(trigger.replyToTgId) : null;
+  const repliedLine = replied?.text ? `(${replied.fromBot ? "sening" : (replied.user ? displayName(replied.user) : "kimdir") + "ning"} "${replied.text.slice(0, 300)}" degan gapiga javoban) ` : "";
+  const spoken = (trigger.text ?? "").replace(new RegExp(`@${bot.username}`, "gi"), "").trim() || (trigger.text ?? "");
 
   const kind = situation(spoken, !!replied?.fromBot);
+  const feeling = pickFeeling(kind, last);
+  await kvSet(`feeling:${groupId}`, feeling, 86400);
   const plain = async () => {
     const lines = SAFE_LINES[kind];
     const line = lines.find((l) => !ctx.recentJokes.includes(l)) ?? lines[Math.floor(Math.random() * lines.length)];
@@ -107,89 +94,31 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
   };
 
   try {
-    const ask = (feedback: string) => aiBanter(
-      ComedianDecision,
-      personaMessages(
-        contextPrompt(ctx),
-        `${repliedLine}${author}: ${spoken || trigger.text}\n\n[${IDEA_FIRST} ${HINTS[kind]}${clipList}${feedback}
-${OPTIONS_JSON},"action":"text"}. Kamdan-kam hollarda: ${extras.join("; ")}.]`,
-      ),
-      { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 },
-    );
-    const real = `${realPeopleText(ctx)} ${author} ${repliedLine} ${spoken}`;
-    const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". ${kind === "question" ? "If it asks for a fact, the line must contain the right answer. " : ""}${kind === "complaint" ? "They did not understand the bot's earlier line, so the answer must admit that and must not continue that story. " : ""}${kind === "sad" ? "That person is down: only warm, sincere support is right, any teasing scores 0." : "Disagreeing, teasing and talking back are wanted."}`;
-    let good: Awaited<ReturnType<typeof ask>> | null = null;
+    const earlier = ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId);
+    const now = new Date().toLocaleString("en-GB", { timeZone: "Asia/Tashkent", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const before = `Hozir: ${now}. Oxirgi xabarlar faqat gapni tushunish uchun, ularni o'zing eslatma:\n${formatTranscript(earlier) || "(yo'q)"}`;
+    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}`;
+    const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most. The bot speaks in a random mood, now "${FEELINGS[feeling]}": anger, sulking, irony or joy in the tone are wanted.${kind === "sad" ? " That person is down: only warm, sincere support is right, any teasing scores 0." : ""}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
+    const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? "")].join(" ");
     let feedback = "";
-    for (let i = 0; i < LINE_TRIES && !good; i++) {
-      const { data, meta } = await ask(feedback);
-      const drafts = [...data.options.map((x) => x.text), data.text].filter(Boolean);
-      if (!drafts.length) {
-        if (direct && ["none", "text"].includes(data.action)) continue; // an empty answer is no answer
-        good = { data, meta };
-        break;
-      }
-      const { text, why } = await bestLine(ctx, task, drafts, { real });
-      if (text) good = { data: { ...data, text }, meta };
-      else {
-        await logInteraction(groupId, "reply", meta, null, `no sense: ${why}`);
-        feedback = retryNote(why);
-      }
+    for (let i = 0; i < LINE_TRIES; i++) {
+      const { data, meta } = await aiBanter(LineOptions, talkMessages(before, `${question}${feedback}\n${OPTIONS_JSON}}]`), { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 });
+      const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: (t) => !slipsIn(t).length });
+      if (text && (await deliver(groupId, ctx, text, "reply", tgMessageId, meta))) return;
+      if (!text) await logInteraction(groupId, "reply", meta, null, `no sense: ${why}`);
+      feedback = retryNote(why);
     }
-    if (!good) return direct ? await plain() : undefined; // a plain honest line is better than a senseless one
-    const { data, meta } = good;
-    if (direct && data.action === "none") data.action = "text";
-    if (data.action === "none" || (!data.text && data.action === "text")) {
-      await logInteraction(groupId, "decision_none", meta, null);
-      return;
-    }
-    if (data.action === "voice" && data.clip_id != null) {
-      const clip = ctx.clips.find((c) => c.id.toString() === String(data.clip_id).replace("#", ""));
-      if (clip && (await sendClip(groupId, clip, direct || Math.random() < 0.6 ? tgMessageId : undefined))) {
-        if (data.text && direct) await deliver(groupId, ctx, data.text, "reply", undefined, meta);
-        else await logInteraction(groupId, "voice_clip", meta, `[ovozli mem #${clip.id}] ${clip.transcript ?? ""}`);
-        return;
-      }
-      data.action = "text"; // unknown clip → fall back to text
-      if (!data.text) return;
-    }
-    if (data.action === "video" && data.video_topic) {
-      if (await sendVideoFor(groupId, data.video_topic, tgMessageId)) return logInteraction(groupId, "video", meta, null);
-    }
-    if (data.action === "video") data.action = "text"; // no fitting clip → answer in words
-    if (data.action === "text" && !data.text) return direct ? await plain() : undefined;
-    if (data.action === "meme" && settings.memesEnabled && data.meme_idea) {
-      if (data.text) await deliver(groupId, ctx, data.text, direct ? "reply" : "proactive", direct ? tgMessageId : undefined, meta);
-      await enqueueAi({ type: "meme", groupId: groupId.toString(), idea: data.meme_idea, replyTo: tgMessageId });
-      return;
-    }
-    const sent = await deliver(groupId, ctx, data.text, direct ? "reply" : "proactive", direct || Math.random() < 0.5 ? tgMessageId : undefined, meta);
-    if (!sent && direct) await plain();
   } catch (e) {
-    await logInteraction(groupId, direct ? "reply" : "proactive", null, null, (e as Error).message);
-    // answered with a fallback (or intentionally silent) → do not rethrow, a queue retry would double-post
-    if (direct) await plain().catch(() => undefined);
+    await logInteraction(groupId, "reply", null, null, (e as Error).message);
     logger.warn({ e: (e as Error).message, groupId: groupId.toString() }, "reply AI failed");
   }
-}
-
-/** Re-send a learned voice clip (file_id received by this bot is reusable). Voice first, audio fallback. */
-export async function sendClip(groupId: bigint, clip: { id: bigint; fileId: string; transcript: string | null }, replyTo?: number): Promise<boolean> {
-  try {
-    await sendVoice(groupId, clip.fileId, clip.transcript ?? "", replyTo);
-  } catch {
-    try {
-      await tg().sendAudio(groupId.toString(), clip.fileId, replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {});
-    } catch (e) {
-      logger.warn({ e: (e as Error).message }, "clip send failed");
-      return false;
-    }
-  }
-  await prisma.voiceClip.update({ where: { id: clip.id }, data: { botUses: { increment: 1 } } });
-  return true;
+  // nothing good enough, or the AI is out: a plain honest line; never rethrow, a queue retry would double-post
+  await plain().catch(() => undefined);
 }
 
 /** Independent reading of finished lines: understandable, logical, and nothing in them invented. */
-async function scoreLines(ctx: GroupContext, task: string, lines: string[], model?: string) {
+type JudgeContext = Pick<GroupContext, "members" | "msgs" | "memories" | "recentJokes">;
+async function scoreLines(ctx: JudgeContext, task: string, lines: string[], model?: string) {
   const talk = ctx.msgs.filter((m) => !m.fromBot).slice(-12).map((m) => `${m.user ? displayName(m.user) : "?"}: ${(m.text ?? "").slice(0, 160)}`).join("\n");
   const { data } = await aiStructured(
     LineScores,
@@ -209,7 +138,7 @@ For every line, in the same order:
 "gap": in a few English words, what a reader has to guess to make it logical: a missing step, a word that is not real Uzbek or is used wrongly, an ending that does not follow from the beginning, a quote or deed pinned on the wrong person. "nothing" when it is complete as written.
 "score":
 8-10 = a normal person gets it at first reading and it fits the task. General remarks, questions, teasing, irony and obvious exaggeration need no source in the chat.
-4-6 = there is a gap, an odd phrase, two parts that have nothing to do with each other, several unrelated questions, a story without an ending, or it does not fit what that person said.
+4-6 = there is a gap, an odd phrase, a word cut short or with a broken ending ("kechiras" for "kechir", "qilas" for "qilasan", "o'qgim" for "o'qigim"), "siz" forms ("so'ramang", "boshlang") to one person who is "sen", two parts that have nothing to do with each other, several unrelated questions, a story without an ending, or it does not fit what that person said.
 0-3 = nonsense; states the opposite of how ordinary things work; claims something about a person that is not above, or that another person said or did; names somebody who is not a member; or mocks somebody who is sad, ill or exhausted.
 Return JSON: {"lines":[{"gap":"","score":0}]} with exactly ${lines.length} items.`,
       },
@@ -222,11 +151,11 @@ Return JSON: {"lines":[{"gap":"","score":0}]} with exactly ${lines.length} items
 
 const LINE_TRIES = 2; // the first try is written calmly (cleanest Uzbek), the second looks further
 type Read = { gap: string; score: number };
-/** The line both readers understood best; null = none is good enough. `strict`: nobody asked, so silence is fine too (pure). */
-export function pickLine(reads: Read[][], strict = false): number | null {
+/** The line both readers understood best; null = none is good enough. (pure) */
+export function pickLine(reads: Read[][]): number | null {
   const lowest = (i: number) => Math.min(...reads.map((r) => r[i].score));
   const mean = (i: number) => reads.reduce((s, r) => s + r[i].score, 0) / reads.length;
-  const good = (reads[0] ?? []).map((_, i) => i).filter((i) => lowest(i) >= (strict ? 7 : 6) && mean(i) >= (strict ? 8 : 7));
+  const good = (reads[0] ?? []).map((_, i) => i).filter((i) => lowest(i) >= 6 && mean(i) >= 7);
   return good.sort((a, b) => mean(b) - mean(a) || lowest(b) - lowest(a))[0] ?? null;
 }
 
@@ -234,24 +163,22 @@ export function pickLine(reads: Read[][], strict = false): number | null {
  * The only way from drafts to the group: two different models read exactly the texts that could be posted, the clearest one wins.
  * When neither reader can be reached nothing is good enough.
  */
-export async function bestLine(ctx: GroupContext, task: string, drafts: string[], o: { real: string; wording?: boolean; strict?: boolean; fits?: (text: string) => boolean }): Promise<{ text: string | null; why: string }> {
+export async function bestLine(ctx: JudgeContext, task: string, drafts: string[], o: { real: string; wording?: boolean; fits?: (text: string) => boolean }): Promise<{ text: string | null; why: string }> {
   const lines = [...new Set(drafts.map((d) => humanize(d, ctx.recentJokes)))].filter((l) => l && !leaksExample(l, o.real, { wording: o.wording }) && (o.fits?.(l) ?? true));
   if (!lines.length) return { text: null, why: `yaroqli variant yo'q: ${drafts.join(" / ")}` };
   const readers = [undefined, ...(useGroq() ? [env().GROQ_SPARE_MODEL] : [])];
   const reads = (await Promise.allSettled(readers.map((m) => scoreLines(ctx, task, lines, m)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  const best = pickLine(reads, o.strict);
+  const best = pickLine(reads);
   const why = lines.map((l, i) => `"${l.slice(0, 100)}" ${reads.map((r) => r[i].score).join("+") || "tekshirilmadi"} ${reads.find((r) => r[i].score < 7)?.[i].gap.slice(0, 80) ?? ""}`).join(" | ");
   return { text: best === null ? null : lines[best], why };
 }
-/** Calling somebody into the chat = exactly one question (pure). */
-export const asksOnce = (text: string): boolean => (text.match(/\?+/g) ?? []).length === 1;
 const retryNote = (why: string) => `\nOldingi variantlaring yaramadi: ${why.slice(0, 500)}. Butunlay boshqa, soddaroq, oxirigacha tugallangan gaplar yoz.`;
 
 /**
- * One comic line for welcome / roast / report / prediction and the bot's own messages.
+ * One comic line for welcome / roast / report / prediction.
  * Every line is read a second time before it is posted; false = nothing good enough was written.
  */
-export async function comicLine(groupId: bigint, kind: string, task: string, opts: { replyTo?: number; maxTokens?: number; idea?: string } = {}) {
+export async function comicLine(groupId: bigint, kind: string, task: string, opts: { replyTo?: number; maxTokens?: number } = {}) {
   const ctx = await buildContext(groupId);
   if (!aiAvailable()) return false;
   const real = `${realPeopleText(ctx)} ${task}`;
@@ -259,10 +186,10 @@ export async function comicLine(groupId: bigint, kind: string, task: string, opt
   for (let i = 0; i < LINE_TRIES; i++) {
     const { data, meta } = await aiBanter(
       LineOptions,
-      personaMessages(contextPrompt(ctx), `[${task}\n${opts.idea ?? IDEA_FIRST}${feedback}\n${OPTIONS_JSON}}]`),
+      personaMessages(contextPrompt(ctx), `[${task}\n${IDEA_FIRST}${feedback}\n${OPTIONS_JSON}}]`),
       { temperature: feedback ? 0.6 : 0.3, maxTokens: opts.maxTokens ?? 500 },
     );
-    const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, wording: true, strict: kind.startsWith("auto_"), fits: kind === "auto_call" ? asksOnce : undefined });
+    const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, wording: true });
     if (text) return deliver(groupId, ctx, text, kind, opts.replyTo, meta);
     await logInteraction(groupId, kind, meta, null, `no sense: ${why}`);
     feedback = retryNote(why);

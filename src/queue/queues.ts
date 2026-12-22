@@ -14,17 +14,17 @@ export type AiJob =
       type: "reply";
       groupId: string;
       tgMessageId: number;
-      reason: "mention" | "reply_to_bot" | "ambient" | "media" | "clip_only";
+      reason: "mention" | "reply_to_bot" | "media" | "clip_only";
       media?: { kind: "voice" | "photo"; fileId: string; caption?: string; clipId?: string };
     }
   | { type: "welcome"; groupId: string; userIds: string[] }
   | { type: "meme"; groupId: string; idea: string; requestedBy?: string; replyTo?: number }
   | { type: "roast"; groupId: string; targetId: string; requestedBy: string; replyTo?: number }
   | { type: "video"; groupId: string; query: string; replyTo?: number }
-  | { type: "auto"; groupId: string }
   | { type: "quiz"; groupId: string }
   | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number }
   | { type: "duel"; groupId: string }
+  | { type: "duel_start"; groupId: string }
   | { type: "quiz_results"; groupId: string }
   | { type: "weekly_report"; groupId: string }
   | { type: "prediction"; groupId: string; replyTo?: number }
@@ -66,9 +66,9 @@ export function signJob(body: string): string {
   return createHmac("sha256", env().JOB_SECRET ?? env().TELEGRAM_BOT_TOKEN).update(body).digest("hex");
 }
 
-export async function dispatchHttp(job: AiJob, delayMs: number, jobId?: string, enqueuedAt = Date.now()) {
+export async function dispatchHttp(job: AiJob, delayMs: number, jobId?: string) {
   if (jobId && !(await kvSetNx(`job:${jobId}`, "1", 86400))) return null; // duplicate job
-  const body = JSON.stringify({ job, runAt: Date.now() + delayMs, enqueuedAt });
+  const body = JSON.stringify({ job, runAt: Date.now() + delayMs });
   const url = `${env().PUBLIC_URL}/api/jobs`;
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-job-signature": signJob(body) }, body });
   if (!res.ok) throw new Error(`job dispatch failed ${res.status}`);

@@ -51,3 +51,8 @@ export function stem(word: string): string {
   }
   return w;
 }
+
+const CUT_SHORT = /^(?!.*mas$|nafas$|xullas$|palas$|atlas$|bexavas$|xavas$)\w{3,}as$/; // "qilas", "kechiras" for "qilasan", "kechirasan"
+const FORMAL = /^siz(?:ni|ga|ning|dan|da)?$|mang$|(?<!de)ngiz$|gansiz$|[ae]ysiz$|(?:kel|qil|bor|ol|yoz|ber|tur|kor|ayt|yur|chiq|bol|ot|ich|tush|kut)asiz$/; // "so'ramang", "keldingiz", "kelasiz"; not "foydasiz"
+/** Slips the AI makes when it talks to one friend: words cut short and "siz" forms (pure). */
+export const slipsIn = (text: string): string[] => foldedWords(text).filter((w) => CUT_SHORT.test(w) || FORMAL.test(w));
