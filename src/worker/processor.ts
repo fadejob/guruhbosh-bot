@@ -16,6 +16,7 @@ import { announceWeek } from "../modules/arcade/points";
 import { postCheer, postOffer } from "../modules/arcade/presenter";
 import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
+import { postZakovatText } from "../modules/zakovat/texts";
 import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../modules/rival/rival";
 import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
@@ -98,6 +99,8 @@ export async function runAiJob(d: AiJob) {
         return sendHtml(groupId, "qidirdim, lekin bu mavzuda ko'rsatishga arziydigani chiqmadi. boshqacharoq ayt-chi 🤷", { replyTo: d.replyTo });
       case "quiz":
         return LOGIC_QUESTIONS && postQuiz(groupId); // one planned before they were turned off is dropped
+      case "zakovat_text":
+        return postZakovatText(groupId);
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":

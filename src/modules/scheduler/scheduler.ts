@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): the daily joke, the bot's own challenge, duels and their start call, polls, quiz questions and results, the presenter's calls, the week's points
+ *  - planned events (scheduled_events with done=false): Zakovat's daily text, the daily joke, the bot's own challenge, duels and their start call, polls, quiz questions and results, the presenter's calls, the week's points
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,9 +8,9 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay } from "./plan";
+import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatTextCount, zakovatTextDay } from "./plan";
 
-const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly"] as const;
+const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text"] as const;
 const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
 const KEEP_LATE = new Set(["quiz_results", "weekly", "poll_close"]); // people already earned it: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
@@ -30,7 +30,7 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
   const today = localMidnight(now, s.timezone);
   const rows = await prisma.scheduledEvent.findMany({ where: { groupId, kind: { in: [...DAILY] }, runAt: { gte: today, lt: new Date(today.getTime() + 864e5) } }, select: { kind: true } });
   const has = new Set(rows.map((r) => r.kind));
-  const plan = [
+  const plan: { kind: Planned; runAt: Date }[] = [
     ...(s.autoJokes && s.activityLevel > 0 && !has.has("joke") ? jokeDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("rival_duel") ? rivalDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("duel") ? duelDay(now, s.timezone) : []),
@@ -41,6 +41,11 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
     ...(s.gamesEnabled && !has.has("contest") ? contestDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("weekly") ? weeklyDay(now, s.timezone) : []),
   ];
+  if (s.gamesEnabled && !has.has("zakovat_text")) {
+    // texts sent since the last game: the week's pile the Sunday questions are made from
+    const weekSoFar = await prisma.zakovatPost.count({ where: { groupId, gameId: null } });
+    plan.push(...zakovatTextDay(now, s.timezone, zakovatTextCount(now, s.timezone, weekSoFar)));
+  }
   if (plan.length) await prisma.scheduledEvent.createMany({ data: plan.map((e) => ({ groupId, ...e })) });
 }
 

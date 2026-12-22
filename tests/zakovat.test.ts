@@ -39,3 +39,39 @@ describe("zakovat spinning top", () => {
     expect(spinMs(3)).toBe(TURN_MS + 3 * STEP_MS + LAND_MS); // the server starts the 45 seconds after all of it
   });
 });
+
+import { zakovatTextCount, zakovatTextDay, localMidnight } from "../src/modules/scheduler/plan";
+import { pickText, zakovatTextHtml } from "../src/modules/zakovat/texts";
+
+describe("zakovat daily texts", () => {
+  const tz = "Asia/Tashkent";
+  const at = (iso: string) => new Date(iso); // 05:00 UTC = 10:00 in Tashkent
+  it("one a day, sometimes two, never on Sunday; Saturday evens the week out", () => {
+    const wed = at("2026-12-23T03:00:00Z");
+    expect(zakovatTextCount(wed, tz, 3, () => 0.9)).toBe(1);
+    expect(zakovatTextCount(wed, tz, 3, () => 0.1)).toBe(2);
+    expect(zakovatTextCount(at("2026-12-27T03:00:00Z"), tz, 5)).toBe(0); // Sunday
+    expect(zakovatTextCount(at("2026-12-26T03:00:00Z"), tz, 7)).toBe(1); // Saturday: 7 + 1
+    expect(zakovatTextCount(at("2026-12-26T03:00:00Z"), tz, 6)).toBe(2); // Saturday: 6 + 2
+  });
+  it("posts in the day windows, at most two", () => {
+    const morning = at("2026-12-23T02:00:00Z"); // 07:00 local
+    const day = localMidnight(morning, tz).getTime();
+    for (const count of [1, 2]) {
+      const plan = zakovatTextDay(morning, tz, count, Math.random);
+      expect(plan).toHaveLength(count);
+      for (const e of plan) {
+        const h = (e.runAt.getTime() - day) / 3_600_000;
+        expect(h >= 9 && h < 17).toBe(true);
+      }
+    }
+    expect(zakovatTextDay(at("2026-12-23T13:00:00Z"), tz, 2)).toHaveLength(0); // 18:00 local: the day's windows are over
+  });
+  it("never repeats a text and changes direction when it can", () => {
+    const free = [{ id: 1n, direction: "A" }, { id: 2n, direction: "B" }];
+    expect(pickText(free, "A", () => 0)?.id).toBe(2n);
+    expect(pickText([free[0]], "A")?.id).toBe(1n);
+    expect(pickText([], null)).toBeNull();
+    expect(zakovatTextHtml({ direction: "Tarix", title: "<b>", body: "x & y", lesson: null })).toContain("&lt;b&gt;");
+  });
+});

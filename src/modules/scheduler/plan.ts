@@ -11,6 +11,9 @@ export function localMidnight(d: Date, timeZone: string): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000);
 }
 
+/** "Mon" … "Sun" of the local day. */
+export const weekday = (d: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short" }).format(d);
+
 /** One random moment of the window, or none when the window is over; the past part of a running window is not used. */
 function pickIn(now: Date, timeZone: string, [from, to]: [number, number], rand: () => number): Date[] {
   const day = localMidnight(now, timeZone).getTime();
@@ -28,6 +31,23 @@ export function quizDay(now: Date, timeZone: string, rand: () => number = Math.r
   const quizzes = on ? QUIZ_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "quiz" as const, runAt })) : [];
   const results = new Date(localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN);
   return quizzes.length || (!on && now < results) ? [...quizzes, { kind: "quiz_results", runAt: results }] : [];
+}
+
+/**
+ * Zakovat's texts: one a day from Monday to Saturday, sometimes two (at most two), read in the day so the Sunday game has its material.
+ * On Saturday the count evens the week out, so every two texts give their three questions. No text on Sunday: that is the game.
+ */
+export const ZAKOVAT_TEXT_WINDOWS: [number, number][] = [[9, 12], [14, 17]];
+export const SECOND_TEXT = 0.35;
+export function zakovatTextCount(now: Date, timeZone: string, weekSoFar: number, rand: () => number = Math.random): 0 | 1 | 2 {
+  const day = weekday(now, timeZone);
+  if (day === "Sun") return 0;
+  if (day === "Sat") return weekSoFar % 2 ? 1 : 2;
+  return rand() < SECOND_TEXT ? 2 : 1;
+}
+export function zakovatTextDay(now: Date, timeZone: string, count: number, rand: () => number = Math.random): { kind: "zakovat_text"; runAt: Date }[] {
+  const windows = count >= 2 ? ZAKOVAT_TEXT_WINDOWS : [ZAKOVAT_TEXT_WINDOWS[rand() < 0.5 ? 0 : 1]];
+  return windows.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "zakovat_text" as const, runAt }));
 }
 
 /** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel) come between 17:00 and 23:30 only. */
@@ -76,7 +96,7 @@ export const offerDay = (now: Date, timeZone: string, rand: () => number = Math.
   pickIn(now, timeZone, OFFER_WINDOW, rand).map((runAt) => ({ kind: "offer" as const, runAt }));
 
 export const WEEK_MS = 7 * 864e5;
-const isSunday = (d: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short" }).format(d) === "Sun";
+const isSunday = (d: Date, timeZone: string) => weekday(d, timeZone) === "Sun";
 
 /** The last 19:30 at or before `now`: where one day of points ends and the next begins. */
 export function lastResults(now: Date, timeZone: string): Date {
