@@ -9,6 +9,7 @@ import { prisma, logger, captureError } from "../../lib/infra";
 import { enqueueAi } from "../../queue/queues";
 import { firstTimeUpdate, ingestGroupMessage, ingestNewMembers, ingestLeftMember, upsertGroup, upsertUser, upsertMember } from "./ingest";
 import { botInfo, isGroupAdmin, sendHtml } from "./api";
+import { mayAnswer } from "../admin/limits";
 import { applySettingToggle, settingsKeyboard, settingsText } from "../admin/settings";
 import { resolveReference } from "../mentions/mentions";
 import { getMembers } from "../context/memory";
@@ -101,9 +102,11 @@ export function createBot(): Bot {
   g.command("roast", async (ctx) => {
     const target = await targetFrom(ctx);
     if (!target) return ctx.reply("Kimni? /roast @username yoki xabarga reply qiling");
+    if (!(await mayAnswer(BigInt(ctx.chat.id), BigInt(ctx.from!.id), ctx.msg.message_id))) return;
     await enqueueAi({ type: "roast", groupId: ctx.chat.id.toString(), targetId: target.toString(), requestedBy: ctx.from!.id.toString(), replyTo: ctx.msg.message_id });
   });
   g.command("roastme", async (ctx) => {
+    if (!(await mayAnswer(BigInt(ctx.chat.id), BigInt(ctx.from!.id), ctx.msg.message_id))) return;
     await enqueueAi({ type: "roast", groupId: ctx.chat.id.toString(), targetId: ctx.from!.id.toString(), requestedBy: ctx.from!.id.toString(), replyTo: ctx.msg.message_id });
   });
   // ---- callbacks ----
@@ -137,7 +140,10 @@ export function createBot(): Bot {
   g.on("message:new_chat_members", async (ctx) => {
     await ingestNewMembers(ctx.msg, await botInfo());
   });
-  g.on("message:left_chat_member", (ctx) => ingestLeftMember(ctx.msg));
+  g.on("message:left_chat_member", async (ctx) => {
+    await ingestLeftMember(ctx.msg);
+    if (ctx.msg.left_chat_member.id === ctx.me.id) await prisma.group.updateMany({ where: { id: BigInt(ctx.chat.id) }, data: { isActive: false } }); // step 2 has just marked it active
+  });
   g.on("message", async (ctx) => {
     if (ctx.msg.text?.startsWith("/")) return; // unknown commands are not chat
     await ingestGroupMessage(ctx.msg, await botInfo());

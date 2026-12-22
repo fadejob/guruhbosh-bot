@@ -13,6 +13,7 @@ import { env } from "../../lib/env";
 import { aiStructured } from "../ai/schemas";
 import { embed, transcribe, aiAvailable } from "../ai/mistral";
 import { PERSONA } from "../ai/persona";
+import { getSettings } from "../admin/settings";
 import { redact } from "../moderation/moderation";
 import { displayName } from "../mentions/mentions";
 import { parseExportHtml, chatTitle } from "./exportParser";
@@ -144,6 +145,7 @@ async function transcribeImportedVoices(ids: bigint[]) {
 
 /** Digest up to `maxChunks` chunks of unprocessed imported history into long-term memory. */
 export async function digestImported(groupId: bigint, maxChunks = process.env.JOB_MODE === "http" ? 1 : 4): Promise<number> {
+  if ((await getSettings(groupId)).memoryEnabled === false) return 0;
   let done = 0;
   const aliases = await prisma.memberAlias.findMany({ where: { groupId } });
   const aliasMap = new Map(aliases.map((a) => [a.name.toLowerCase(), a.userId]));

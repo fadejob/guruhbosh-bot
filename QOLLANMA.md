@@ -48,7 +48,13 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## Qoidalar
 - Bot so'kinmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.
-- Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi.
+- Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi (bu son admin panelda o'zgaradi).
+
+## Admin panel
+Bot egasi uchun: https://guruhbosh-bot.vercel.app, admin paroli bilan kiriladi. Guruhni tanlang:
+- **Limitlar:** bir odam va butun guruh botga daqiqasiga, kuniga necha marta murojaat qilishi, tuzlash, meme va yakka o'yin ballari. Kunlik latifa, savollar, tuzlash va memeni o'chirib qo'ysa ham bo'ladi.
+- **Xotira:** bot guruh va odamlar haqida nimalarni bilishini ko'rish, qidirish, tuzatish, o'chirish yoki yangi narsa qo'shish. Hammasini birdan tozalash ham shu yerda.
+- **Guruhdan chiqish:** bot guruhdan chiqadi, ballar va xotira saqlanadi. Keyin xohlasangiz, ma'lumotlarini ham o'chirasiz.
 
 ## Muammo bo'lsa
 - Javob bermasa: bot admin ekanini tekshiring va `/help` yozing.

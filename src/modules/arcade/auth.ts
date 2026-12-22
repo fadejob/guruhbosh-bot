@@ -61,9 +61,10 @@ export function readToken(token: string, now = Date.now()): Me | null {
 /** Only people of a group may see its games. */
 async function isMember(gid: bigint, user: InitUser): Promise<boolean> {
   const uid = BigInt(user.id);
+  const group = await prisma.group.findUnique({ where: { id: gid }, select: { isActive: true } });
+  if (!group?.isActive) return false; // the bot has left it
   const row = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: gid, userId: uid } } });
   if (row && row.status !== "left") return true;
-  if (!(await prisma.group.findUnique({ where: { id: gid }, select: { id: true } }))) return false;
   const m = await tg().getChatMember(gid.toString(), user.id).catch(() => null);
   if (!m || m.status === "left" || m.status === "kicked" || (m.status === "restricted" && !m.is_member)) return false;
   await upsertUser({ ...user, is_bot: false });

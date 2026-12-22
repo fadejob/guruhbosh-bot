@@ -33,7 +33,7 @@ Telegram ──(polling yoki webhook)──► worker: grammY bot
 | scoring | `src/modules/scoring/xp.ts` | XP, level, anti-spam, kunlik/haftalik/oylik/umumiy reyting |
 | scheduler | `src/modules/scheduler/scheduler.ts` | jimlikda gap boshlash, haftalik hisobot, xotira yangilash |
 | moderation | `src/modules/moderation/moderation.ts` | redaksiya, xavfsiz chiqish, rate limit, takror hazil filtri |
-| admin | `src/modules/admin/settings.ts` | guruh sozlamalari (inline tugmalar) |
+| admin | `src/modules/admin/*`, `src/app/(admin)` | veb-panel: limitlar, xotira boshqaruvi, guruhdan chiqish |
 | storage | `src/modules/storage/storage.ts` | S3-compatible yoki lokal disk |
 
 ## Ishga tushirish (lokal)

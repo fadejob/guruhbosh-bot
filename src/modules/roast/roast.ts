@@ -35,7 +35,7 @@ export async function roastUser(groupId: bigint, targetId: bigint, requestedBy: 
     await sendHtml(groupId, check.reason, { replyTo });
     return;
   }
-  if (!(await rateLimit(`roast:${groupId}:${targetId}`, 3, 3600))) {
+  if (!(await rateLimit(`roast:${groupId}:${targetId}`, settings.roastsPerHour, 3600))) {
     await sendHtml(groupId, "bu odam bir soatda yetarlicha kuydi, biroz dam olsin 🧯", { replyTo });
     return;
   }

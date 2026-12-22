@@ -78,20 +78,27 @@ model GroupMember {
 }
 
 model GroupSettings {
-  groupId        BigInt   @id
-  activityLevel  Int      @default(2) // 0 off .. 3 very active
-  autoJokes      Boolean  @default(true)
-  welcomeNew     Boolean  @default(true)
-  roastEnabled   Boolean  @default(true)
-  memesEnabled   Boolean  @default(true)
-  gamesEnabled   Boolean  @default(true)
-  quietStart     Int? // hour 0-23 (Asia/Tashkent)
-  quietEnd       Int?
-  autoMsgPerHour Int      @default(6)
-  memoryEnabled  Boolean  @default(true)
-  language       String   @default("uz")
-  timezone       String   @default("Asia/Tashkent")
-  updatedAt      DateTime @updatedAt
+  groupId          BigInt   @id
+  activityLevel    Int      @default(2) // 0 off .. 3 very active
+  autoJokes        Boolean  @default(true)
+  welcomeNew       Boolean  @default(true)
+  roastEnabled     Boolean  @default(true)
+  memesEnabled     Boolean  @default(true)
+  gamesEnabled     Boolean  @default(true)
+  quietStart       Int? // hour 0-23 (Asia/Tashkent)
+  quietEnd         Int?
+  autoMsgPerHour   Int      @default(6)
+  // limits set in the web panel (src/modules/admin/limits.ts)
+  userPerMinute    Int      @default(6)
+  groupPerMinute   Int      @default(20)
+  answersPerDay    Int      @default(0) // 0 = no limit
+  roastsPerHour    Int      @default(3) // per person
+  memesPerHour     Int      @default(4)
+  soloPointsPerDay Int      @default(50)
+  memoryEnabled    Boolean  @default(true)
+  language         String   @default("uz")
+  timezone         String   @default("Asia/Tashkent")
+  updatedAt        DateTime @updatedAt
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
 

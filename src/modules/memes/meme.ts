@@ -56,7 +56,7 @@ export async function overlayCaption(image: Buffer, caption: string, top = ""): 
 export async function createMeme(groupId: bigint, idea: string, replyTo?: number) {
   const settings = await getSettings(groupId);
   if (!settings.memesEnabled) return;
-  if (!(await rateLimit(`meme:${groupId}`, 4, 3600))) return; // memes are the AI's own choice → stay silent when over quota
+  if (!(await rateLimit(`meme:${groupId}`, settings.memesPerHour, 3600))) return; // memes are the AI's own choice → stay silent when over quota
   const h = ideaHash(idea);
   const dup = await prisma.generatedMedia.findFirst({ where: { groupId, ideaHash: h } });
   if (dup) {

@@ -1,5 +1,6 @@
 /** Points, records and leaderboards. Everything is summed from `game_results`. */
 import { prisma } from "../../lib/infra";
+import { getSettings } from "../admin/settings";
 import { localMidnight } from "../scheduler/plan";
 import { PlayError, type Me } from "./auth";
 import { advance, legalMoves, newPosition, outcome, sameMove } from "./rules/checkers";
@@ -9,8 +10,6 @@ import type { AnyGame, RoomGame } from "./rules/types";
 import { MODES, free, result } from "./rules/xo";
 
 export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai"];
-/** Games against the computer give few points and at most this many a day, so nobody can farm them. */
-export const SOLO_DAILY_CAP = 50;
 const LEVEL_POINTS = [3, 6, 10];
 
 /** Points of one player for a finished room game. */
@@ -25,9 +24,11 @@ export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players:
 
 const today = () => localMidnight(new Date(), "Asia/Tashkent");
 
+/** Games against the computer give few points and only so many a day (set in the panel), so nobody can farm them. */
 export async function soloLeft(gid: bigint, uid: bigint): Promise<number> {
+  const { soloPointsPerDay } = await getSettings(gid);
   const r = await prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, solo: true, createdAt: { gte: today() } }, _sum: { points: true } });
-  return Math.max(0, SOLO_DAILY_CAP - (r._sum.points ?? 0));
+  return Math.max(0, soloPointsPerDay - (r._sum.points ?? 0));
 }
 
 /** Work out what a solo game was worth from its moves; the phone's own claim is never trusted where it can be replayed. */

@@ -7,8 +7,9 @@ import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
 import { prisma, logger } from "../../lib/infra";
 import { kvIncr } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
+import { mayAnswer } from "../admin/limits";
 import { getSettings } from "../admin/settings";
-import { redact, rateLimit } from "../moderation/moderation";
+import { redact } from "../moderation/moderation";
 import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
 import { getMembers, SUMMARIZE_EVERY } from "../context/memory";
@@ -179,8 +180,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
 
   const direct = res.mentionedBot || res.replyToBot;
   if (direct) {
-    if (!(await rateLimit(`direct:${groupId}:${user.id}`, 6, 60))) return res; // per-user spam guard
-    if (!(await rateLimit(`direct:${groupId}`, 20, 60))) return res; // per-group guard
+    if (!(await mayAnswer(groupId, user.id, m.message_id))) return res;
     await reactMood(groupId, treatment(text));
     if (isVideoRequest(text)) {
       await enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
