@@ -9,6 +9,8 @@ import { prisma, logger, captureError } from "../../lib/infra";
 import { firstTimeUpdate, ingestGroupMessage, ingestNewMembers, ingestLeftMember, upsertGroup, upsertUser, upsertMember } from "./ingest";
 import { botInfo, isGroupAdmin, sendHtml } from "./api";
 import { chatAwake } from "../admin/limits";
+import { pausedNow } from "../admin/settings";
+import { groupApproved } from "../admin/approval";
 import { BLOCKED_PLAY, isBlocked } from "../moderation/abuse";
 import { applySettingToggle, settingsKeyboard, settingsText } from "../admin/settings";
 import { onPollAnswer } from "../polls/polls";
@@ -52,6 +54,12 @@ export function createBot(): Bot {
     await next();
   });
 
+  // 2b. a group not allowed in the web panel: the bot does nothing there (it only shows up in the panel)
+  bot.use(async (ctx, next) => {
+    if (isGroup(ctx) && ctx.chat && !ctx.myChatMember && !(await groupApproved(BigInt(ctx.chat.id)))) return;
+    await next();
+  });
+
   // 3. a person blocked for swearing gets nothing from the bot: no commands, buttons, quiz or contest answers (plain messages are still remembered in ingest)
   bot.use(async (ctx, next) => {
     const from = ctx.from ?? ctx.pollAnswer?.user;
@@ -59,6 +67,12 @@ export function createBot(): Bot {
       if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: BLOCKED_PLAY, show_alert: true }).catch(() => undefined);
       return;
     }
+    await next();
+  });
+
+  // 4. Zarda switched off in this group (web panel): commands get no answer either (messages are still remembered)
+  bot.use(async (ctx, next) => {
+    if (ctx.chat && ctx.chat.type !== "private" && ctx.message?.text?.startsWith("/") && (await pausedNow(BigInt(ctx.chat.id)))) return;
     await next();
   });
 
@@ -72,6 +86,7 @@ export function createBot(): Bot {
     }
     await upsertGroup(ctx.chat);
     const old = ctx.myChatMember.old_chat_member.status;
+    if (!(await groupApproved(groupId))) return; // says nothing until the admin allows this group
     if ((old === "left" || old === "kicked") && (st === "member" || st === "administrator")) {
       await sendHtml(groupId, `Keldim. Men <b>ZARDA</b>, bu guruhning eng kuchli raqibi 😈\nOldingi zo'rlaringiz endi iste'foga chiqsin. Kimligimni bilmoqchi bo'lsangiz: /help`);
     } else if (st === "administrator" && old !== "administrator") {

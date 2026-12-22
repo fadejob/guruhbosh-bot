@@ -124,15 +124,29 @@ export function offenceNote(outcome: "warned" | "blocked", name: string): string
     : `\n\n<i>(🚫 ${who} ikkinchi marta so'kindi va 2 kunga bloklandi: bot javob bermaydi, o'yinlar ham yopiq)</i>`;
 }
 
-/** Block this person from the bot for two days; false = they were already blocked. */
-export async function blockUser(userId: bigint): Promise<boolean> {
-  if (await isBlocked(userId)) return false;
-  await kvSet(key(userId), new Date(Date.now() + BLOCK_SEC * 1000).toISOString(), BLOCK_SEC);
+/** Block this person from the bot (two days for swearing; the panel may set any length); false = they were already blocked. */
+export async function blockUser(userId: bigint, sec = BLOCK_SEC, force = false): Promise<boolean> {
+  if (!force && (await isBlocked(userId))) return false;
+  await kvSet(key(userId), new Date(Date.now() + sec * 1000).toISOString(), sec);
   return true;
+}
+
+/** Lift a block from the panel; the warning goes too, so the next offence only warns again. */
+export async function unblockUser(userId: bigint): Promise<void> {
+  await kvDel(key(userId));
+  await kvDel(warnKey(userId));
+}
+
+/** Until when this person is blocked, or null. */
+export async function blockedUntil(userId: bigint): Promise<Date | null> {
+  const v = await kvGet(key(userId));
+  if (v === null) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? new Date(Date.now() + BLOCK_SEC * 1000) : d;
 }
 
 export async function isBlocked(userId: bigint | string): Promise<boolean> {
   return (await kvGet(key(BigInt(userId)))) !== null;
 }
 
-export const BLOCKED_PLAY = "So'kinganingiz uchun 2 kunga bloklangansiz. Muddati tugagach o'yinlar o'zi ochiladi.";
+export const BLOCKED_PLAY = "Siz botdan vaqtincha bloklangansiz. Muddati tugagach o'yinlar o'zi ochiladi.";

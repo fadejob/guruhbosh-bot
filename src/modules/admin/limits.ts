@@ -4,7 +4,7 @@ import { prisma } from "../../lib/infra";
 import { kvGet, kvIncr, kvSetNx, rateLimit } from "../../lib/kv";
 import { chatOpen, localMidnight } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
-import { getSettings } from "./settings";
+import { getSettings, isPaused } from "./settings";
 
 export const LIMITS = {
   userPerMinute: { label: "Bir odam, daqiqasiga", note: "Botga nechta murojaat qilishi mumkin", min: 1, max: 30 },
@@ -48,15 +48,16 @@ export async function saveLimits(groupId: bigint, data: NonNullable<ReturnType<t
 const dayKey = (groupId: bigint, timezone: string) => `answers:${groupId}:${localMidnight(new Date(), timezone).getTime()}`;
 export const answersToday = async (groupId: bigint, timezone: string) => Number((await kvGet(dayKey(groupId, timezone))) ?? 0);
 
-/** Is Zarda awake in this group's chat right now (18:00–23:30 local)? Outside it every request meets silence. */
+/** Is Zarda awake in this group's chat right now: within its hours and not switched off? Otherwise every request meets silence. */
+export const awake = (s: GroupSettings, now = new Date()) => !isPaused(s, now) && chatOpen(now, s.timezone, s.chatStart, s.chatEnd);
 export async function chatAwake(groupId: bigint): Promise<boolean> {
-  return chatOpen(new Date(), (await getSettings(groupId)).timezone);
+  return awake(await getSettings(groupId));
 }
 
 /** May this person get an answer now? Outside chat hours or too fast = silence; the day's limit is announced once. */
 export async function mayAnswer(groupId: bigint, userId: bigint, replyTo?: number): Promise<boolean> {
   const s = await getSettings(groupId);
-  if (!chatOpen(new Date(), s.timezone)) return false;
+  if (!awake(s)) return false;
   if (!(await rateLimit(`direct:${groupId}:${userId}`, s.userPerMinute, 60))) return false;
   if (!(await rateLimit(`direct:${groupId}`, s.groupPerMinute, 60))) return false;
   const key = dayKey(groupId, s.timezone);

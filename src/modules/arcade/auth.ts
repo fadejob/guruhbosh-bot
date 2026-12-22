@@ -79,7 +79,7 @@ export async function openSession(initData: string, wanted?: string) {
   if (!ok) throw new PlayError("Telegram orqali qaytadan oching", 401);
   const { user, start } = ok;
   const groups = await prisma.group.findMany({
-    where: { isActive: true, members: { some: { userId: BigInt(user.id), status: { not: "left" } } } },
+    where: { isActive: true, approved: true, members: { some: { userId: BigInt(user.id), status: { not: "left" } } } },
     select: { id: true, title: true },
     orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
   });
@@ -89,6 +89,7 @@ export async function openSession(initData: string, wanted?: string) {
   else if (room) gid = (await prisma.gameRoom.findUnique({ where: { id: room }, select: { groupId: true } }))?.groupId ?? null;
   else if (/^[gz]\d+$/.test(start)) gid = -BigInt(start.slice(1)); // z = straight to the group's Zakovat
   const listed = groups.some((g) => g.id === gid);
+  if (gid && !listed && !(await prisma.group.findUnique({ where: { id: gid }, select: { approved: true } }))?.approved) throw new PlayError("Bu guruhda bot hali ishga tushirilmagan", 403);
   if (gid && !listed && !(await isMember(gid, user))) throw new PlayError("Bu guruh a'zolari uchun", 403);
   gid ??= groups[0]?.id ?? null;
   if (!gid) throw new PlayError("Avval botni guruhingizga qo'shing", 403);

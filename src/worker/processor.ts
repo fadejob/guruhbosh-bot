@@ -23,6 +23,8 @@ import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../mo
 import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
 import { chatAwake } from "../modules/admin/limits";
+import { pausedNow } from "../modules/admin/settings";
+import { groupApproved } from "../modules/admin/approval";
 
 export const AI_BUSY = "Miyam qizib ketdi (AI vaqtincha ishlamayapti). Taslim bo'ldi deb o'ylama, birozdan keyin qayta yoz 😤";
 
@@ -45,6 +47,7 @@ export async function runAiJob(d: AiJob) {
   if (d.type === "tick") return tick();
   const groupId = BigInt(d.groupId);
   const started = Date.now();
+  if (!(await groupApproved(groupId))) return; // not allowed in the panel (or no longer): nothing at all
 
   // game timers must not wait behind slow AI work (memes): separate lock namespace inside engine
   if (d.type === "game_ai") {
@@ -65,8 +68,15 @@ export async function runAiJob(d: AiJob) {
     logger.info({ groupId: d.groupId, n }, "imported history digested");
     return;
   }
+  // sent from the web panel: goes out whatever the hour, even with Zarda switched off
+  const admin = (d.type === "joke" || d.type === "video") && d.admin === true;
+  // switched off in the panel: Zarda says nothing at all (the games in the app go on)
+  if (!admin && (await pausedNow(groupId))) {
+    if (d.type === "reply" && d.reason === "media" && d.media) await enrichMedia(groupId, d.tgMessageId, d.media).catch(() => undefined);
+    return;
+  }
   // outside chat hours Zarda answers nobody: a request queued just before 23:30 is dropped too (games, results and the plan go on)
-  const answer = (d.type === "reply" && d.reason !== "clip_only") || d.type === "video" || d.type === "prediction" || d.type === "provoke" || ((d.type === "joke" || d.type === "meme") && d.replyTo);
+  const answer = !admin && ( (d.type === "reply" && d.reason !== "clip_only") || d.type === "video" || d.type === "prediction" || d.type === "provoke" || ((d.type === "joke" || d.type === "meme") && d.replyTo));
   if (answer && !(await chatAwake(groupId))) {
     if (d.type === "reply" && d.reason === "media" && d.media) await enrichMedia(groupId, d.tgMessageId, d.media).catch(() => undefined); // still remembered
     return;

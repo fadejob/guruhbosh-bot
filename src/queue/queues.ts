@@ -19,14 +19,14 @@ export type AiJob =
     }
   | { type: "welcome"; groupId: string; userIds: string[] }
   | { type: "meme"; groupId: string; idea: string; requestedBy?: string; replyTo?: number }
-  | { type: "video"; groupId: string; query: string; replyTo?: number }
+  | { type: "video"; groupId: string; query: string; replyTo?: number; admin?: boolean }
   | { type: "quiz"; groupId: string }
   | { type: "zakovat_text"; groupId: string }
   | { type: "zakovat_banter"; groupId: string }
   | { type: "zakovat_prepare"; groupId: string }
   | { type: "zakovat_open"; groupId: string }
   | { type: "zakovat_results"; groupId: string }
-  | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number }
+  | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number; admin?: boolean }
   | { type: "duel"; groupId: string; pair?: [string, string]; game?: string }
   | { type: "duel_start"; groupId: string }
   | { type: "quiz_results"; groupId: string }

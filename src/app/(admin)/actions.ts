@@ -6,6 +6,11 @@ import { rateLimit } from "@/lib/kv";
 import { makeSession, passwordOk, SESSION_SEC } from "@/modules/admin/auth";
 import { forgetGroup, leaveGroup } from "@/modules/admin/groups";
 import { readLimits, saveLimits } from "@/modules/admin/limits";
+import { BLOCKS, MAX_POST, PAUSES, pause, postToGroup, readTime, saveHours, type PostKind } from "@/modules/admin/control";
+import { blockUser, unblockUser } from "@/modules/moderation/abuse";
+import { setApproved } from "@/modules/admin/approval";
+import { sendHtml } from "@/modules/telegram/api";
+import { prisma } from "@/lib/infra";
 import { addMemory, cleanText, clearMemories, clearMessages, deleteMemory, editMemory, SCOPES, setLearning } from "@/modules/admin/memories";
 import { COOKIE, NOTE, requireAdmin } from "./session";
 
@@ -95,4 +100,63 @@ export async function forgetAction(gid: string) {
     return gone ? "ochirildi" : "xato";
   });
   if (gone) redirect("/");
+}
+
+export async function hoursAction(gid: string, form: FormData) {
+  await run(gid, async (id) => {
+    const start = readTime(form.get("start"));
+    const end = readTime(form.get("end"));
+    if (start === null || end === null) return "vaqt";
+    await saveHours(id, start, end);
+    return "saqlandi";
+  });
+}
+
+export async function pauseAction(gid: string, form: FormData) {
+  await run(gid, async (id) => {
+    const v = String(form.get("for") ?? "");
+    if (form.get("do") === "on") {
+      await pause(id, null);
+      return "yoqildi";
+    }
+    if (!Object.hasOwn(PAUSES, v)) return "xato";
+    await pause(id, Number(v));
+    return "toxtadi";
+  });
+}
+
+export async function postAction(gid: string, form: FormData) {
+  await run(gid, async (id) => {
+    const group = await prisma.group.findUnique({ where: { id }, select: { isActive: true } });
+    if (!group?.isActive) return "faolemas";
+    const kind = String(form.get("kind") ?? "") as PostKind;
+    if (!["text", "joke", "video"].includes(kind)) return "xato";
+    const text = String(form.get("text") ?? "").trim().slice(0, MAX_POST);
+    const hero = String(form.get("hero") ?? "");
+    return postToGroup(id, kind, text, /^\d+$/.test(hero) ? BigInt(hero) : undefined);
+  });
+}
+
+export async function blockAction(gid: string, uid: string, form: FormData) {
+  await run(gid, async () => {
+    if (!/^\d{1,19}$/.test(uid)) return "xato";
+    if (form.get("do") === "unblock") {
+      await unblockUser(BigInt(uid));
+      return "ochildi";
+    }
+    const days = String(form.get("days") ?? "");
+    if (!Object.hasOwn(BLOCKS, days)) return "xato";
+    await blockUser(BigInt(uid), Number(days) * 86_400, true);
+    return "bloklandi";
+  });
+}
+
+/** Allow the bot in this group, or take it back. When allowed, Zarda introduces itself in the group. */
+export async function approveAction(gid: string, on: boolean) {
+  await run(gid, async (id) => {
+    await setApproved(id, on);
+    if (on)
+      await sendHtml(id, "Keldim. Men <b>ZARDA</b>, bu guruhning eng kuchli raqibi 😈\nOldingi zo'rlaringiz endi iste'foga chiqsin. Kimligimni bilmoqchi bo'lsangiz: /help").catch(() => undefined);
+    return on ? "ruxsat" : "ruxsatsiz";
+  });
 }

@@ -10,6 +10,7 @@ import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
 import { BLOCKED_PLAY, isBlocked } from "@/modules/moderation/abuse";
 import { GAME_NAMES } from "@/modules/rival/record";
+import { groupApproved } from "@/modules/admin/approval";
 import { zkAnswer, zkBrief, zkSpin, zkView } from "@/modules/zakovat/game";
 
 export const runtime = "nodejs";
@@ -79,6 +80,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
     }
     const me = readToken((req.headers.get("authorization") ?? "").replace("Bearer ", ""));
     if (!me) throw new PlayError("Qaytadan oching", 401);
+    if (!(await groupApproved(me.gid))) throw new PlayError("Bu guruhda bot hali ishga tushirilmagan", 403);
     if (await isBlocked(me.uid)) throw new PlayError(BLOCKED_PLAY, 403); // blocked for swearing: no game at all for two days
     const id = String(b.room ?? "");
     switch (op) {

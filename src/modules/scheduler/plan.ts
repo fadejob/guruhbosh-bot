@@ -145,9 +145,13 @@ export function weeklyDay(now: Date, timeZone: string): { kind: "weekly"; runAt:
   return isSunday(now, timeZone) && now < runAt ? [{ kind: "weekly", runAt }] : [];
 }
 
-/** Zarda talks in the chat only from 18:00 to 23:30 local time; outside it nobody is answered (the games keep running). */
-export const CHAT_HOURS: [number, number] = [18, 23.5];
-export function chatOpen(now: Date, timeZone: string): boolean {
-  const hour = (now.getTime() - localMidnight(now, timeZone).getTime()) / (60 * MIN);
-  return hour >= CHAT_HOURS[0] && hour < CHAT_HOURS[1];
+/**
+ * Zarda talks in the chat only in the group's hours (set in the web panel, 18:00 to 23:30 unless changed); outside them nobody
+ * is answered (the games keep running). Minutes after local midnight; an end before the start means the window goes past midnight.
+ */
+export const CHAT_HOURS: [number, number] = [18 * 60, 23 * 60 + 30];
+export function chatOpen(now: Date, timeZone: string, start = CHAT_HOURS[0], end = CHAT_HOURS[1]): boolean {
+  const m = (now.getTime() - localMidnight(now, timeZone).getTime()) / MIN;
+  if (start === end) return true; // all day
+  return start < end ? m >= start && m < end : m >= start || m < end;
 }

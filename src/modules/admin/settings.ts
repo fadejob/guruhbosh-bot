@@ -6,6 +6,12 @@ export async function getSettings(groupId: bigint): Promise<GroupSettings> {
   return prisma.groupSettings.upsert({ where: { groupId }, create: { groupId }, update: {} });
 }
 
+/** Is Zarda switched off in this group right now (panel)? */
+export const isPaused = (s: Pick<GroupSettings, "pausedUntil">, now = new Date()) => !!s.pausedUntil && s.pausedUntil > now;
+export async function pausedNow(groupId: bigint): Promise<boolean> {
+  return isPaused(await getSettings(groupId));
+}
+
 export function hourIn(tz: string, d = new Date()): number {
   return Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: tz }).format(d)) % 24;
 }

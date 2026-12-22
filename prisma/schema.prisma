@@ -38,6 +38,7 @@ model Group {
   description      String?
   humorStyle       String? // learned humor style of the group
   isActive         Boolean   @default(true)
+  approved         Boolean   @default(false) // allowed in the web panel: until then the bot does nothing in this group
   lastMessageAt    DateTime?
   lastBotMessageAt DateTime?
   createdAt        DateTime  @default(now())
@@ -98,6 +99,9 @@ model GroupSettings {
   memesPerHour     Int      @default(4)
   soloPointsPerDay Int      @default(100)
   memoryEnabled    Boolean  @default(true)
+  chatStart        Int      @default(1080) // minutes after local midnight: Zarda answers in the chat from here (18:00)
+  chatEnd          Int      @default(1410) // to here (23:30); a window may go past midnight
+  pausedUntil      DateTime? // Zarda switched off in this group until then (set in the web panel)
   language         String   @default("uz")
   timezone         String   @default("Asia/Tashkent")
   updatedAt        DateTime @updatedAt

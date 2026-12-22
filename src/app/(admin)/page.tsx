@@ -66,7 +66,7 @@ export default async function Home() {
                   {g._count.members} a&apos;zo, xotirada {g._count.memories + g._count.userMemories} ta yozuv, oxirgi xabar {when(g.lastMessageAt)}
                 </small>
               </span>
-              <i className={g.isActive ? "on" : ""}>{g.isActive ? "Faol" : "Chiqqan"}</i>
+              <i className={g.isActive && g.approved ? "on" : g.isActive ? "wait" : ""}>{!g.isActive ? "Chiqqan" : g.approved ? "Faol" : "Ruxsat kutilmoqda"}</i>
             </Link>
           </li>
         ))}

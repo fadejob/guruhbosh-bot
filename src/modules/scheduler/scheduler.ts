@@ -61,7 +61,9 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
 
 /** Claim due events and hand them to the job runner. */
 export async function runDue(now: Date) {
-  const due = await prisma.scheduledEvent.findMany({ where: { done: false, kind: { in: [...PLANNED] }, runAt: { lte: now }, group: { isActive: true } }, orderBy: { runAt: "asc" }, take: 50 });
+  // a group with Zarda switched off is skipped: its posts fall out of date, the results wait for it to come back
+  const awake = { isActive: true, approved: true, OR: [{ settings: null }, { settings: { OR: [{ pausedUntil: null }, { pausedUntil: { lte: now } }] } }] };
+  const due = await prisma.scheduledEvent.findMany({ where: { done: false, kind: { in: [...PLANNED] }, runAt: { lte: now }, group: awake }, orderBy: { runAt: "asc" }, take: 50 });
   for (const e of due) {
     if (!(await prisma.scheduledEvent.updateMany({ where: { id: e.id, done: false }, data: { done: true } })).count) continue;
     const late = now.getTime() - e.runAt.getTime() > TOO_LATE_MS;
@@ -78,7 +80,7 @@ export async function tick() {
   try {
     const now = new Date();
     await runDue(now);
-    const groups = await prisma.group.findMany({ where: { isActive: true }, include: { settings: true } });
+    const groups = await prisma.group.findMany({ where: { isActive: true, approved: true }, include: { settings: true } });
     for (const g of groups) {
       if (!g.settings) continue;
       try {
@@ -99,7 +101,7 @@ export async function tick() {
 
 /** Once per silence and at most every five hours: nobody is provoked twice without having written in between. */
 async function stirUp(s: GroupSettings, lastPerson: Date | null, lastBot: Date | null, now: Date) {
-  if (!s.gamesEnabled || s.activityLevel < 1 || !chatOpen(now, s.timezone) || !mayProvoke(now, s.timezone, lastPerson, lastBot)) return;
+  if (!s.gamesEnabled || s.activityLevel < 1 || !chatOpen(now, s.timezone, s.chatStart, s.chatEnd) || (s.pausedUntil && s.pausedUntil > now) || !mayProvoke(now, s.timezone, lastPerson, lastBot)) return;
   const last = await prisma.scheduledEvent.findFirst({ where: { groupId: s.groupId, kind: "provoke" }, orderBy: { runAt: "desc" } });
   if (last && last.runAt > lastPerson!) return;
   if (await once(s.groupId, "provoke", 5 * 60 * 60_000)) await enqueueAi({ type: "provoke", groupId: s.groupId.toString() });

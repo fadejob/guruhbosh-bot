@@ -5,7 +5,10 @@ import { answersToday, LIMITS, SWITCHES } from "@/modules/admin/limits";
 import type { LimitKey, SwitchKey } from "@/modules/admin/limits";
 import { GROUP_TYPES, MAX_TEXT, memoriesOf, USER_TYPES } from "@/modules/admin/memories";
 import { getSettings } from "@/modules/admin/settings";
-import { addMemoryAction, clearAction, forgetAction, learningAction, leaveAction, memoryAction, saveLimitsAction } from "../../actions";
+import { addMemoryAction, approveAction, blockAction, clearAction, forgetAction, hoursAction, learningAction, leaveAction, memoryAction, pauseAction, postAction, saveLimitsAction } from "../../actions";
+import { BLOCKS, MAX_POST, PAUSES, forever, showTime } from "@/modules/admin/control";
+import { isPaused } from "@/modules/admin/settings";
+import { blockedUntil } from "@/modules/moderation/abuse";
 import { Note, when } from "../../notes";
 import { requireAdmin } from "../../session";
 import { Ask, Submit } from "../../ui";
@@ -24,15 +27,15 @@ export default async function GroupPage({ params, searchParams }: Props) {
   const group = /^-?\d{1,19}$/.test(id) ? await prisma.group.findUnique({ where: { id: BigInt(id) } }) : null;
   if (!group) notFound();
   const members = await prisma.groupMember.findMany({ where: { groupId: group.id, status: { not: "left" }, user: { isBot: false } }, select: { userId: true, user: { select: { firstName: true } } }, orderBy: { messageCount: "desc" } });
-  const tabs = { limitlar: "Limitlar", xotira: "Xotira", chiqish: group.isActive ? "Guruhdan chiqish" : "O'chirish" };
-  const tab = bolim && Object.hasOwn(tabs, bolim) ? bolim : "limitlar";
+  const tabs = { boshqaruv: "Boshqaruv", limitlar: "Limitlar", azolar: "A'zolar", xotira: "Xotira", chiqish: group.isActive ? "Guruhdan chiqish" : "O'chirish" };
+  const tab = bolim && Object.hasOwn(tabs, bolim) ? bolim : "boshqaruv";
   return (
     <main>
       <Link className="up" href="/">
         Guruhlar
       </Link>
       <h1>{group.title}</h1>
-      <p className="sub">{group.isActive ? `Bot ishlayapti, ${members.length} a'zo` : "Bot bu guruhdan chiqqan"}</p>
+      <p className="sub">{!group.isActive ? "Bot bu guruhdan chiqqan" : group.approved ? `Bot ishlayapti, ${members.length} a'zo` : `Ruxsat kutilmoqda, ${members.length} a'zo`}</p>
       <nav>
         {Object.entries(tabs).map(([key, label]) => (
           <Link key={key} href={`/guruh/${id}?bolim=${key}`} aria-current={key === tab ? "page" : undefined}>
@@ -41,10 +44,122 @@ export default async function GroupPage({ params, searchParams }: Props) {
         ))}
       </nav>
       <Note />
+      {tab === "boshqaruv" && (
+        <form className={`row approval ${group.approved ? "" : "wait"}`} action={approveAction.bind(null, id, !group.approved)}>
+          <span>
+            {group.approved ? "Bot bu guruhda ishlashiga ruxsat bor" : "Ruxsat berilmagan: bot bu guruhda hech narsa qilmayapti"}
+            <small>{group.approved ? "Ruxsat olinsa, bot jim bo'ladi va hech narsa qilmaydi" : "Ruxsat bergandan keyin bot guruhda o'zini tanishtiradi va ishlay boshlaydi"}</small>
+          </span>
+          <Submit className={group.approved ? "line bad small" : "small"}>{group.approved ? "Ruxsatni olish" : "Ruxsat berish"}</Submit>
+        </form>
+      )}
+      {tab === "boshqaruv" && <Control gid={id} active={group.isActive} members={members.map((m) => ({ id: m.userId.toString(), name: m.user.firstName }))} />}
       {tab === "limitlar" && <Limits gid={id} />}
+      {tab === "azolar" && <Members gid={id} q={q.slice(0, 80)} members={members.map((m) => ({ id: m.userId, name: m.user.firstName }))} />}
       {tab === "xotira" && <Memory gid={id} q={q.slice(0, 80)} style={group.humorStyle} members={members.map((m) => ({ id: m.userId.toString(), name: m.user.firstName }))} />}
       {tab === "chiqish" && <Leave gid={id} title={group.title} active={group.isActive} />}
     </main>
+  );
+}
+
+async function Control({ gid, active, members }: { gid: string; active: boolean; members: { id: string; name: string }[] }) {
+  const s = await getSettings(BigInt(gid));
+  const paused = isPaused(s);
+  return (
+    <>
+      <h2>Zarda holati</h2>
+      <form className="row" action={pauseAction.bind(null, gid)}>
+        <span>
+          {paused ? "Zarda o'chirilgan" : "Zarda ishlayapti"}
+          <small>
+            {paused
+              ? forever(s.pausedUntil!) ? "Qayta yoqmaguningizcha jim turadi" : `${when(s.pausedUntil)} gacha jim turadi, keyin o'zi yoqiladi`
+              : "O'chirilsa guruhda hech narsa yozmaydi: javob, latifa, savol, chaqiruv yo'q. Ilovadagi o'yinlar ishlayveradi."}
+          </small>
+        </span>
+        {paused ? (
+          <Submit className="small" name="do" value="on">Yoqish</Submit>
+        ) : (
+          <span className="pair">
+            <select name="for" aria-label="Qancha vaqtga" defaultValue="180">
+              {Object.entries(PAUSES).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+            <Submit className="line bad small" name="do" value="off">O&apos;chirish</Submit>
+          </span>
+        )}
+      </form>
+
+      <h2>Ishlash vaqti</h2>
+      <form action={hoursAction.bind(null, gid)} key={`h-${s.updatedAt.getTime()}`}>
+        <p className="sub">Zarda guruhda faqat shu vaqt ichida javob beradi (guruh vaqti bilan). Boshlanishi tugashidan keyin bo&apos;lsa, tun orqali o&apos;tadi; ikkalasi teng bo&apos;lsa, kun bo&apos;yi.</p>
+        <div className="pair hours">
+          <label>Boshlanadi<input type="time" name="start" defaultValue={showTime(s.chatStart)} required /></label>
+          <label>Tugaydi<input type="time" name="end" defaultValue={showTime(s.chatEnd)} required /></label>
+        </div>
+        <Submit>Saqlash</Submit>
+      </form>
+
+      <h2>Guruhga yuborish</h2>
+      {active ? (
+        <form className="post" action={postAction.bind(null, gid)}>
+          <fieldset>
+            <legend>Nima yuboriladi</legend>
+            <label><input type="radio" name="kind" value="text" defaultChecked /> Matn<small>Siz yozgan matn o&apos;zi, Zarda nomidan</small></label>
+            <label><input type="radio" name="kind" value="joke" /> Latifa<small>Zarda latifa aytadi; mavzu yozsangiz, shunga mosini tanlaydi</small></label>
+            <label><input type="radio" name="kind" value="video" /> Video<small>Yozgan mavzuingiz bo&apos;yicha video topib yuboradi</small></label>
+          </fieldset>
+          <label htmlFor="post-text">Matn yoki mavzu</label>
+          <textarea id="post-text" name="text" rows={4} maxLength={MAX_POST} placeholder="Matn, latifa mavzusi yoki video mavzusi" />
+          <label htmlFor="post-hero">Latifa qahramoni (ixtiyoriy)</label>
+          <select id="post-hero" name="hero" defaultValue="">
+            <option value="">Zarda o&apos;zi tanlasin</option>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <Submit>Yuborish</Submit>
+        </form>
+      ) : (
+        <p className="empty">Bot bu guruhda yo&apos;q, yuborib bo&apos;lmaydi.</p>
+      )}
+    </>
+  );
+}
+
+/** Blocking works for the whole bot, in every group: no answers, no buttons, no games. */
+async function Members({ gid, q, members }: { gid: string; q: string; members: { id: bigint; name: string }[] }) {
+  const find = q.trim().toLowerCase();
+  const shown = members.filter((m) => !find || m.name.toLowerCase().includes(find));
+  const until = await Promise.all(shown.map((m) => blockedUntil(m.id)));
+  const rows = shown.map((m, i) => ({ ...m, until: until[i] })).sort((a, b) => Number(!!b.until) - Number(!!a.until));
+  const blocked = rows.filter((r) => r.until).length;
+  return (
+    <>
+      <p className="sub">Bloklangan odamga bot hech qaysi guruhda javob bermaydi, tugmalari ishlamaydi, o&apos;yinlar yopiq. Muddat tugagach blok o&apos;zi ochiladi. So&apos;kingan odam avtomatik 2 kunga bloklanadi.</p>
+      <form className="search" method="get">
+        <input type="hidden" name="bolim" value="azolar" />
+        <input type="search" name="q" aria-label="A'zoni qidirish" placeholder="Ism" defaultValue={q} />
+        <button className="btn line small">Qidirish</button>
+      </form>
+      <h2>A&apos;zolar <i>{rows.length}{blocked ? `, ${blocked} bloklangan` : ""}</i></h2>
+      {rows.map((m) => (
+        <form className="row" key={`${m.id}-${m.until?.getTime() ?? 0}`} action={blockAction.bind(null, gid, m.id.toString())}>
+          <span>
+            {m.name}
+            <small className={m.until ? "bad" : undefined}>{m.until ? `Bloklangan: ${when(m.until)} gacha` : "Faol"}</small>
+          </span>
+          {m.until ? (
+            <Submit className="line small" name="do" value="unblock">Blokdan chiqarish</Submit>
+          ) : (
+            <span className="pair">
+              <select name="days" aria-label="Muddat" defaultValue="2">
+                {Object.entries(BLOCKS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+              <Submit className="line bad small" name="do" value="block">Bloklash</Submit>
+            </span>
+          )}
+        </form>
+      ))}
+      {!rows.length && <p className="empty">{find ? "Hech kim topilmadi." : "A'zolar hali yo'q."}</p>}
+    </>
   );
 }
 
