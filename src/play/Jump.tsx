@@ -15,7 +15,8 @@ const TONES: { top: string; mid: string; left: Rgb; right: Rgb; line: string; ar
   { top: "#5b3a8c", mid: "#7450ab", left: [74, 46, 118], right: [48, 29, 82], line: "#ecc46a", art: "rosette" },
 ];
 const DEPTH = 280; // walls fade into the night
-const FLY = 0.42; // seconds in the air
+const FLY = 0.4; // seconds in the air
+const SPIN = 0.8; // the somersault ends at this share of the flight, so the landing is upright
 const PAWN = { w: 40, h: 67 };
 
 interface Anim {
@@ -29,10 +30,16 @@ interface Anim {
   land: number; // seconds since landing
   cam: { x: number; y: number };
   floats: { x: number; y: number; text: string; age: number }[];
+  dust: { x: number; y: number; vx: number; vy: number; age: number }[]; // screen units around a world point
+  ring: { x: number; y: number; r: number; age: number } | null; // a landing in the centre
+  pressed: number; // when the finger came down
+  born: number; // seconds since the next pillar rose
+  side: 1 | -1; // jumping to the right or to the left
+  height: number;
   quiet: number; // seconds without any motion: then the last picture simply stays
   size: string;
 }
-const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [], quiet: 0, size: "" });
+const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [], dust: [], ring: null, pressed: 0, born: 9, side: 1, height: 0, quiet: 0, size: "" });
 
 /** The course grows up-right and up-left on an isometric plane. */
 const iso = (x: number, y: number) => ({ x: (x - y) * 0.866, y: -(x + y) * 0.5 });
@@ -215,6 +222,16 @@ function paintTower(t: Tile, k: number) {
   });
 }
 
+/** A puff of gold dust from under the feet. */
+function puff(s: Anim, x: number, y: number, n: number) {
+  const p = iso(x, y);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.6;
+    const v = 40 + Math.random() * 60;
+    s.dust.push({ x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5 - 30, age: 0 });
+  }
+}
+
 /** The playing field and the bar that fills while you hold. `live` false = input is ignored. */
 function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; onScore: (run: Run) => void; onEnd: (run: Run) => void }) {
   const a = useRef<Anim>(freshAnim(seed));
@@ -227,9 +244,10 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     let pics = art.current;
     if (!pics || pics.k !== k) pics = art.current = { k, pawn: sprite("/play/pawn.svg", PAWN.w * k, PAWN.h * k), towers: new Map(), sky: null, skySize: "" };
     const pawnArt = pics.pawn;
-    if (s.charge >= 0) s.charge = Math.min(MAX_HOLD, s.charge + dt * 1000);
+    if (s.charge >= 0) s.charge = Math.max(0, Math.min(MAX_HOLD, performance.now() - s.pressed));
     if (power.current) power.current.style.transform = `scaleX(${s.charge > 0 ? s.charge / MAX_HOLD : 0})`;
     s.land += dt;
+    s.born += dt;
     if (s.t >= 0) {
       s.t += dt / FLY;
       if (s.t >= 1) {
@@ -240,6 +258,8 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
           haptic.end("error");
         } else {
           haptic.hit(s.how === "center" ? "medium" : "light");
+          puff(s, run.x, run.y, s.how === "center" ? 12 : 7);
+          if (s.how === "center") s.ring = { x: run.x, y: run.y, r: run.course.tile(run.index).r, age: 0 };
           if (s.gained) s.floats.push({ x: run.x, y: run.y, text: `+${s.gained}`, age: 0 });
           onScore(run);
         }
@@ -257,7 +277,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     const ease = 1 - Math.exp(-dt * 5);
     s.cam.x += (aim.x - s.cam.x) * ease;
     s.cam.y += (aim.y - s.cam.y) * ease;
-    const moving = s.charge >= 0 || s.t >= 0 || s.land < 0.2 || (s.fall > 0 && s.fall < 1) || s.floats.length > 0 || Math.hypot(aim.x - s.cam.x, aim.y - s.cam.y) > 0.1;
+    const moving = s.charge >= 0 || s.t >= 0 || s.land < 0.35 || s.born < 0.35 || (s.fall > 0 && s.fall < 1) || s.floats.length > 0 || s.dust.length > 0 || !!s.ring || Math.hypot(aim.x - s.cam.x, aim.y - s.cam.y) > 0.1;
     const size = `${w}x${h}`;
     s.quiet = moving || size !== s.size ? 0 : s.quiet + dt;
     s.size = size;
@@ -272,7 +292,9 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     }
     c.drawImage(pics.sky, 0, 0, w, h);
 
-    const squash = s.charge >= 0 ? Math.min(1, s.charge / 750) : s.land < 0.12 ? Math.sin((s.land / 0.12) * Math.PI) * 0.2 : 0;
+    const squash = s.charge >= 0 ? Math.min(1, s.charge / 500) : s.land < 0.16 ? Math.sin((s.land / 0.16) * Math.PI) * 0.35 : 0;
+    // the pillar under the pawn gives way while the jump is charged and when it lands
+    const sink = (s.charge >= 0 ? squash * 9 : s.land < 0.3 && !s.fall ? Math.sin((s.land / 0.3) * Math.PI) * 6 : 0) * k;
     // the pawn: on its tile, in the air, or falling past the edge
     let px = run.x;
     let py = run.y;
@@ -280,7 +302,7 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     if (s.t >= 0) {
       px = s.from.x + (run.x - s.from.x) * s.t;
       py = s.from.y + (run.y - s.from.y) * s.t;
-      lift = 4 * 92 * s.t * (1 - s.t);
+      lift = 4 * s.height * s.t * (1 - s.t);
     }
     const pawn = at(px, py);
     const pawnDepth = s.fall ? run.x + run.y : Infinity;
@@ -290,14 +312,21 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       if (!s.fall && !lift) {
         c.fillStyle = "rgba(4,7,18,.42)";
         c.beginPath();
-        c.ellipse(pawn.x + 3 * k, pawn.y + 1 * k, 21 * k, 9 * k, 0, 0, Math.PI * 2);
+        c.ellipse(pawn.x + 3 * k, pawn.y + 1 * k + sink, 21 * k, 9 * k, 0, 0, Math.PI * 2);
         c.fill();
       }
-      const drop = s.fall ? 620 * s.fall * s.fall : 0;
+      const drop = s.fall ? 1500 * s.fall * s.fall : 0;
       const pw = PAWN.w * k * (1 + squash * 0.16);
       const ph = PAWN.h * k * (1 - squash * 0.3);
       c.globalAlpha = s.fall ? Math.max(0, 1 - s.fall * 1.6) : 1;
-      c.drawImage(pawnArt, pawn.x - pw / 2, pawn.y + 6 * k - ph - lift * k + drop * k, pw, ph);
+      const spin = s.t >= 0 ? 1 - (1 - Math.min(1, s.t / SPIN)) ** 2 : 0;
+      const angle = s.side * (s.fall ? Math.min(2.6, s.fall * 7) : spin * Math.PI * 2);
+      const footY = pawn.y + 6 * k - lift * k + drop * k + (s.t < 0 && !s.fall ? sink : 0);
+      c.save();
+      c.translate(pawn.x, footY - ph * 0.45);
+      if (angle) c.rotate(angle);
+      c.drawImage(pawnArt, -pw / 2, -ph * 0.55, pw, ph);
+      c.restore();
       c.globalAlpha = 1;
     };
     for (let i = run.index + 1; i >= Math.max(0, run.index - 4); i--) {
@@ -310,8 +339,12 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
       if (!tower) pics.towers.set(kind, (tower = paintTower(t, k)));
       const tw = ((t.round ? t.r * 1.2247 : t.r * 1.732) * k + 1) * 2;
       const th = (t.round ? t.r * 0.7071 : t.r) * k + 1;
+      const rise = i === run.index + 1 && s.born < 0.3 ? Math.min(1, 1 - s.born / 0.3) ** 3 : 0; // the next pillar comes up out of the dark
+      p.y += rise * 70 * k + (i === run.index && s.t < 0 ? sink : 0);
+      c.globalAlpha = 1 - rise;
       c.drawImage(tower, p.x - tw / 2, p.y - th, tw, th * 2 + DEPTH * k);
-      if (i === run.index + 1 && s.t < 0) {
+      c.globalAlpha = 1;
+      if (i === run.index + 1 && s.t < 0 && !rise) {
         c.strokeStyle = "#ffe29a";
         c.lineWidth = 3 * k;
         c.beginPath();
@@ -319,7 +352,27 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
         c.stroke();
       }
     }
+    if (s.ring && (s.ring.age += dt) < 0.45) {
+      const p = at(s.ring.x, s.ring.y);
+      const u = s.ring.age / 0.45;
+      c.strokeStyle = "#ffe29a";
+      c.lineWidth = 3 * k * (1 - u);
+      c.globalAlpha = 1 - u;
+      c.beginPath();
+      c.ellipse(p.x, p.y, s.ring.r * (0.3 + u) * 1.1 * k, s.ring.r * (0.3 + u) * 0.64 * k, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.globalAlpha = 1;
+    } else s.ring = null;
     if (!drawn) paint();
+    s.dust = s.dust.filter((d) => (d.age += dt) < 0.45);
+    c.fillStyle = "#f3dca6";
+    for (const d of s.dust) {
+      const u = d.age / 0.45;
+      c.globalAlpha = (1 - u) * 0.8;
+      const size = (3.4 - 2 * u) * k;
+      c.fillRect(w / 2 + (d.x + d.vx * d.age - s.cam.x) * k - size / 2, h * 0.6 + (d.y + d.vy * d.age + 130 * d.age * d.age - s.cam.y) * k - size / 2, size, size);
+    }
+    c.globalAlpha = 1;
     s.floats = s.floats.filter((f) => (f.age += dt) < 0.8);
     if (!s.floats.length) return;
     c.textAlign = "center";
@@ -338,17 +391,22 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     if (!live || s.t >= 0 || s.run.dead || s.charge >= 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     s.charge = 0;
+    s.pressed = e.timeStamp;
   };
-  const up = () => {
+  const up = (e: ReactPointerEvent) => {
     const s = a.current;
     if (s.charge < 0) return;
-    const ms = Math.round(s.charge);
+    const ms = Math.round(Math.max(0, Math.min(MAX_HOLD, e.timeStamp - s.pressed))); // the finger's own time, not the time of the last frame
     s.charge = -1;
     if (!live || ms * SPEED < 6) return; // an accidental touch is not a jump
     s.from = { x: s.run.x, y: s.run.y };
+    s.side = s.run.course.tile(s.run.index + 1).x > s.run.course.tile(s.run.index).x ? 1 : -1;
+    s.height = 34 + ms * SPEED * 0.38;
+    puff(s, s.run.x, s.run.y, 6);
     const r = s.run.jump(ms);
     s.how = r.how;
     s.gained = r.gained;
+    if (r.gained) s.born = 0.1 - FLY; // the pillar after that one starts to rise just before the landing
     s.t = 0;
   };
   return (
@@ -384,7 +442,7 @@ export function JumpSolo({ onExit, onDuel, best }: { onExit: () => void; onDuel:
     <main className="arcade dusk">
       <Field key={seed} seed={seed} live={!over} onScore={(r) => setScore(r.score)} onEnd={end} />
       <Back onBack={onExit} />
-      {!over && <div className="hud"><b>{score}</b>{top > 0 && <span>Rekord {top}</span>}</div>}
+      {!over && <div className="hud"><b key={score} className="pop">{score}</b>{top > 0 && <span>Rekord {top}</span>}</div>}
       {!over && !score && <p className="tip">Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi.</p>}
       {over && (
         <section className="over-field">

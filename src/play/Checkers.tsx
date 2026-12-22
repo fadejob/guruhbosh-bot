@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
 import { api, me, myName } from "./api";
 import { BoardArt, Crest, Disc, Hourglass } from "./Art";
@@ -6,13 +6,20 @@ import type { TableProps } from "./Room";
 import { haptic } from "./tg";
 import { Back, Button, Finale, NIGHT, Plate, Seconds, attempt, newRunId, toast, useTint } from "./ui";
 
+const HOP = 210; // ms for one square-to-square leap
+const same = (a: Board, b: Board) => a.every((p, i) => p === b[i]);
+
 /** Board you tap: choose a piece, then each landing square. Pieces keep their identity, so moves slide. */
 function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: Move[]; last: Move | null; flip: boolean; onMove: (m: Move) => void }) {
   const [path, setPath] = useState<number[]>([]);
-  const ids = useRef<{ board: Board; at: Map<number, number>; next: number } | null>(null);
+  const ids = useRef<{ board: Board; at: Map<number, number>; next: number; gone: { i: number; piece: number; id: number; wait: number }[] } | null>(null);
+  const cells = useRef<HTMLDivElement>(null);
+  const leap = useRef<{ id: number; path: number[] } | null>(null); // the move to act out after the next paint
+  const walked = useRef(0); // squares of our own move that were already shown while tapping
   useMemo(() => {
     const old = ids.current;
     if (old?.board === board) return;
+    if (old && same(old.board, board)) return void (old.board = board); // the server confirmed what is already shown
     const at = new Map<number, number>();
     let next = old?.next ?? 1;
     board.forEach((p, i) => {
@@ -20,9 +27,33 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
       const from = last && last.path[last.path.length - 1] === i ? last.path[0] : i;
       at.set(i, old?.at.get(from) ?? next++);
     });
-    ids.current = { board, at, next };
+    const moved = old && last && old.at.has(last.path[0]) && at.get(last.path[last.path.length - 1]) === old.at.get(last.path[0]);
+    const path = moved ? last.path.slice(walked.current) : [];
+    leap.current = path.length > 1 ? { id: old!.at.get(last!.path[0])!, path } : null;
+    const gone = moved ? last.captured.filter((x) => old.board[x]).map((x, n) => ({ i: x, piece: old.board[x], id: old.at.get(x)!, wait: Math.max(0, n - walked.current + 0.5) * HOP })) : [];
+    walked.current = 0;
+    ids.current = { board, at, next, gone };
   }, [board, last]);
   useEffect(() => setPath([]), [board]);
+  // the piece leaps along its path, square by square; only transforms move, so any phone keeps up
+  useLayoutEffect(() => {
+    const go = leap.current;
+    leap.current = null;
+    const el = go && cells.current?.querySelector<HTMLElement>(`[data-id="${go.id}"]`);
+    if (!go || !el?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const spot = (i: number) => {
+      const k = flip ? 63 - i : i;
+      return [(k & 7) * 100, (k >> 3) * 100];
+    };
+    const frames: Keyframe[] = go.path.flatMap((i, n) => {
+      const [x, y] = spot(i);
+      const here = { transform: `translate(${x}%, ${y}%) scale(1)`, easing: "ease-out" };
+      if (n === go.path.length - 1) return [here];
+      const [x2, y2] = spot(go.path[n + 1]);
+      return [here, { transform: `translate(${(x + x2) / 2}%, ${(y + y2) / 2 - 22}%) scale(1.16)`, easing: "ease-in" }];
+    });
+    el.animate(frames, { duration: HOP * (go.path.length - 1) });
+  }, [board, flip]);
 
   const fits = moves.filter((m) => path.every((x, i) => m.path[i] === x));
   const steps = new Set(path.length ? fits.map((m) => m.path[path.length]) : []);
@@ -34,6 +65,7 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
       const done = left.find((m) => m.path.length === now.length);
       haptic.hit(done?.captured.length ? "medium" : "light");
       if (done) {
+        walked.current = now.length - 2;
         setPath([]);
         onMove(done);
       } else setPath(now);
@@ -45,7 +77,7 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
   const show = (i: number) => (flip ? 63 - i : i);
   const here = path[path.length - 1];
   return (
-    <div className="stage"><div className="draughts"><div className="cells">
+    <div className="stage"><div className="draughts"><div className="cells" ref={cells}>
       {Array.from({ length: 64 }, (_, k) => {
         const i = show(k);
         const dark = ((i >> 3) + (i & 7)) % 2 === 1;
@@ -55,10 +87,14 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
         const moving = i === path[0];
         const k = show(moving && here !== undefined ? here : i);
         return (
-          <span key={id} className={`piece ${moving ? "held" : ""} ${!path.length && starts.has(i) && moves[0].captured.length ? "must" : ""}`} style={{ transform: `translate(${(k & 7) * 100}%, ${(k >> 3) * 100}%)`, zIndex: moving ? 20 : (k >> 3) + 1 }}>
+          <span key={id} data-id={id} className={`piece ${moving ? "held" : ""} ${!path.length && starts.has(i) && moves[0].captured.length ? "must" : ""}`} style={{ transform: `translate(${(k & 7) * 100}%, ${(k >> 3) * 100}%)`, zIndex: moving || last?.path[last.path.length - 1] === i ? 20 : (k >> 3) + 1, "--row": k >> 3 } as CSSProperties}>
             <Disc side={board[i] > 0 ? "white" : "black"} king={Math.abs(board[i]) === 2} />
           </span>
         );
+      })}
+      {ids.current!.gone.map(({ i, piece, id, wait }) => {
+        const k = show(i);
+        return <span key={id} className="piece gone" style={{ transform: `translate(${(k & 7) * 100}%, ${(k >> 3) * 100}%)`, "--wait": `${wait}ms` } as CSSProperties}><Disc side={piece > 0 ? "white" : "black"} king={Math.abs(piece) === 2} /></span>;
       })}
     </div></div></div>
   );
@@ -72,7 +108,7 @@ function Player({ id, name, title = name, taken, active, note, gold = false }: {
     <div className={`player ${active ? "on" : ""}`}>
       <Crest gold={gold}><Plate id={id} name={name} size={44} /></Crest>
       <b>{title}</b>
-      <small>{taken > 0 ? `${taken} ta dona oldi` : note}</small>
+      <small key={taken} className="pop">{taken > 0 ? `${taken} ta dona oldi` : note}</small>
     </div>
   );
 }
@@ -185,7 +221,7 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
       timer = window.setTimeout(() => {
         haptic.hit(m.captured.length ? "medium" : "light");
         go(m);
-      }, Math.max(0, 300 - (Date.now() - began))); // lets your own piece finish sliding first
+      }, Math.max(0, HOP + 160 - (Date.now() - began))); // lets your own piece finish sliding first
     });
     return () => {
       live = false;
@@ -207,7 +243,7 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
         <div className="clock"><Hourglass /><small>{(log.current.length >> 1) + 1}-yurish</small></div>
         <Player id="bot" name="Kompyuter" taken={12 - left(g.mySide)} active={!myTurn && result === null} note={`${["Oson", "O'rta", "Qiyin"][level]} daraja`} />
       </div>
-      <BoardView board={g.pos.board} moves={moves} last={g.last} flip={g.mySide === -1} onMove={go} />
+      <BoardView key={g.run} board={g.pos.board} moves={moves} last={g.last} flip={g.mySide === -1} onMove={go} />
       <Call must={!!moves[0]?.captured.length}>{result !== null ? "" : myTurn ? "Navbat sizda" : "Kompyuter o'ylayapti"}</Call>
       {result !== null && (
         <Finale kind="wood" art={<BoardArt />} title={result === 0 ? "Durang" : result === g.mySide ? "Yutdingiz" : "Kompyuter yutdi"} note={`Sizda ${left(g.mySide)} ta, kompyuterda ${left(other)} ta dona qoldi.`} gain={gain ?? 0} actions={

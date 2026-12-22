@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { verifyInitData, readToken, signToken } from "../src/modules/arcade/auth";
 import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
 import { advance, applyMove, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
-import { CENTER, Course, Run, SPEED, duel, replay } from "../src/modules/arcade/rules/jump";
+import { CENTER, Course, MAX_HOLD, Run, SPEED, duel, replay } from "../src/modules/arcade/rules/jump";
+import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
+import { withBots } from "../src/modules/arcade/rules/types";
 import { mafia, mafiaCount, type MafiaState } from "../src/modules/arcade/rules/mafia";
 import type { Seat } from "../src/modules/arcade/rules/types";
 import { canPlay, cardPoints, fullDeck, uno, type UnoState } from "../src/modules/arcade/rules/uno";
@@ -177,12 +179,12 @@ describe("jump", () => {
         const [a, b] = [c.tile(i - 1), c.tile(i)];
         const gap = Math.hypot(b.x - a.x, b.y - a.y);
         expect(gap).toBeGreaterThan(a.r + b.r);
-        expect((gap + a.r) / SPEED).toBeLessThan(1100);
+        expect((gap + a.r) / SPEED).toBeLessThan(MAX_HOLD);
         expect((b.r * CENTER) / SPEED).toBeGreaterThan(12); // the centre is at least two frames wide
       }
     }
   });
-  it("too short a jump falls", () => expect(new Run(5).jump(170).how).toBe("fall"));
+  it("too short a jump falls", () => expect(new Run(5).jump(116).how).toBe("fall"));
   it("duel: best score wins", () => {
     const s = duel.start(seats(2), 0);
     duel.act(s, "1", { type: "run", holds: perfect(s.seed, 5).holds, done: true }, 0);
@@ -192,13 +194,70 @@ describe("jump", () => {
   });
 });
 
+describe("table tennis", () => {
+  const top = (y: number, legs: ReturnType<typeof serveLegs>) => {
+    const l = legs.find((x) => y >= x.from && y <= x.to)!;
+    return legHeight(l, (y - l.from) / (l.to - l.from));
+  };
+  it("two serves each, one each from 10:10", () => {
+    expect([0, 1, 2, 3, 4].map((n) => youServe(n, 0))).toEqual([true, true, false, false, true]);
+    expect([youServe(10, 9), youServe(10, 10), youServe(11, 10), youServe(11, 11)]).toEqual([false, true, false, true]);
+  });
+  it("goes to 11 with a lead of two", () => {
+    expect([isOver(11, 9), isOver(11, 10), isOver(12, 10), isOver(7, 0)]).toEqual([true, false, true, false]);
+  });
+  it("a serve bounces once on each half and clears the net", () => {
+    const legs = serveLegs(0.2, 0.8);
+    expect(legs.map((l) => l.to)).toEqual([0.2, 0.74, 1]);
+    expect(legs[0].z1 + legs[1].z1).toBe(0);
+    expect(top(0.5, legs)).toBeGreaterThan(NET);
+  });
+  it("every return clears the net, bounces once and stays playable", () => {
+    let z = serveLegs(0.2, 0.8)[2].z1;
+    for (const power of [0.8, 1, 1.45, 1.45, 1.45, 0.95, 1.07, 0.8, 1.45]) {
+      const legs = strokeLegs(z, 0.8, power);
+      expect(legs).toHaveLength(2);
+      expect(top(0.5, legs)).toBeGreaterThan(NET);
+      z = legs[1].z1;
+      expect(z).toBeGreaterThan(0.08);
+      expect(z).toBeLessThan(0.5);
+    }
+  });
+  it("the ball moves without jumps and never speeds up after a bounce", () => {
+    const legs = strokeLegs(0.2, 0.8, 1);
+    let was = ballAt(legs, 0);
+    for (let t = 0.005; t < flightTime(legs) + 0.3; t += 0.005) {
+      const now = ballAt(legs, t);
+      expect(Math.abs(now.y - was.y)).toBeLessThan(0.0075);
+      expect(Math.abs(now.z - was.z)).toBeLessThan(0.03);
+      was = now;
+    }
+    expect((legs[1].to - legs[1].from) / legs[1].t).toBeLessThan((legs[0].to - legs[0].from) / legs[0].t);
+  });
+});
+
+describe("computer players", () => {
+  const people = seats(2);
+  it("the same call gives the same seats on the phone and the server", () => {
+    expect(withBots(people, 3, 8)).toEqual(withBots(people, 3, 8));
+    expect(withBots(withBots(people, 1, 8), 3, 8)).toEqual(withBots(people, 3, 8));
+  });
+  it("keeps people, unique names and the limit", () => {
+    const full = withBots(people, 99, 8);
+    expect(full).toHaveLength(8);
+    expect(new Set(full.map((s) => s.name)).size).toBe(8);
+    expect(withBots(full, 0, 8)).toEqual(people);
+    expect(withBots(people, -1, 8)).toEqual(people);
+  });
+});
+
 describe("points and sign-in", () => {
   it("points", () => {
     expect(roomPoints("uno", true, false, 4, 4)).toBe(30);
     expect(roomPoints("uno", true, false, 4, 1)).toBe(8);
     expect(roomPoints("mafia", false, false, 7, 5)).toBe(5);
-    expect(judgeSolo("pong", { level: 2, mine: 7, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 10 });
-    expect(() => judgeSolo("pong", { level: 2, mine: 7, his: 6, rally: 9, ms: 60_000 })).toThrow();
+    expect(judgeSolo("pong", { level: 2, mine: 11, his: 3, rally: 9, ms: 60_000 })).toEqual({ score: 9, won: true, points: 10 });
+    expect(() => judgeSolo("pong", { level: 2, mine: 11, his: 10, rally: 9, ms: 60_000 })).toThrow();
     expect(() => judgeSolo("checkers_ai", { level: 1, side: 1, moves: [[0, 1]] })).toThrow();
   });
   it("accepts only data signed by Telegram", () => {

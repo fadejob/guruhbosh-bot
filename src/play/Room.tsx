@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
+import { withBots } from "@/modules/arcade/rules/types";
 import { api, me, useRoom, type RoomView } from "./api";
 import { Art, BoardArt } from "./Art";
 import { CardFace, Fan } from "./Card";
@@ -20,8 +21,8 @@ export interface TableProps {
 }
 const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli" };
 const RULES: Record<string, string> = {
-  uno: "Rangi yoki belgisi mos kartani tashlang. Bitta karta qolganda UNO deng.",
-  mafia: "Tunda mafiya bittasini tanlaydi, kunduzi hamma ovoz beradi. Odam yetmasa, o'rnini kompyuter to'ldiradi.",
+  uno: "Rangi yoki belgisi mos kartani tashlang. Kartasi birinchi tugagan yutadi.",
+  mafia: "Tunda mafiya ishlaydi, kunduzi hamma ovoz berib, uni topadi.",
   checkers: "Urish majburiy, damka uzoqqa yuradi. Har yurishga 1 daqiqa.",
   duel: "Hammaga bir xil yo'l, 60 soniya. Kim ko'p ball yig'sa, o'sha yutadi.",
 };
@@ -78,30 +79,54 @@ function invite(room: RoomView) {
 function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void }) {
   useTint(TINT[room.type]);
   const host = room.host === me();
-  const bots = room.seats.filter((s) => s.bot).length;
-  const enough = room.bots || room.seats.length >= room.min;
-  const free = Math.min(room.max, Math.ceil((room.seats.length + 1) / 4) * 4) - room.seats.length;
+  /** the number of computer players just tapped: shown at once, the server gets only the latest number */
+  const [want, setWant] = useState<number | null>(null);
+  const next = useRef<number | null>(null);
+  const sending = useRef(false);
+  const seats = want === null ? room.seats : withBots(room.seats, want, room.max);
+  const bots = seats.filter((s) => s.bot).length;
+  const addBots = async (d: 1 | -1) => {
+    haptic.tap();
+    const n = (next.current ?? bots) + d; // fast taps all count, also before the screen is drawn again
+    if (n < 0 || room.seats.filter((s) => !s.bot).length + n > room.max) return;
+    next.current = n;
+    setWant(n);
+    if (sending.current) return;
+    sending.current = true;
+    while (next.current !== null) {
+      const now: number = next.current;
+      if (!(await attempt(act({ type: "bots", bots: now }))) || next.current === now) next.current = null;
+    }
+    sending.current = false;
+    setWant(null);
+  };
+  const begin = () => {
+    next.current = null; // the start carries the number itself
+    return attempt(act({ type: "start", bots }));
+  };
+  const enough = room.bots || seats.length >= room.min;
+  const free = Math.min(room.max, Math.ceil((seats.length + 1) / 4) * 4) - seats.length;
   return (
     <main className={`setup lobby ${room.type}`}>
       <Back onBack={exit} />
       <div className="lobby-art">{room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
-      <h1>{room.seats.length > 1 ? `Stolda ${room.seats.length} kishi` : TITLE[room.type]}</h1>
+      <h1>{seats.length > 1 ? `Stolda ${seats.length} kishi` : TITLE[room.type]}</h1>
       <p className="how">{RULES[room.type]}</p>
       <ul className="seats">
-        {room.seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={54} /><span>{s.id === me() ? "Siz" : s.name}</span></li>)}
+        {seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={54} /><span>{s.id === me() ? "Siz" : s.name}</span></li>)}
         {Array.from({ length: Math.max(0, free) }, (_, i) => <li key={`free${i}`}><button className="slot" onClick={() => void invite(room)} aria-label="Do'stni chaqirish"><Icon name="plus" size={20} /></button></li>)}
       </ul>
       <footer>
         {host && room.bots && (
           <div className="stepper">
             <span>Kompyuter o'yinchilar</span>
-            <button disabled={!bots} onClick={() => attempt(act({ type: "unbot" }))} aria-label="Kamaytirish"><Icon name="minus" /></button>
+            <button disabled={!bots} onClick={() => void addBots(-1)} aria-label="Kamaytirish"><Icon name="minus" /></button>
             <b>{bots}</b>
-            <button disabled={room.seats.length >= room.max} onClick={() => attempt(act({ type: "bot" }))} aria-label="Ko'paytirish"><Icon name="plus" /></button>
+            <button disabled={seats.length >= room.max} onClick={() => void addBots(1)} aria-label="Ko'paytirish"><Icon name="plus" /></button>
           </div>
         )}
         {host ? (
-          <Button disabled={!enough} onClick={() => attempt(act({ type: "start" }))}>{enough ? "Boshlash" : "O'yinchi kutilmoqda"}</Button>
+          <Button disabled={!enough} onClick={begin}>{enough ? "Boshlash" : "O'yinchi kutilmoqda"}</Button>
         ) : (
           <p className="wait">{room.seats.find((s) => s.id === room.host)?.name} boshlashini kutyapmiz</p>
         )}
@@ -146,7 +171,7 @@ function Result({ room, act, exit }: { room: RoomView; act: Act; exit: () => voi
   );
   if (kind === "mafia")
     return (
-      <Finale kind="paper" title={g.won === "mafia" ? "Mafiya yutdi" : "Shahar yutdi"} note={g.won === "mafia" ? "Shahar mafiyani topa olmadi" : "Mafiya fosh bo'ldi"} gain={mine} actions={actions}>
+      <Finale kind="paper" title={g.won === "mafia" ? "Mafiya yutdi" : "Shahar yutdi"} gain={mine} actions={actions}>
         <ol className="rank">
           {g.seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={32} /><b>{s.id === me() ? "Siz" : s.name}</b>{s.role && <small className={s.role === "mafia" ? "bad" : ""}>{ROLE[s.role].name}</small>}</li>)}
         </ol>

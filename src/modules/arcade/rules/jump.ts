@@ -13,9 +13,9 @@ export interface Tile {
 }
 export type Landing = "center" | "edge" | "stay" | "fall";
 
-export const SPEED = 0.3; // world units per ms of holding
-export const MAX_HOLD = 1_100;
-export const CENTER = 0.26; // share of the radius that counts as the centre
+export const SPEED = 0.44; // world units per ms of holding
+export const MAX_HOLD = 750;
+export const CENTER = 0.28; // share of the radius that counts as the centre
 
 /** mulberry32 */
 function rng(seed: number) {

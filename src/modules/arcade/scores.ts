@@ -4,6 +4,7 @@ import { localMidnight } from "../scheduler/plan";
 import { PlayError, type Me } from "./auth";
 import { advance, legalMoves, newPosition, outcome, sameMove } from "./rules/checkers";
 import { replay } from "./rules/jump";
+import { isOver } from "./rules/pong";
 import type { AnyGame, RoomGame } from "./rules/types";
 
 export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai"];
@@ -37,8 +38,7 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
   }
   if (game === "pong") {
     const [mine, his, rally, ms] = [p.mine, p.his, p.rally, p.ms].map((x) => Math.floor(Number(x)));
-    const over = Math.max(mine, his) >= 7 && Math.abs(mine - his) >= 2 && Math.min(mine, his) >= 0;
-    if (!over || !(rally >= 0) || rally > ms / 350) throw new PlayError("Noto'g'ri natija");
+    if (!isOver(mine, his) || !(Math.min(mine, his) >= 0) || !(rally >= 0) || rally > ms / 350) throw new PlayError("Noto'g'ri natija");
     const won = mine > his;
     return { score: rally, won, points: won ? LEVEL_POINTS[level] : 1 };
   }

@@ -27,18 +27,18 @@ interface View {
 }
 
 export const ROLE: Record<Role, { name: string; task: string }> = {
-  mafia: { name: "Mafiya", task: "Tunda sheriklaringiz bilan bittasini tanlang, kunduzi o'zingizni bildirmang." },
-  doctor: { name: "Doktor", task: "Har tun bir kishini himoya qiling. Bir odamni ketma-ket ikki marta bo'lmaydi." },
-  detective: { name: "Detektiv", task: "Har tun bir kishini tekshirib, mafiyami yoki yo'qmi bilib olasiz." },
-  citizen: { name: "Fuqaro", task: "Kunduzi gapga quloq soling va mafiyani ovoz bilan chiqaring." },
+  mafia: { name: "Mafiya", task: "Tunda bir kishini tanlang. Kunduzi o'zingizni bildirmang." },
+  doctor: { name: "Doktor", task: "Har tun bir kishini mafiyadan saqlang." },
+  detective: { name: "Detektiv", task: "Har tun bir kishini tekshiring: mafiyami yoki yo'qmi." },
+  citizen: { name: "Fuqaro", task: "Mafiyani toping va unga ovoz bering." },
 };
 const PICKED: Record<Role, string> = { mafia: "nishon", doctor: "himoyada", detective: "tekshiriladi", citizen: "" };
 
 function nightLine(g: View, watching: boolean): string {
   if (watching) return "Tomosha qilyapsiz";
-  if (g.dead) return "Siz o'yindan chiqdingiz, davomini kuzating";
-  if (!g.targets.length) return g.role === "mafia" ? "Birinchi tun: sheriklaringiz bilan tanishing" : "Shahar uxlayapti";
-  return { mafia: "Kimni olib tashlaymiz?", doctor: "Kimni himoya qilasiz?", detective: g.picks[me()] ? "Natija tongda" : "Kimni tekshirasiz?", citizen: "" }[g.role!];
+  if (g.dead) return "Siz o'yindan chiqdingiz";
+  if (!g.targets.length) return g.role === "mafia" ? "Bu tun hech kimga tegilmaydi" : "Hamma uxlayapti";
+  return { mafia: "Kimni o'ldiramiz?", doctor: "Kimni saqlaysiz?", detective: g.picks[me()] ? "Natija ertalab" : "Kimni tekshirasiz?", citizen: "" }[g.role!];
 }
 
 export function MafiaTable({ room, act, exit, watching }: TableProps) {
@@ -75,27 +75,32 @@ export function MafiaTable({ room, act, exit, watching }: TableProps) {
   };
   const roleLink = role && <button className="role-link" onClick={() => setSeen(false)}>Rolim: {ROLE[role].name}</button>;
 
+  const splash = (night || g.phase === "day" || g.phase === "vote") && <div key={step} className={`splash ${g.phase}`} aria-hidden><i /><b>{night ? `${g.day}-tun` : g.phase === "day" ? `${g.day}-kun` : "Ovoz berish"}</b></div>;
+
   if (g.phase === "day" || g.phase === "end")
     return (
       <main className="mafia-table paper">
         <Back onBack={exit} />
-        <div className="masthead"><span>Shahar xabarlari</span><span>{g.phase === "end" ? "maxsus son" : <>{g.day}-kun, <Seconds deadline={g.deadline} words /></>}</span></div>
+        {splash}
+        {g.phase === "day" && <div className="masthead"><span>{g.day}-kun: muhokama</span><span><Seconds deadline={g.deadline} words /></span></div>}
         <Headline g={g} name={name} />
         {roleLink}
-        <Chat lines={g.chat} seats={g.seats} />
-        {canTalk && <SayBox placeholder="Fikringizni yozing" onSend={(text) => attempt(act({ type: "chat", text }))} />}
-        {!watching && !g.dead && g.phase === "day" && <Button disabled={g.iReady} onClick={() => attempt(act({ type: "ready" }))}>{g.iReady ? `Tayyor: ${g.ready} kishi` : "Ovoz berishga tayyorman"}</Button>}
+        <Chat lines={g.chat.filter((c) => c.who)} seats={g.seats} />
+        {canTalk && <SayBox placeholder="Kim shubhali?" onSend={(text) => attempt(act({ type: "chat", text }))} />}
+        {!watching && !g.dead && g.phase === "day" && <Button disabled={g.iReady} onClick={() => attempt(act({ type: "ready" }))}>{g.iReady ? `Boshqalar kutilmoqda: ${g.ready}/${g.seats.filter((s) => !s.dead).length}` : "Ovoz berishga o'tish"}</Button>}
       </main>
     );
 
   const verdict = g.phase === "verdict";
+  const gone = verdict && g.news?.kind === "hanged" ? g.seats.find((s) => s.id === g.news!.id) : undefined;
   const voted = Object.keys(picks).length;
   const living = g.seats.filter((s) => !s.dead).length;
-  const title = night ? `${g.day}-tun` : !verdict ? "Kimni chiqaramiz?" : g.news?.kind === "hanged" ? `${name(g.news.id!)} chiqib ketdi` : "Hech kim chiqmadi";
-  const line = night ? nightLine(g, watching) : verdict ? "Ovozlar sanaldi" : `${voted} kishi ovoz berdi, ${Math.max(0, living - voted)} kishi qoldi`;
+  const title = night ? `${g.day}-tun` : !verdict ? "Kimni chiqaramiz?" : g.news?.kind === "hanged" ? `${name(g.news.id!)} chiqarildi` : "Hech kim chiqmadi";
+  const line = night ? nightLine(g, watching) : verdict ? (gone?.role ? `U ${ROLE[gone.role].name.toLowerCase()} edi` : "") : `Ovoz berdi: ${voted}/${living}`;
   return (
     <main className={`mafia-table ${night ? "night" : "paper"}`}>
       <Back onBack={exit} />
+      {splash}
       <header className="count-head">
         <h1>{title}</h1>
         {night && <i className="moon" />}
@@ -110,10 +115,10 @@ export function MafiaTable({ room, act, exit, watching }: TableProps) {
           const check = g.checks.find((c) => c.id === s.id);
           const voters = Object.entries(picks).filter(([, t]) => t === s.id).map(([v]) => v);
           const on = mine === s.id;
-          const note = s.dead ? (s.role ? `${ROLE[s.role].name}, o'yindan chiqdi` : "o'yindan chiqdi") : on && night && g.role ? PICKED[g.role] : check ? (check.mafia ? "mafiya" : "toza") : s.role && s.id !== id ? ROLE[s.role].name : "";
+          const note = s.dead ? (s.role ? ROLE[s.role].name : "chiqdi") : on && night && g.role ? PICKED[g.role] : check ? (check.mafia ? "mafiya" : "toza") : s.role && s.id !== id ? ROLE[s.role].name : "";
           return (
             <li key={s.id}>
-              <button disabled={!can} aria-pressed={on} className={`${s.dead ? "dead" : ""} ${on ? "picked" : ""}`} onClick={() => tap(s.id)}>
+              <button disabled={!can} aria-pressed={on} className={`${s.dead ? "dead" : ""} ${on ? "picked" : ""} ${gone?.id === s.id ? "out" : ""}`} onClick={() => tap(s.id)}>
                 <Plate id={s.id} name={s.name} size={32} />
                 <b>{s.id === id ? "Siz" : s.name}</b>
                 {note && <small className={check?.mafia ? "bad" : ""}>{note}</small>}
@@ -126,7 +131,7 @@ export function MafiaTable({ room, act, exit, watching }: TableProps) {
       {night && g.role === "mafia" && !g.dead && <Chat lines={g.chat.filter((c) => c.mafia)} seats={g.seats} small />}
       {canTalk && night && <SayBox placeholder="Sheriklarga yozing" onSend={(text) => attempt(act({ type: "chat", text }))} />}
       {night && g.role === "detective" && !g.dead && g.targets.length > 0 && !locked && <Button kind="red" disabled={!choice} onClick={() => (choice ? confirm(choice) : undefined)}>Tekshirish</Button>}
-      {!watching && !g.dead && g.phase === "vote" && <Button kind="line" onClick={() => confirm("")}>{mine === "" ? "Hech kimni tanlamadingiz" : "Hech kimni"}</Button>}
+      {!watching && !g.dead && g.phase === "vote" && <Button kind="line" onClick={() => confirm("")}>{mine === "" ? "Tanlandi: hech kim" : "Hech kim"}</Button>}
     </main>
   );
 }
@@ -151,11 +156,11 @@ function Headline({ g, name }: { g: View; name: (id: string) => string }) {
   const found = g.checks.at(-1);
   return (
     <div className="headline">
-      <h1>{lost ? `Tunda ${name(lost)} o'ldirildi` : g.day === 1 ? "Birinchi tun tinch o'tdi" : "Bu tunda hech kim o'lmadi"}</h1>
+      <h1>{lost ? `${name(lost)} o'ldirildi` : "Hech kim o'lmadi"}</h1>
       {lost && <img className="ink" src="/play/tombstone.svg" alt="" />}
       <p>
         {role ? `U ${ROLE[role].name.toLowerCase()} edi. ` : ""}
-        {found && !g.dead ? `Tekshiruvingiz: ${name(found.id)} ${found.mafia ? "mafiya" : "toza"}.` : `Shaharda ${g.mafiaLeft} mafiya qoldi.`}
+        {found && !g.dead ? `${name(found.id)}: ${found.mafia ? "mafiya!" : "mafiya emas"}` : `Mafiya qoldi: ${g.mafiaLeft}`}
       </p>
     </div>
   );

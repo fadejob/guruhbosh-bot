@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { GOAL, ballAt, flightTime, isOver, serveLegs, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { api } from "./api";
 import { Rackets } from "./Art";
 import { haptic } from "./tg";
@@ -6,15 +7,11 @@ import { Back, Button, Finale, Levels, attempt, layer, newRunId, sprite, toast, 
 
 /** Table: x from -1 to 1, y from 0 (you) to 1 (computer), h = height over the table. */
 interface Shot {
+  legs: Leg[];
   t: number;
-  t1: number; // hit to bounce
-  t2: number; // bounce to the receiver's racket
+  arrive: number; // when the ball reaches the receiver's end
   x0: number;
-  xb: number;
-  x1: number;
-  h0: number;
-  arc1: number;
-  arc2: number;
+  x1: number; // where it gets there; the ball never turns on its way
   up: boolean; // flies towards the computer
   missed: boolean;
 }
@@ -33,6 +30,8 @@ interface State {
   tx: number;
   ty: number;
   ax: number; // computer's racket
+  pz: number; // height of both rackets
+  az: number;
   aim: number;
   swing: number;
   aswing: number;
@@ -45,9 +44,10 @@ const LEVELS = [
   { speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
 ];
 const REACH = 0.27;
-const GOAL = 7;
+const HAND = 0.2; // height of the ball in the server's hand
+const TOSS = 0.5; // seconds from throwing the ball up to striking it on its way down
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, vy: 0, tx: 0, ty: 0, ax: 0, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
+const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, vy: 0, tx: 0, ty: 0, ax: 0, pz: 0.1, az: 0.13, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
 
 type Point = { x: number; y: number };
 interface Scene {
@@ -128,12 +128,16 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
   const [end, setEnd] = useState<{ won: boolean; rally: number; points?: number; best?: number; record?: boolean } | null>(null);
   const st = useRef<State>(fresh());
 
-  const hit = (s: State, up: boolean, x0: number, target: number, power: number) => {
-    const L = LEVELS[level];
-    const pace = (L.pace * Math.max(0.72, 1 - s.hits * 0.012)) / power;
-    s.shot = { t: 0, t1: 0.46 * pace, t2: 0.34 * pace, x0, xb: x0 + (target - x0) * 0.62, x1: target, h0: 0.16, arc1: 0.2 / power, arc2: 0.3, up, missed: false };
+  const send = (s: State, up: boolean, legs: Leg[], x0: number, x1: number) => {
+    s.shot = { legs, t: 0, arrive: flightTime(legs), x0, x1, up, missed: false };
     s.hits++;
-    if (up) s.aim = target + (Math.random() * 2 - 1) * L.slip * (1 + s.hits * 0.02);
+    const L = LEVELS[level];
+    if (up) s.aim = x1 + (Math.random() * 2 - 1) * L.slip * (1 + s.hits * 0.02);
+  };
+  const pace = (s: State) => 0.8 * LEVELS[level].pace * Math.max(0.72, 1 - s.hits * 0.012);
+  const ballOf = (f: Shot, t = f.t) => {
+    const p = ballAt(f.legs, t);
+    return { x: f.x0 + (f.x1 - f.x0) * p.y, y: f.up ? p.y : 1 - p.y, z: p.z };
   };
   const point = (s: State, mine: boolean) => {
     if (mine) s.mine++;
@@ -145,7 +149,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     haptic.end(mine ? "success" : "error");
     setScore([s.mine, s.his]);
     setRally(0);
-    if (Math.max(s.mine, s.his) >= GOAL && Math.abs(s.mine - s.his) >= 2) {
+    if (isOver(s.mine, s.his)) {
       s.over = true;
       setPhase("over");
       setEnd({ won: s.mine > s.his, rally: s.best });
@@ -171,13 +175,14 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       s.swing += dt;
       s.aswing += dt;
       const goal = s.shot?.up ? s.aim : 0;
-      s.ax += clamp(goal - s.ax, -L.speed * dt, L.speed * dt);
+      s.ax += clamp((goal - s.ax) * Math.min(1, dt * 14), -L.speed * dt, L.speed * dt);
       if (!s.shot) {
         s.pause -= dt;
         if (s.pause <= 0) {
-          const mineServes = Math.floor((s.mine + s.his) / 2) % 2 === 0;
-          if (mineServes) hit(s, true, s.px, clamp(s.px * -0.5, -0.6, 0.6), 0.9);
-          else hit(s, false, s.ax, (Math.random() * 2 - 1) * 0.5, 0.9);
+          const mineServes = youServe(s.mine, s.his);
+          const legs = serveLegs(HAND, pace(s));
+          if (mineServes) send(s, true, legs, clamp(s.px, -0.9, 0.9), clamp(s.px * -0.5, -0.6, 0.6));
+          else send(s, false, legs, s.ax, (Math.random() * 2 - 1) * 0.5);
           if (mineServes) s.swing = 0;
           else s.aswing = 0;
           haptic.hit("light");
@@ -186,14 +191,15 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         const b = s.shot;
         const was = b.t;
         b.t += dt;
-        const arrive = b.t1 + b.t2;
+        const arrive = b.arrive;
+        const contact = b.legs[b.legs.length - 1].z1;
         if (was < arrive && b.t >= arrive && !b.missed) {
           if (b.up) {
             if (Math.abs(s.ax - b.x1) <= REACH) {
               s.aswing = 0;
               // a stronger computer plays away from your racket
               const away = s.px > 0 ? -1 : 1;
-              hit(s, false, b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92), 0.95 + Math.random() * 0.12 * level);
+              send(s, false, strokeLegs(contact, pace(s), 0.95 + Math.random() * 0.12 * level), b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92));
             } else b.missed = true;
           } else if (Math.abs(s.px - b.x1) <= REACH) {
             s.swing = 0;
@@ -202,12 +208,18 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
             setRally(s.rally);
             // sideways motion and the contact point steer, an upward flick makes it fast, a downward one slow
             const power = clamp(1 + s.vy * 0.16, 0.8, 1.45);
-            hit(s, true, b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92), power);
+            send(s, true, strokeLegs(contact, pace(s), power), b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92));
             haptic.hit(power > 1.2 ? "heavy" : "medium");
           } else b.missed = true;
         }
-        if (b.t > arrive + 0.35) point(s, b.up);
+        if (b.t > arrive + 0.45) point(s, b.up);
       }
+      // the racket that is about to strike meets the ball at its height
+      const f = s.shot;
+      const near = f && !f.missed && f.arrive - f.t < 0.22 ? f.legs[f.legs.length - 1].z1 : null;
+      const rise = 1 - Math.exp(-dt * 18);
+      s.pz += ((near !== null && !f!.up ? near : 0.1 + s.py * 0.25) - s.pz) * rise;
+      s.az += ((near !== null && f!.up ? near : 0.13) - s.az) * rise;
     }
     // ---- picture ----
     let sc = scene.current;
@@ -228,30 +240,22 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       c.drawImage(pic, -rw / 2, -rw * 0.48, rw, rw * 1.6); // turned around the middle of the blade
       c.restore();
     };
-    racket(black, s.ax, 1.04, 0.13, s.aswing, 0);
+    racket(black, s.ax, 1.04, s.az, s.aswing, 0);
 
     let ball: { x: number; y: number; z: number } | null = null;
-    if (s.shot) {
-      const f = s.shot;
-      const from = f.up ? 0 : 1;
-      const dir = f.up ? 1 : -1;
-      if (f.t < f.t1) {
-        const u = f.t / f.t1;
-        ball = { x: f.x0 + (f.xb - f.x0) * u, y: from + dir * 0.7 * u, z: f.h0 * (1 - u) + 4 * f.arc1 * u * (1 - u) };
-      } else {
-        const u = (f.t - f.t1) / f.t2;
-        ball = { x: f.xb + (f.x1 - f.xb) * u, y: from + dir * (0.7 + 0.3 * u), z: Math.max(-0.4, 4 * f.arc2 * (u * 0.62) * (1 - u * 0.62)) };
-      }
-    } else {
-      const mineServes = Math.floor((s.mine + s.his) / 2) % 2 === 0;
-      ball = mineServes ? { x: s.px, y: 0.03, z: 0.2 } : { x: s.ax, y: 0.97, z: 0.2 };
+    if (s.shot) ball = ballOf(s.shot);
+    else {
+      // held in the open hand, then thrown straight up before the strike
+      const u = clamp(1 - s.pause / TOSS, 0, 1);
+      const z = HAND + 1.4 * u * (1 - u);
+      ball = youServe(s.mine, s.his) ? { x: clamp(s.px, -0.9, 0.9), y: 0, z } : { x: s.ax, y: 1, z };
     }
     const paintBall = () => {
-      if (!ball) return;
+      if (!ball || (ball.y > 1 && ball.z < 0)) return; // behind the far edge of the table
       const g = at(ball.x, ball.y);
       const p = at(ball.x, ball.y, ball.z);
       const r = half * 0.058 * p.k;
-      if (ball.y > 0 && ball.y < 1) {
+      if (ball.y >= 0 && ball.y <= 1 && Math.abs(ball.x) <= 1 && ball.z >= 0) {
         c.fillStyle = "rgba(0,0,0,.3)";
         c.beginPath();
         c.ellipse(g.x, g.y, r * 1.1, r * 0.5, 0, 0, Math.PI * 2);
@@ -265,7 +269,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     if (ball && ball.y > 0.5) paintBall();
     c.drawImage(net, 0, 0, w, h);
     if (ball && ball.y <= 0.5) paintBall();
-    racket(red, s.px, 0, 0.1 + s.py * 0.25, s.swing, s.vx * 0.12);
+    racket(red, s.px, 0, s.pz, s.swing, s.vx * 0.12);
   });
 
   const move = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -283,20 +287,21 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     setPhase("play");
   };
   const notes: [string, string, string] = ["sekin to'p", "tez va aniq", "burchaklarga uradi"];
+  const yours = youServe(score[0], score[1]);
   return (
     <main className="arcade hall">
       <canvas ref={ref} className="field" onPointerDown={move} onPointerMove={move} />
       <Back onBack={onExit} />
       <div className="score">
-        <p><b>{score[0]}</b><span>Siz</span></p>
+        <p className={yours ? "serves" : ""}><b>{score[0]}</b><span>Siz</span></p>
         {rally > 2 && <p className="mid"><b>{rally}</b><span>zarba</span></p>}
-        <p><b>{score[1]}</b><span>Kompyuter</span></p>
+        <p className={yours ? "" : "serves"}><b>{score[1]}</b><span>Kompyuter</span></p>
       </div>
       {phase === "menu" && (
         <section className="setup hall cover">
           <Rackets />
           <Levels value={level} onChange={setLevel} notes={notes} />
-          <p className="how">{GOAL} ochkogacha. Barmog'ingizni suring, yuqoriga siltasangiz, zarba kuchli chiqadi.{best > 0 && ` Rekord ${best} zarba.`}</p>
+          <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketkani suring, yuqoriga siltasangiz, zarba kuchli chiqadi.{best > 0 && ` Rekord ${best} zarba.`}</p>
           <footer><Button onClick={start}>Boshlash</Button></footer>
         </section>
       )}

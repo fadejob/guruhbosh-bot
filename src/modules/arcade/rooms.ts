@@ -17,12 +17,11 @@ import { roomPoints, soloLeft } from "./scores";
 import { checkers } from "./rules/checkers";
 import { duel } from "./rules/jump";
 import { mafia } from "./rules/mafia";
-import { type RoomGame, type Rules, type Seat, RuleError } from "./rules/types";
+import { type RoomGame, type Rules, type Seat, RuleError, withBots } from "./rules/types";
 import { uno } from "./rules/uno";
 
 const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel };
 export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli" };
-const BOT_NAMES = ["Botir", "Robiya", "Temirbek", "Chipjon", "Dasturxon", "Mikrosxema", "Batareyka", "Zaryadka", "Vayfayjon", "Pikselbek", "Kesh"];
 
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
@@ -329,37 +328,25 @@ export async function actRoom(me: Me, id: string, action: Record<string, unknown
   const r = await mutate(id, (st, room) => {
     const rules = RULES[room.type as RoomGame];
     const host = room.hostId === BigInt(me.uid);
-    if (action.type === "start" || action.type === "bot" || action.type === "unbot") {
+    if (action.type === "start" || action.type === "bots") {
       if (!host) throw new PlayError("Buni o'yinni ochgan odam qiladi");
       if (room.status === "playing") return false;
-      if (action.type === "start") {
-        while (rules.bots && st.seats.length < rules.min) addBot(st);
-        if (st.seats.length < rules.min) throw new PlayError("Yana o'yinchi kerak");
-        st.round++;
-        st.award = null;
-        st.game = rules.start(st.seats.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true } : {}) })), Date.now());
-        return { status: "playing" };
+      if (rules.bots) {
+        const now = st.seats.length - people(st.seats).length;
+        const least = action.type === "start" ? rules.min - people(st.seats).length : 0;
+        st.seats = withBots(st.seats, Math.max(least, typeof action.bots === "number" ? action.bots : now), rules.max);
       }
-      if (action.type === "unbot") {
-        const i = st.seats.findLastIndex((s) => s.bot);
-        if (i < 0) return false;
-        st.seats.splice(i, 1);
-        return;
-      }
-      if (!rules.bots || st.seats.length >= rules.max) throw new PlayError("Joy qolmagan");
-      return addBot(st);
+      if (action.type === "bots") return;
+      if (st.seats.length < rules.min) throw new PlayError("Yana o'yinchi kerak");
+      st.round++;
+      st.award = null;
+      st.game = rules.start(st.seats.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true } : {}) })), Date.now());
+      return { status: "playing" };
     }
     if (room.status !== "playing" || !st.game) throw new PlayError("O'yin hali boshlanmagan");
     rules.act(st.game, me.uid, action, Date.now());
   }, me);
   return view(r, me.uid);
-}
-
-function addBot(st: RoomState) {
-  let n = 1;
-  while (st.seats.some((s) => s.id === `bot${n}`)) n++;
-  const free = BOT_NAMES.filter((b) => !st.seats.some((s) => s.name === b));
-  st.seats.push({ id: `bot${n}`, name: free[Math.floor(Math.random() * free.length)], bot: true });
 }
 
 export async function openRooms(gid: string) {
