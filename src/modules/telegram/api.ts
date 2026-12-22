@@ -22,13 +22,13 @@ export async function botInfo(): Promise<{ id: number; username: string }> {
   return me;
 }
 
+/** Bot messages carry no userId (the bot is not in `users`); `fromBot` marks them. */
 async function recordBotMessage(groupId: bigint, tgMessageId: number, text: string, kind = "text", replyTo?: number) {
-  const b = await botInfo();
   await prisma.message
     .create({
-      data: { groupId, tgMessageId, userId: BigInt(b.id), kind, text: text.slice(0, 2000), fromBot: true, replyToTgId: replyTo ?? null },
+      data: { groupId, tgMessageId, userId: null, kind, text: text.slice(0, 2000), fromBot: true, replyToTgId: replyTo ?? null },
     })
-    .catch(() => undefined);
+    .catch((e) => logger.warn({ e: (e as Error).message }, "bot message not recorded"));
   await prisma.group.update({ where: { id: groupId }, data: { lastBotMessageAt: new Date() } }).catch(() => undefined);
 }
 
@@ -73,7 +73,18 @@ export async function sendVoice(groupId: bigint, fileId: string, label: string, 
   return m;
 }
 
-export async function typing(groupId: bigint, action: "typing" | "upload_photo" = "typing") {
+/** Send a public channel post's video by its link; Telegram fetches it itself, the bot needs no access to the channel. */
+export async function sendChannelVideo(groupId: bigint, postUrl: string, captionHtml: string, plainForLog: string, replyTo?: number) {
+  const m = await tg().sendVideo(groupId.toString(), postUrl, {
+    caption: captionHtml,
+    parse_mode: "HTML",
+    ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+  });
+  await recordBotMessage(groupId, m.message_id, `[video] ${plainForLog}`, "video", replyTo);
+  return m;
+}
+
+export async function typing(groupId: bigint, action: "typing" | "upload_photo" | "upload_video" = "typing") {
   await tg().sendChatAction(groupId.toString(), action).catch(() => undefined);
 }
 

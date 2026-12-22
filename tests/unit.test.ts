@@ -4,7 +4,6 @@ import { redact, textHash, isOutputSafe } from "../src/modules/moderation/modera
 import { levelForXp, messageEarnsXp, DAILY_MESSAGE_XP_CAP } from "../src/modules/scoring/xp";
 import { isCorrectGuess, isValidChainWord, lastLetter, normalizeAnswer } from "../src/modules/games/text";
 import { isQuietTime, ambientChance } from "../src/modules/admin/settings";
-import { shouldIdlePing } from "../src/modules/scheduler/scheduler";
 import { canRoast } from "../src/modules/roast/roast";
 import { ComedianDecision, MemoryExtraction } from "../src/modules/ai/schemas";
 import { parseJsonLoose } from "../src/modules/ai/mistral";
@@ -93,26 +92,6 @@ describe("game text", () => {
   });
 });
 
-describe("settings & scheduler", () => {
-  const at = (h: number) => new Date(Date.UTC(2026, 0, 1, (h - 5 + 24) % 24)); // Tashkent = UTC+5
-  it("quiet hours across midnight", () => {
-    const s = { quietStart: 23, quietEnd: 8, timezone: "Asia/Tashkent" };
-    expect(isQuietTime(s, at(2))).toBe(true);
-    expect(isQuietTime(s, at(12))).toBe(false);
-    expect(isQuietTime({ ...s, quietStart: null }, at(2))).toBe(false);
-  });
-  it("activity level 0 is silent", () => {
-    expect(ambientChance(0)).toBe(0);
-  });
-  it("idle ping rules", () => {
-    const base = { level: 2, autoJokes: true, quiet: false, localHour: 15, minutesSinceLastMessage: 200, lastBotAfterLastMessage: false };
-    expect(shouldIdlePing(base)).toBe(true);
-    expect(shouldIdlePing({ ...base, lastBotAfterLastMessage: true })).toBe(false);
-    expect(shouldIdlePing({ ...base, localHour: 3 })).toBe(false);
-    expect(shouldIdlePing({ ...base, minutesSinceLastMessage: 30 })).toBe(false);
-    expect(shouldIdlePing({ ...base, level: 0 })).toBe(false);
-  });
-});
 
 describe("roast consent", () => {
   it("respects opt-out except self roast", () => {
@@ -159,5 +138,18 @@ describe("maskProfanity", () => {
     const clean = "bobur futbolga kechikdi, sikl tugadi emas";
     expect(maskProfanity("bugun kun zo'r, ishla bratan")).toBe("bugun kun zo'r, ishla bratan");
     expect(clean.length).toBeGreaterThan(0);
+  });
+});
+
+describe("settings", () => {
+  const at = (h: number) => new Date(Date.UTC(2026, 0, 1, (h - 5 + 24) % 24)); // Tashkent = UTC+5
+  it("quiet hours across midnight", () => {
+    const s = { quietStart: 23, quietEnd: 8, timezone: "Asia/Tashkent" };
+    expect(isQuietTime(s, at(2))).toBe(true);
+    expect(isQuietTime(s, at(12))).toBe(false);
+    expect(isQuietTime({ ...s, quietStart: null }, at(2))).toBe(false);
+  });
+  it("activity level 0 is silent", () => {
+    expect(ambientChance(0)).toBe(0);
   });
 });

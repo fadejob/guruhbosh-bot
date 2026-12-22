@@ -6,7 +6,7 @@ import { sendHtml } from "../telegram/api";
 import { rateLimit } from "../moderation/moderation";
 
 export const ROAST_RULES = `Roast qoidalari: faqat do'stona kinoya; odamning guruhdagi gaplari, odatlari, ochiq aytgan qiziqishlari ustidan kul.
-Tashqi ko'rinish, millat, din, jins, sog'liq, oila, pul, shaxsiy sirlar — TAQIQ. Haqorat va so'kinish yo'q. Oxirida biroz iliqlik qoldir.`;
+Tashqi ko'rinish, millat, din, jins, sog'liq, oila, pul, shaxsiy sirlar — TAQIQ. Haqorat va so'kinish yo'q.`;
 
 export type RoastCheck = { ok: true } | { ok: false; reason: string };
 
@@ -43,7 +43,7 @@ export async function roastUser(groupId: bigint, targetId: bigint, requestedBy: 
     groupId,
     "roast",
     `${self ? "Foydalanuvchi o'zini roast qilishni so'radi (rozilik bor)." : `{{u:${requestedBy}}} so'rovi bilan`} {{u:${targetId}}} ni roast qil. ${ROAST_RULES}
-Uning guruhdagi gaplari va xotiradagi faktlardan foydalan. 2-3 gap, o'tkir va aniq.`,
+Uning guruhdagi gaplari va xotiradagi faktlardan foydalan, bittasini tanla. 1-2 qisqa gap. U haqida hech narsa bilmasang, fakt to'qima: jimligidan yoki oxirgi gapidan hazil chiqar.`,
     { replyTo, maxTokens: 400 },
   );
   if (ok) await prisma.usageLog.create({ data: { groupId, userId: requestedBy, action: "roast", detail: { target: targetId.toString() } } });

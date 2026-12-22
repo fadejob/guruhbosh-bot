@@ -1,0 +1,280 @@
+/**
+ * Multiplayer tables. State lives in one JSON row; `version` gives optimistic locking (no lock server) and
+ * long polling: a phone waits on `waitRoom` and gets the new view the moment anything changes.
+ * Nothing runs in the background: whoever is waiting also plays the overdue step when a deadline passes.
+ */
+import { randomBytes } from "node:crypto";
+import type { GameRoom, Prisma } from "@prisma/client";
+import { after } from "next/server";
+import { prisma, logger, sleep } from "../../lib/infra";
+import { rateLimit } from "../../lib/kv";
+import { escapeHtml } from "../mentions/mentions";
+import { botInfo, tg } from "../telegram/api";
+import { PlayError, type Me } from "./auth";
+import { roomPoints, soloLeft } from "./scores";
+import { checkers } from "./rules/checkers";
+import { duel } from "./rules/jump";
+import { mafia } from "./rules/mafia";
+import { type RoomGame, type Rules, type Seat, RuleError } from "./rules/types";
+import { uno } from "./rules/uno";
+
+const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel };
+export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli" };
+const BOT_NAMES = ["Botir", "Robiya", "Temirbek", "Chipjon", "Dasturxon", "Mikrosxema", "Batareyka", "Zaryadka", "Vayfayjon", "Pikselbek", "Kesh"];
+
+const WAIT_MS = 25_000;
+const POLL_MS = 250;
+const IDLE_MS = 20 * 60_000; // a table nobody touched for this long is not offered any more
+
+interface RoomState {
+  seats: Seat[];
+  round: number;
+  game: { deadline: number; seats: Seat[] } | null;
+  award: Record<string, number> | null;
+}
+const stateOf = (r: GameRoom) => r.state as unknown as RoomState;
+const people = (seats: Seat[]) => seats.filter((s) => !s.bot);
+
+// ---- reading ----
+type Peek = { version: number; deadlineAt: Date | null; status: string } | null;
+const peeks = new Map<string, { at: number; p: Promise<Peek> }>();
+/** Everybody waiting on one table through this instance shares one tiny query. */
+function peek(id: string): Promise<Peek> {
+  const hit = peeks.get(id);
+  if (hit && Date.now() - hit.at < POLL_MS - 50) return hit.p;
+  if (peeks.size > 200) peeks.clear();
+  const p = prisma.gameRoom.findUnique({ where: { id }, select: { version: true, deadlineAt: true, status: true } });
+  peeks.set(id, { at: Date.now(), p });
+  return p;
+}
+
+function view(r: GameRoom, uid: string) {
+  const st = stateOf(r);
+  const rules = RULES[r.type as RoomGame];
+  return {
+    id: r.id,
+    type: r.type,
+    status: r.status,
+    version: r.version,
+    host: r.hostId.toString(),
+    seats: st.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })),
+    min: rules.min,
+    max: rules.max,
+    bots: rules.bots,
+    game: st.game ? rules.view(st.game, uid) : null,
+    winners: st.game ? rules.winners(st.game) : null,
+    award: st.award,
+    now: Date.now(),
+  };
+}
+export type RoomView = ReturnType<typeof view>;
+
+async function load(id: string, me: Me): Promise<GameRoom> {
+  const r = await prisma.gameRoom.findUnique({ where: { id } });
+  if (!r || r.groupId !== BigInt(me.gid) || r.status === "closed") throw new PlayError("Bu o'yin yopilgan", 404);
+  return r;
+}
+
+export async function waitRoom(id: string, me: Me, known: number, signal: AbortSignal): Promise<RoomView | null> {
+  const until = Date.now() + WAIT_MS;
+  let first = true;
+  while (!signal.aborted) {
+    const p = await peek(id);
+    if (!p) throw new PlayError("Bu o'yin yopilgan", 404);
+    if (p.status === "playing" && p.deadlineAt && p.deadlineAt.getTime() <= Date.now()) {
+      const r = await runOverdue(id);
+      if (r && r.version !== known && r.groupId === BigInt(me.gid)) return view(r, me.uid);
+    } else if (p.version !== known || first) {
+      const r = await load(id, me); // also checks the group once per request
+      if (r.version !== known) return view(r, me.uid);
+    }
+    first = false;
+    if (Date.now() >= until) return null;
+    await sleep(POLL_MS);
+  }
+  return null;
+}
+
+// ---- writing ----
+type Change = { status?: string; hostId?: bigint };
+
+/** Read, change a copy, write if nobody was faster; otherwise start over. `fn` returns false when there is nothing to do. */
+async function mutate(id: string, fn: (st: RoomState, r: GameRoom) => Change | false | void, me?: Me): Promise<GameRoom> {
+  for (let i = 0; i < 8; i++) {
+    const r = me ? await load(id, me) : await prisma.gameRoom.findUnique({ where: { id } });
+    if (!r) throw new PlayError("Bu o'yin yopilgan", 404);
+    const st = structuredClone(stateOf(r));
+    const change = fn(st, r);
+    if (change === false) return r;
+    const next = { ...r, ...change } as GameRoom;
+    const winners = next.status === "playing" && st.game ? RULES[r.type as RoomGame].winners(st.game) : null;
+    if (winners) {
+      next.status = "finished";
+      st.award = await awards(r, st, winners);
+    }
+    next.deadlineAt = next.status === "playing" && st.game?.deadline ? new Date(st.game.deadline) : null;
+    next.version = r.version + 1;
+    next.state = st as unknown as Prisma.JsonValue;
+    const done = await prisma.gameRoom.updateMany({
+      where: { id, version: r.version },
+      data: { status: next.status, hostId: next.hostId, deadlineAt: next.deadlineAt, version: next.version, state: st as unknown as Prisma.InputJsonValue },
+    });
+    peeks.delete(id);
+    if (!done.count) continue;
+    if (winners) await settle(next, st, winners);
+    return next;
+  }
+  throw new PlayError("Band, yana bir bor bosing", 409);
+}
+
+const runOverdue = (id: string) =>
+  mutate(id, (st, r) => {
+    const now = Date.now();
+    if (r.status !== "playing" || !st.game?.deadline || st.game.deadline > now) return false;
+    RULES[r.type as RoomGame].tick(st.game, now);
+  }).catch((e) => {
+    logger.warn({ e: (e as Error).message, room: id }, "room step failed");
+    return null;
+  });
+
+async function awards(r: GameRoom, st: RoomState, winners: string[]): Promise<Record<string, number>> {
+  const players = people(st.game!.seats);
+  const out: Record<string, number> = {};
+  for (const p of players) {
+    const pts = roomPoints(r.type as RoomGame, winners.includes(p.id), !winners.length, st.game!.seats.length, players.length);
+    out[p.id] = players.length > 1 ? pts : Math.min(pts, await soloLeft(r.groupId, BigInt(p.id)));
+  }
+  return out;
+}
+
+async function settle(r: GameRoom, st: RoomState, winners: string[]) {
+  const award = st.award!;
+  const ids = Object.keys(award);
+  await prisma.gameResult
+    .createMany({
+      data: ids.map((id) => ({ groupId: r.groupId, userId: BigInt(id), game: r.type, points: award[id], won: winners.includes(id), solo: ids.length < 2, runKey: `${r.id}:${st.round}` })),
+      skipDuplicates: true,
+    })
+    .catch((e) => logger.error({ e: (e as Error).message, room: r.id }, "game result not saved"));
+  if (!r.inviteMsgId) return;
+  const names = winners.map((id) => st.game!.seats.find((s) => s.id === id)?.name ?? "?");
+  const text = names.length
+    ? `🏆 <b>${TITLES[r.type as RoomGame]}</b>: ${escapeHtml(names.join(", "))} yutdi`
+    : `🤝 <b>${TITLES[r.type as RoomGame]}</b>: durang`;
+  inBackground(() => editInvite(r, text, "Yana o'ynash"));
+}
+
+// ---- the message in the group ----
+const inBackground = (fn: () => Promise<unknown>) => after(() => fn().catch((e) => logger.warn({ e: (e as Error).message }, "invite message failed")));
+const roomButton = async (id: string, text: string) => ({ inline_keyboard: [[{ text, url: `https://t.me/${(await botInfo()).username}?startapp=r_${id}` }]] });
+
+async function postInvite(r: GameRoom, name: string) {
+  if (!(await rateLimit(`invite:${r.groupId}:${r.hostId}`, 5, 900))) return;
+  const m = await tg().sendMessage(r.groupId.toString(), `🎮 <b>${escapeHtml(name)}</b> ${TITLES[r.type as RoomGame]} ochdi, kim qo'shiladi?`, {
+    parse_mode: "HTML",
+    disable_notification: true,
+    reply_markup: await roomButton(r.id, "Qo'shilish"),
+  });
+  await prisma.gameRoom.update({ where: { id: r.id }, data: { inviteMsgId: m.message_id } });
+}
+async function editInvite(r: GameRoom, html: string, button: string) {
+  await tg().editMessageText(r.groupId.toString(), r.inviteMsgId!, html, { parse_mode: "HTML", reply_markup: await roomButton(r.id, button) });
+}
+
+// ---- what a player can do ----
+export async function createRoom(me: Me, type: string): Promise<RoomView> {
+  if (!(type in RULES)) throw new PlayError("Bunday o'yin yo'q");
+  const uid = BigInt(me.uid);
+  const old = await prisma.gameRoom.findMany({ where: { groupId: BigInt(me.gid), hostId: uid, status: "waiting" } });
+  await Promise.all(old.map((r) => leaveRoom(me, r.id)));
+  const state: RoomState = { seats: [{ id: me.uid, name: me.name }], round: 0, game: null, award: null };
+  const r = await prisma.gameRoom.create({
+    data: { id: randomBytes(8).toString("base64url"), groupId: BigInt(me.gid), type, hostId: uid, state: state as unknown as Prisma.InputJsonValue },
+  });
+  inBackground(() => postInvite(r, me.name));
+  return view(r, me.uid);
+}
+
+export async function joinRoom(me: Me, id: string): Promise<RoomView> {
+  const r = await mutate(id, (st, room) => {
+    if (st.seats.some((s) => s.id === me.uid)) return false;
+    if (room.status === "playing") return false; // watches until the round ends
+    const max = RULES[room.type as RoomGame].max;
+    if (st.seats.length >= max) {
+      const bot = st.seats.findLastIndex((s) => s.bot);
+      if (bot < 0) throw new PlayError("Joy qolmagan");
+      st.seats.splice(bot, 1);
+    }
+    st.seats.push({ id: me.uid, name: me.name });
+  }, me);
+  return view(r, me.uid);
+}
+
+export async function leaveRoom(me: Me, id: string): Promise<void> {
+  const r = await mutate(id, (st, room) => {
+    if (!st.seats.some((s) => s.id === me.uid)) return false;
+    st.seats = st.seats.filter((s) => s.id !== me.uid);
+    if (room.status === "playing" && st.game) {
+      if (room.type === "checkers") checkers.act(st.game as never, me.uid, { type: "resign" }, Date.now());
+      else if (room.type === "duel") duel.act(st.game as never, me.uid, { type: "run", holds: [], done: true }, Date.now());
+      else {
+        const seat = st.game.seats.find((s) => s.id === me.uid);
+        if (seat) seat.missed = 99; // the computer plays on
+      }
+    }
+    const next = people(st.seats)[0];
+    return next ? (room.hostId === BigInt(me.uid) ? { hostId: BigInt(next.id) } : {}) : { status: "closed" };
+  }, me);
+  if (r.status === "closed" && r.inviteMsgId && !stateOf(r).round) inBackground(() => tg().deleteMessage(r.groupId.toString(), r.inviteMsgId!));
+}
+
+export async function actRoom(me: Me, id: string, action: Record<string, unknown>): Promise<RoomView> {
+  const r = await mutate(id, (st, room) => {
+    const rules = RULES[room.type as RoomGame];
+    const host = room.hostId === BigInt(me.uid);
+    if (action.type === "start" || action.type === "bot" || action.type === "unbot") {
+      if (!host) throw new PlayError("Buni o'yinni ochgan odam qiladi");
+      if (room.status === "playing") return false;
+      if (action.type === "start") {
+        while (rules.bots && st.seats.length < rules.min) addBot(st);
+        if (st.seats.length < rules.min) throw new PlayError("Yana o'yinchi kerak");
+        st.round++;
+        st.award = null;
+        st.game = rules.start(st.seats.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true } : {}) })), Date.now());
+        return { status: "playing" };
+      }
+      if (action.type === "unbot") {
+        const i = st.seats.findLastIndex((s) => s.bot);
+        if (i < 0) return false;
+        st.seats.splice(i, 1);
+        return;
+      }
+      if (!rules.bots || st.seats.length >= rules.max) throw new PlayError("Joy qolmagan");
+      return addBot(st);
+    }
+    if (room.status !== "playing" || !st.game) throw new PlayError("O'yin hali boshlanmagan");
+    rules.act(st.game, me.uid, action, Date.now());
+  }, me);
+  return view(r, me.uid);
+}
+
+function addBot(st: RoomState) {
+  let n = 1;
+  while (st.seats.some((s) => s.id === `bot${n}`)) n++;
+  const free = BOT_NAMES.filter((b) => !st.seats.some((s) => s.name === b));
+  st.seats.push({ id: `bot${n}`, name: free[Math.floor(Math.random() * free.length)], bot: true });
+}
+
+export async function openRooms(gid: string) {
+  const rows = await prisma.gameRoom.findMany({
+    where: { groupId: BigInt(gid), status: { in: ["waiting", "playing"] }, updatedAt: { gt: new Date(Date.now() - IDLE_MS) } },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+  });
+  return rows.map((r) => {
+    const seats = stateOf(r).seats;
+    return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => s.id), max: RULES[r.type as RoomGame].max };
+  });
+}
+
+export { RuleError };

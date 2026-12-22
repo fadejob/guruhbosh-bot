@@ -1,0 +1,287 @@
+import { useRef, useState } from "react";
+import { api } from "./api";
+import { haptic } from "./tg";
+import { Back, Button, attempt, newRunId, toast, useCanvas } from "./ui";
+
+/** Table: x from -1 to 1, y from 0 (you) to 1 (computer), h = height over the table. */
+interface Shot {
+  t: number;
+  t1: number; // hit to bounce
+  t2: number; // bounce to the receiver's racket
+  x0: number;
+  xb: number;
+  x1: number;
+  h0: number;
+  arc1: number;
+  arc2: number;
+  up: boolean; // flies towards the computer
+  missed: boolean;
+}
+interface State {
+  shot: Shot | null;
+  pause: number;
+  mine: number;
+  his: number;
+  rally: number; // your returns in this rally
+  best: number;
+  hits: number;
+  px: number; // your racket
+  py: number;
+  vx: number;
+  vy: number;
+  tx: number;
+  ty: number;
+  ax: number; // computer's racket
+  aim: number;
+  swing: number;
+  aswing: number;
+  began: number;
+  over: boolean;
+}
+const LEVELS = [
+  { name: "Oson", speed: 1.0, slip: 0.26, pace: 1.0, wide: 0.45 },
+  { name: "O'rta", speed: 1.55, slip: 0.17, pace: 0.88, wide: 0.7 },
+  { name: "Qiyin", speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
+];
+const REACH = 0.27;
+const GOAL = 7;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, vy: 0, tx: 0, ty: 0, ax: 0, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
+
+export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
+  const [level, setLevel] = useState(1);
+  const [phase, setPhase] = useState<"menu" | "play" | "over">("menu");
+  const [score, setScore] = useState([0, 0]);
+  const [rally, setRally] = useState(0);
+  const [end, setEnd] = useState<{ won: boolean; rally: number; points?: number; best?: number; record?: boolean } | null>(null);
+  const st = useRef<State>(fresh());
+
+  const hit = (s: State, up: boolean, x0: number, target: number, power: number) => {
+    const L = LEVELS[level];
+    const pace = (L.pace * Math.max(0.72, 1 - s.hits * 0.012)) / power;
+    s.shot = { t: 0, t1: 0.46 * pace, t2: 0.34 * pace, x0, xb: x0 + (target - x0) * 0.62, x1: target, h0: 0.16, arc1: 0.2 / power, arc2: 0.3, up, missed: false };
+    s.hits++;
+    if (up) s.aim = target + (Math.random() * 2 - 1) * L.slip * (1 + s.hits * 0.02);
+  };
+  const point = (s: State, mine: boolean) => {
+    if (mine) s.mine++;
+    else s.his++;
+    s.shot = null;
+    s.pause = 0.9;
+    s.rally = 0;
+    s.hits = 0;
+    haptic.end(mine ? "success" : "error");
+    setScore([s.mine, s.his]);
+    setRally(0);
+    if (Math.max(s.mine, s.his) >= GOAL && Math.abs(s.mine - s.his) >= 2) {
+      s.over = true;
+      setPhase("over");
+      setEnd({ won: s.mine > s.his, rally: s.best });
+      api<{ points: number; best: number; record: boolean }>("solo", { game: "pong", run: newRunId(), data: { level, mine: s.mine, his: s.his, rally: s.best, ms: Date.now() - s.began } }).then(
+        (r) => setEnd({ won: s.mine > s.his, rally: s.best, ...r }),
+        (e) => toast((e as Error).message),
+      );
+    }
+  };
+
+  const ref = useCanvas((c, dt, w, h) => {
+    const s = st.current;
+    const L = LEVELS[level];
+    // ---- motion ----
+    if (phase === "play" && !s.over) {
+      const k = 1 - Math.exp(-dt * 26);
+      const ox = s.px;
+      const oy = s.py;
+      s.px += (s.tx - s.px) * k;
+      s.py += (s.ty - s.py) * k;
+      s.vx = s.vx * 0.7 + ((s.px - ox) / dt) * 0.3;
+      s.vy = s.vy * 0.7 + ((s.py - oy) / dt) * 0.3;
+      s.swing += dt;
+      s.aswing += dt;
+      const goal = s.shot?.up ? s.aim : 0;
+      s.ax += clamp(goal - s.ax, -L.speed * dt, L.speed * dt);
+      if (!s.shot) {
+        s.pause -= dt;
+        if (s.pause <= 0) {
+          const mineServes = Math.floor((s.mine + s.his) / 2) % 2 === 0;
+          if (mineServes) hit(s, true, s.px, clamp(s.px * -0.5, -0.6, 0.6), 0.9);
+          else hit(s, false, s.ax, (Math.random() * 2 - 1) * 0.5, 0.9);
+          if (mineServes) s.swing = 0;
+          else s.aswing = 0;
+          haptic.hit("light");
+        }
+      } else {
+        const b = s.shot;
+        const was = b.t;
+        b.t += dt;
+        const arrive = b.t1 + b.t2;
+        if (was < arrive && b.t >= arrive && !b.missed) {
+          if (b.up) {
+            if (Math.abs(s.ax - b.x1) <= REACH) {
+              s.aswing = 0;
+              // a stronger computer plays away from your racket
+              const away = s.px > 0 ? -1 : 1;
+              hit(s, false, b.x1, clamp((Math.random() < 0.35 + level * 0.2 ? away * Math.random() : Math.random() * 2 - 1) * L.wide, -0.92, 0.92), 0.95 + Math.random() * 0.12 * level);
+            } else b.missed = true;
+          } else if (Math.abs(s.px - b.x1) <= REACH) {
+            s.swing = 0;
+            s.rally++;
+            s.best = Math.max(s.best, s.rally);
+            setRally(s.rally);
+            // sideways motion and the contact point steer, an upward flick makes it fast, a downward one slow
+            const power = clamp(1 + s.vy * 0.16, 0.8, 1.45);
+            hit(s, true, b.x1, clamp((b.x1 - s.px) * 2.2 + s.vx * 0.16 + b.x1 * 0.25, -0.92, 0.92), power);
+            haptic.hit(power > 1.2 ? "heavy" : "medium");
+          } else b.missed = true;
+        }
+        if (b.t > arrive + 0.35) point(s, b.up);
+      }
+    }
+    // ---- picture ----
+    const near = h * 0.8;
+    const horizon = h * 0.1;
+    const half = Math.min(w * 0.44, h * 0.3);
+    const scale = (y: number) => 1 / (1 + 1.6 * y);
+    const at = (x: number, y: number, z = 0) => {
+      const k = scale(y);
+      return { x: w / 2 + x * half * k, y: horizon + (near - horizon) * k - z * half * 1.5 * k, k };
+    };
+    c.fillStyle = "#0f3f66";
+    c.fillRect(0, 0, w, h);
+    const poly = (color: string, pts: { x: number; y: number }[]) => {
+      c.fillStyle = color;
+      c.beginPath();
+      pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+      c.fill();
+    };
+    const a = at(-1, 0);
+    const b = at(1, 0);
+    const d = at(1, 1);
+    const e = at(-1, 1);
+    poly("rgba(0,0,0,.22)", [{ x: a.x + 6, y: a.y + 22 }, { x: b.x - 6, y: b.y + 22 }, d, e]);
+    poly("#0b2f4d", [a, b, { x: b.x, y: b.y + 10 }, { x: a.x, y: a.y + 10 }]);
+    poly("#1b75b8", [a, b, d, e]);
+    c.strokeStyle = "#fff";
+    c.lineWidth = 3;
+    c.lineJoin = "round";
+    c.beginPath();
+    [a, b, d, e].forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+    c.closePath();
+    c.stroke();
+    c.lineWidth = 1.5;
+    c.globalAlpha = 0.7;
+    const m0 = at(0, 0);
+    const m1 = at(0, 1);
+    c.beginPath();
+    c.moveTo(m0.x, m0.y);
+    c.lineTo(m1.x, m1.y);
+    c.stroke();
+    c.globalAlpha = 1;
+
+    const racket = (x: number, y: number, z: number, color: string, swing: number, lean: number) => {
+      const p = at(x, y, z);
+      const r = half * 0.2 * p.k;
+      const kick = swing < 0.18 ? Math.sin((swing / 0.18) * Math.PI) : 0;
+      c.save();
+      c.translate(p.x, p.y - kick * r * 0.5 * (y > 0.5 ? -1 : 1));
+      c.rotate(clamp(lean, -0.5, 0.5) + 0.12);
+      c.fillStyle = "#e2b07a";
+      c.fillRect(-r * 0.17, r * 0.7, r * 0.34, r * 1.05);
+      c.fillStyle = color;
+      c.beginPath();
+      c.ellipse(0, 0, r, r * 1.08, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    };
+    racket(s.ax, 1.04, 0.13, "#20262d", s.aswing, 0);
+
+    let ball: { x: number; y: number; z: number } | null = null;
+    if (s.shot) {
+      const f = s.shot;
+      const from = f.up ? 0 : 1;
+      const dir = f.up ? 1 : -1;
+      if (f.t < f.t1) {
+        const u = f.t / f.t1;
+        ball = { x: f.x0 + (f.xb - f.x0) * u, y: from + dir * 0.7 * u, z: f.h0 * (1 - u) + 4 * f.arc1 * u * (1 - u) };
+      } else {
+        const u = (f.t - f.t1) / f.t2;
+        ball = { x: f.xb + (f.x1 - f.xb) * u, y: from + dir * (0.7 + 0.3 * u), z: Math.max(-0.4, 4 * f.arc2 * (u * 0.62) * (1 - u * 0.62)) };
+      }
+    } else if (phase === "play") {
+      const mineServes = Math.floor((s.mine + s.his) / 2) % 2 === 0;
+      ball = mineServes ? { x: s.px, y: 0.03, z: 0.2 } : { x: s.ax, y: 0.97, z: 0.2 };
+    }
+    const paintBall = () => {
+      if (!ball) return;
+      const g = at(ball.x, ball.y);
+      const p = at(ball.x, ball.y, ball.z);
+      const r = half * 0.058 * p.k;
+      if (ball.y > 0 && ball.y < 1) {
+        c.fillStyle = "rgba(0,0,0,.3)";
+        c.beginPath();
+        c.ellipse(g.x, g.y, r * 1.1, r * 0.5, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.fillStyle = "#fff";
+      c.beginPath();
+      c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      c.fill();
+    };
+    const net = () => {
+      const l = at(-1.08, 0.5);
+      const r = at(1.08, 0.5);
+      const top = half * 0.17 * l.k;
+      c.fillStyle = "rgba(10,28,44,.55)";
+      c.fillRect(l.x, l.y - top, r.x - l.x, top);
+      c.fillStyle = "#fff";
+      c.fillRect(l.x, l.y - top - 2, r.x - l.x, 3);
+    };
+    if (ball && ball.y > 0.5) paintBall();
+    net();
+    if (ball && ball.y <= 0.5) paintBall();
+    racket(s.px, 0, 0.1 + s.py * 0.25, "#e23b3b", s.swing, s.vx * 0.12);
+  });
+
+  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const s = st.current;
+    const half = Math.min(r.width * 0.44, r.height * 0.3);
+    s.tx = clamp((e.clientX - r.left - r.width / 2) / half, -1.15, 1.15);
+    s.ty = clamp((r.bottom - e.clientY) / r.height - 0.2, -0.3, 0.6) * 2;
+  };
+  const start = () => {
+    st.current = fresh();
+    setScore([0, 0]);
+    setRally(0);
+    setEnd(null);
+    setPhase("play");
+  };
+  const picker = (
+    <div className="seg on-dark">{LEVELS.map((l, i) => <button key={l.name} className={level === i ? "on" : ""} onClick={() => setLevel(i)}>{l.name}</button>)}</div>
+  );
+  return (
+    <main className="arcade">
+      <canvas ref={ref} className="field" onPointerDown={move} onPointerMove={move} />
+      <Back onBack={onExit} dark />
+      {phase !== "menu" && <div className="hud"><b>{score[0]} : {score[1]}</b>{rally > 2 && <span>{rally} zarba</span>}</div>}
+      {phase === "menu" && (
+        <div className="result">
+          <h2>Ping-pong</h2>
+          <p className="hint">Barmog'ingizni suring. Yuqoriga siltasangiz, zarba kuchli chiqadi. {GOAL} ochkogacha.{best > 0 && ` Rekord: ${best} zarba.`}</p>
+          {picker}
+          <Button onClick={start}>Boshlash</Button>
+        </div>
+      )}
+      {end && (
+        <div className="result">
+          <h2>{end.won ? "Yutdingiz!" : "Kompyuter yutdi"}</h2>
+          <p className="hint">Eng uzun o'yin: {end.rally} zarba{end.record ? ", yangi rekord" : ""}</p>
+          {!!end.points && <p className="gain">+{end.points} ball</p>}
+          {picker}
+          <Button onClick={start}>Yana</Button>
+          <Button kind="soft" disabled={!(end.best ?? best)} onClick={() => attempt(api("brag", { game: "pong" }).then(() => toast("Guruhga yuborildi")))}>Guruhda maqtanish</Button>
+        </div>
+      )}
+    </main>
+  );
+}

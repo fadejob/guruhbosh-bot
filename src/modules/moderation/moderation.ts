@@ -49,6 +49,19 @@ export async function isRepeat(groupId: bigint, text: string): Promise<boolean> 
   return !(await kvSetNx(`joke:${groupId}:${h}`, "1", 60 * 60 * 24 * 30));
 }
 
+const EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*/gu;
+
+/** Make AI text look typed by a person: no long dashes, at most one emoji and not in every message, no rambling. */
+export function humanize(text: string, recent: string[] = []): string {
+  let out = text.replace(/\s*[—–]\s*/g, ", ").replace(/[‘’ʻʼ`]/g, "'").replace(/[“”«»]/g, '"').replace(/\u2011/g, "-").replace(/,\s*,/g, ",");
+  const usedLately = recent.slice(0, 2).some((r) => r.search(EMOJI) >= 0);
+  let kept = 0;
+  out = out.replace(EMOJI, (e) => (usedLately || kept++ ? "" : e));
+  const sentences = out.match(/[^.!?]+[.!?]*\s*/g) ?? [out];
+  if (sentences.length > 3 || out.length > 320) out = sentences.slice(0, sentences[0].length + (sentences[1]?.length ?? 0) > 260 ? 1 : 2).join("");
+  return out.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.!?])/g, "$1").trim();
+}
+
 /** Russian/Uzbek profanity the group history contains; the bot never repeats it. */
 const PROFANITY = /[\p{L}]*(х[уy][йяеиё]|xu[yi]|nahu|pizd|пизд|бля|blya|bly[aа]t|[её]б[аaнуи]|eba[nl]|dalbay|долба|dolba|suka|сука|sik[aiь]|qotoq|jalab|jalla?b|gandon|гандон|mudak|мудак)[\p{L}]*/giu;
 

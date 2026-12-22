@@ -20,7 +20,10 @@ export type AiJob =
   | { type: "welcome"; groupId: string; userIds: string[] }
   | { type: "meme"; groupId: string; idea: string; requestedBy?: string; replyTo?: number }
   | { type: "roast"; groupId: string; targetId: string; requestedBy: string; replyTo?: number }
-  | { type: "idle"; groupId: string }
+  | { type: "video"; groupId: string; query: string; replyTo?: number }
+  | { type: "auto"; groupId: string }
+  | { type: "quiz"; groupId: string }
+  | { type: "quiz_results"; groupId: string }
   | { type: "weekly_report"; groupId: string }
   | { type: "prediction"; groupId: string; replyTo?: number }
   | { type: "summarize"; groupId: string }

@@ -13,34 +13,35 @@ datasource db {
 }
 
 model User {
-  id          BigInt   @id // Telegram user id
-  username    String?
-  firstName   String
-  lastName    String?
-  isBot       Boolean  @default(false)
-  roastOptOut Boolean  @default(false) // user does not want to be roasted
-  profilingOptOut Boolean @default(false) // user does not want memories about them
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              BigInt   @id // Telegram user id
+  username        String?
+  firstName       String
+  lastName        String?
+  isBot           Boolean  @default(false)
+  roastOptOut     Boolean  @default(false) // user does not want to be roasted
+  profilingOptOut Boolean  @default(false) // user does not want memories about them
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   memberships GroupMember[]
   messages    Message[]
   memories    UserMemory[]
   scores      UserScore[]
+  gameResults GameResult[]
 
   @@map("users")
 }
 
 model Group {
-  id          BigInt   @id // Telegram chat id
-  title       String
-  description String?
-  humorStyle  String?  // learned humor style of the group
-  isActive    Boolean  @default(true)
-  lastMessageAt DateTime?
+  id               BigInt    @id // Telegram chat id
+  title            String
+  description      String?
+  humorStyle       String? // learned humor style of the group
+  isActive         Boolean   @default(true)
+  lastMessageAt    DateTime?
   lastBotMessageAt DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   settings      GroupSettings?
   members       GroupMember[]
@@ -52,18 +53,22 @@ model Group {
   media         GeneratedMedia[]
   interactions  AiInteraction[]
   events        ScheduledEvent[]
+  sentVideos    SentVideo[]
+  quizQuestions QuizQuestion[]
+  gameRooms     GameRoom[]
+  gameResults   GameResult[]
 
   @@map("groups")
 }
 
 model GroupMember {
-  groupId     BigInt
-  userId      BigInt
-  status      String   @default("member") // member | admin | creator | left
-  mutedUntil  DateTime? // admin "temporary restriction" from bot interactions
-  joinedAt    DateTime @default(now())
-  lastSeenAt  DateTime @default(now())
-  messageCount Int     @default(0)
+  groupId      BigInt
+  userId       BigInt
+  status       String    @default("member") // member | admin | creator | left
+  mutedUntil   DateTime? // admin "temporary restriction" from bot interactions
+  joinedAt     DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  messageCount Int       @default(0)
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -73,19 +78,19 @@ model GroupMember {
 }
 
 model GroupSettings {
-  groupId        BigInt  @id
-  activityLevel  Int     @default(2) // 0 off .. 3 very active
-  autoJokes      Boolean @default(true)
-  welcomeNew     Boolean @default(true)
-  roastEnabled   Boolean @default(true)
-  memesEnabled   Boolean @default(true)
-  gamesEnabled   Boolean @default(true)
-  quietStart     Int?    // hour 0-23 (Asia/Tashkent)
+  groupId        BigInt   @id
+  activityLevel  Int      @default(2) // 0 off .. 3 very active
+  autoJokes      Boolean  @default(true)
+  welcomeNew     Boolean  @default(true)
+  roastEnabled   Boolean  @default(true)
+  memesEnabled   Boolean  @default(true)
+  gamesEnabled   Boolean  @default(true)
+  quietStart     Int? // hour 0-23 (Asia/Tashkent)
   quietEnd       Int?
-  autoMsgPerHour Int     @default(6)
-  memoryEnabled  Boolean @default(true)
-  language       String  @default("uz")
-  timezone       String  @default("Asia/Tashkent")
+  autoMsgPerHour Int      @default(6)
+  memoryEnabled  Boolean  @default(true)
+  language       String   @default("uz")
+  timezone       String   @default("Asia/Tashkent")
   updatedAt      DateTime @updatedAt
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -98,11 +103,12 @@ model Message {
   groupId     BigInt
   tgMessageId Int
   userId      BigInt?
-  kind        String   // text | photo | sticker | voice | video | document | service
-  text        String?  // text, caption, transcription or image description
+  kind        String // text | photo | sticker | voice | video | document | service
+  text        String? // text, caption, transcription or image description
   replyToTgId Int?
   fromBot     Boolean  @default(false)
   summarized  Boolean  @default(false)
+  reaction    Int      @default(0) // sum of members' reactions to this message (bot messages only)
   createdAt   DateTime @default(now())
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -130,13 +136,13 @@ model Conversation {
 }
 
 model GroupMemory {
-  id         BigInt   @id @default(autoincrement())
+  id         BigInt    @id @default(autoincrement())
   groupId    BigInt
-  type       String   // event | inside_joke | topic | style | fact
+  type       String // event | inside_joke | topic | style | fact
   content    String
-  weight     Float    @default(1)
-  verified   Boolean  @default(false) // only true when confirmed by group/admin
-  createdAt  DateTime @default(now())
+  weight     Float     @default(1)
+  verified   Boolean   @default(false) // only true when confirmed by group/admin
+  createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
 
   group     Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -148,9 +154,9 @@ model GroupMemory {
 
 model UserMemory {
   id        BigInt   @id @default(autoincrement())
-  groupId   BigInt   // user memories are per group too
+  groupId   BigInt // user memories are per group too
   userId    BigInt
-  type      String   // interest | habit | relation | stated_fact | trait_guess
+  type      String // interest | habit | relation | stated_fact | trait_guess
   content   String
   source    String   @default("stated") // stated (user said it) | inferred (AI guess, never a fact)
   verified  Boolean  @default(false)
@@ -179,18 +185,18 @@ model MemoryEmbedding {
 }
 
 model AiInteraction {
-  id         BigInt   @id @default(autoincrement())
-  groupId    BigInt
-  kind       String   // reply | proactive | welcome | roast | meme | game | summary | idle
-  model      String
-  promptTokens Int    @default(0)
-  completionTokens Int @default(0)
-  latencyMs  Int
-  output     String?
-  textHash   String?  // to avoid repeating jokes
-  success    Boolean  @default(true)
-  error      String?
-  createdAt  DateTime @default(now())
+  id               BigInt   @id @default(autoincrement())
+  groupId          BigInt
+  kind             String // reply | proactive | welcome | roast | meme | game | summary | idle
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  latencyMs        Int
+  output           String?
+  textHash         String? // to avoid repeating jokes
+  success          Boolean  @default(true)
+  error            String?
+  createdAt        DateTime @default(now())
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
@@ -200,16 +206,16 @@ model AiInteraction {
 }
 
 model GeneratedMedia {
-  id        BigInt   @id @default(autoincrement())
-  groupId   BigInt
-  kind      String   // meme | poster | roast_art
-  idea      String
-  prompt    String
-  caption   String?
+  id         BigInt   @id @default(autoincrement())
+  groupId    BigInt
+  kind       String // meme | poster | roast_art
+  idea       String
+  prompt     String
+  caption    String?
   storageKey String
-  ideaHash  String
-  tgFileId  String?
-  createdAt DateTime @default(now())
+  ideaHash   String
+  tgFileId   String?
+  createdAt  DateTime @default(now())
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
@@ -218,16 +224,16 @@ model GeneratedMedia {
 }
 
 model Game {
-  id        BigInt   @id @default(autoincrement())
+  id        BigInt    @id @default(autoincrement())
   groupId   BigInt
   type      String
-  status    String   @default("active") // active | finished | cancelled
+  status    String    @default("active") // active | finished | cancelled
   state     Json
   startedBy BigInt?
   winnerId  BigInt?
   endsAt    DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   group        Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
   participants GameParticipant[]
@@ -238,10 +244,10 @@ model Game {
 }
 
 model GameParticipant {
-  gameId  BigInt
-  userId  BigInt
-  score   Int     @default(0)
-  data    Json?
+  gameId BigInt
+  userId BigInt
+  score  Int    @default(0)
+  data   Json?
 
   game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
@@ -265,13 +271,13 @@ model Vote {
 model UserScore {
   groupId     BigInt
   userId      BigInt
-  xp          Int @default(0)
-  level       Int @default(1)
-  wins        Int @default(0)
-  gamesPlayed Int @default(0)
-  roastWins   Int @default(0)
-  roastLosses Int @default(0)
-  messages    Int @default(0)
+  xp          Int    @default(0)
+  level       Int    @default(1)
+  wins        Int    @default(0)
+  gamesPlayed Int    @default(0)
+  roastWins   Int    @default(0)
+  roastLosses Int    @default(0)
+  messages    Int    @default(0)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -294,7 +300,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String   // idle_ping | weekly_report | prediction
+  kind      String // auto | quiz | quiz_results (planned) · import_digest | summarize (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -329,21 +335,21 @@ model UsageLog {
 
 /// Chat history imported from Telegram Desktop HTML exports. Linked to a group by title or /tarix_ulash.
 model ImportedMessage {
-  id         BigInt   @id @default(autoincrement())
-  importKey  String   // export folder name
-  groupTitle String
-  groupId    BigInt?
-  hash       String   @unique // dedupe across overlapping exports
-  sourceId   String   // message id inside the export
-  fromName   String?
-  sentAt     DateTime
-  kind       String   // text | photo | voice | video | sticker | file | service
-  text       String?
+  id              BigInt   @id @default(autoincrement())
+  importKey       String // export folder name
+  groupTitle      String
+  groupId         BigInt?
+  hash            String   @unique // dedupe across overlapping exports
+  sourceId        String // message id inside the export
+  fromName        String?
+  sentAt          DateTime
+  kind            String // text | photo | voice | video | sticker | file | service
+  text            String?
   replyToSourceId String?
-  mediaPath  String?  // copied media (voice) for later transcription
-  mediaData  Bytes?   // voice bytes kept in the DB so serverless workers can transcribe them
-  processed  Boolean  @default(false) // digested into long-term memory
-  createdAt  DateTime @default(now())
+  mediaPath       String? // copied media (voice) for later transcription
+  mediaData       Bytes? // voice bytes kept in the DB so serverless workers can transcribe them
+  processed       Boolean  @default(false) // digested into long-term memory
+  createdAt       DateTime @default(now())
 
   @@index([groupTitle])
   @@index([groupId, processed, sentAt])
@@ -398,4 +404,97 @@ model RateHit {
 
   @@index([key, at])
   @@map("rate_hits")
+}
+
+/// Channel clips already sent to a group: never repeated, and their score teaches the bot the group's taste.
+model SentVideo {
+  id          BigInt   @id @default(autoincrement())
+  groupId     BigInt
+  channel     String
+  postId      Int
+  tgMessageId Int
+  topics      String[]
+  auto        Boolean  @default(false)
+  score       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, channel, postId])
+  @@index([groupId, createdAt])
+  @@map("sent_videos")
+}
+
+model QuizQuestion {
+  id          BigInt   @id @default(autoincrement())
+  groupId     BigInt
+  sourceId    String // id in src/data/quiz-texts.json
+  body        String
+  question    String
+  options     String[]
+  correct     Int
+  explanation String
+  tgMessageId Int?
+  closed      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  group   Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  answers QuizAnswer[]
+
+  @@unique([groupId, sourceId])
+  @@index([groupId, closed])
+  @@map("quiz_questions")
+}
+
+model QuizAnswer {
+  questionId BigInt
+  userId     BigInt
+  choice     Int
+  createdAt  DateTime @default(now())
+
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, userId])
+  @@map("quiz_answers")
+}
+
+/// A multiplayer table of the web app (UNO, Mafia, draughts, jump duel). `version` drives long polling and optimistic locking.
+model GameRoom {
+  id          String    @id
+  groupId     BigInt
+  type        String
+  status      String    @default("waiting") // waiting | playing | finished | closed
+  hostId      BigInt
+  version     Int       @default(1)
+  state       Json
+  deadlineAt  DateTime?
+  inviteMsgId Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, status])
+  @@map("game_rooms")
+}
+
+/// One finished game of one player; points and leaderboards are summed from here.
+model GameResult {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  userId    BigInt
+  game      String
+  points    Int
+  score     Int      @default(0) // record of a solo game
+  won       Boolean  @default(false)
+  solo      Boolean  @default(false)
+  runKey    String // room round or the phone's run id: a result counts once
+  createdAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([runKey, userId])
+  @@index([groupId, game, createdAt])
+  @@map("game_results")
 }

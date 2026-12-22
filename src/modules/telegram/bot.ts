@@ -12,16 +12,23 @@ import { botInfo, isGroupAdmin, sendHtml } from "./api";
 import { applySettingToggle, settingsKeyboard, settingsText } from "../admin/settings";
 import { resolveReference } from "../mentions/mentions";
 import { getMembers } from "../context/memory";
+import { answerQuiz } from "../quiz/quiz";
+import { addFeedback, reactionScore } from "../emotion/feedback";
+import { startGroup } from "../arcade/auth";
 
 const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
 
 export const HELP = `<b>GURUHBOSH</b> — guruhning hazilkash a'zosi 😎
 
 • Meni <b>@ bilan belgilang</b> yoki xabarimga <b>reply</b> qiling — gapingizni o'qib, javob beraman
+• <b>Video tashla futbol haqida</b> — meni belgilab yozing, kanaldan kulgilisini topaman
 • /roast @user — yoki birovning xabariga reply qilib /roast
 • /roastme — o'zingni roast qildir
+• /oyin — UNO, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
 
-Kerak joyda o'zim meme ham chizaman 🎨`;
+O'zim ham vaqti-vaqti bilan gap tashlab turaman. Kuniga 3 ta savol bor, natijasi kechqurun: eng past ball olgan tuzlanadi 😏`;
+
+const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
 
 /** Resolve a target user from reply or argument. */
 async function targetFrom(ctx: Context): Promise<bigint | null> {
@@ -76,7 +83,16 @@ export function createBot(): Bot {
     }
   });
 
-  bot.command(["start", "help", "yordam"], (ctx) => ctx.reply(HELP, { parse_mode: "HTML" }));
+  bot.command(["oyin", "oyinlar", "games"], async (ctx) => {
+    const url = isGroup(ctx) ? `https://t.me/${(await botInfo()).username}?startapp=${startGroup(BigInt(ctx.chat.id))}` : null;
+    const button = url ? { text: "O'yinlarni ochish", url } : playButton();
+    if (!button) return ctx.reply("O'yinlar hozircha yopiq");
+    await ctx.reply("🎮 Nima o'ynaymiz? UNO, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
+  });
+  bot.command(["start", "help", "yordam"], (ctx) => {
+    const button = isGroup(ctx) ? null : playButton(); // Telegram allows web_app buttons in private chats only
+    return ctx.reply(HELP, { parse_mode: "HTML", ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) });
+  });
 
   // ---- groups only from here ----
   const g = bot.filter(isGroup);
@@ -95,6 +111,7 @@ export function createBot(): Bot {
     const chatId = ctx.callbackQuery.message?.chat.id;
     if (!chatId) return ctx.answerCallbackQuery();
     const groupId = BigInt(chatId);
+    if (data.startsWith("quiz:")) return ctx.answerCallbackQuery({ text: await answerQuiz(groupId, BigInt(ctx.from.id), data) });
     if (data.startsWith("set:")) {
       if (!(await isGroupAdmin(groupId, ctx.from.id))) return ctx.answerCallbackQuery({ text: "Faqat adminlar uchun", show_alert: true });
       const key = data.slice(4);
@@ -107,6 +124,12 @@ export function createBot(): Bot {
       return ctx.answerCallbackQuery({ text: "Saqlandi" });
     }
     return ctx.answerCallbackQuery();
+  });
+
+  // ---- reactions teach the bot what the group likes ----
+  bot.on("message_reaction", (ctx) => {
+    const r = ctx.messageReaction;
+    return addFeedback(BigInt(ctx.chat.id), r.message_id, reactionScore(r.new_reaction) - reactionScore(r.old_reaction));
   });
 
   // ---- membership & messages ----
@@ -124,6 +147,7 @@ export function createBot(): Bot {
 }
 
 export const BOT_COMMANDS = [
+  { command: "oyin", description: "O'yinlar: UNO, Mafiya, Shashka..." },
   { command: "roast", description: "Roast qilish (@user yoki xabarga reply)" },
   { command: "roastme", description: "O'zimni roast qil" },
   { command: "help", description: "Yordam" },

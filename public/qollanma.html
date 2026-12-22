@@ -14,15 +14,19 @@ tr:last-child td{border-bottom:0}
 code{font:14px ui-monospace,Consolas,monospace;background:color-mix(in srgb,var(--acc) 12%,transparent);padding:1px 6px;border-radius:5px;white-space:nowrap}
 </style></head><body><main>
 <h1>GURUHBOSH — foydalanish qo'llanmasi</h1>
-<p>Guruhning hazilkash a'zosi. Hammani taniydi, guruhning eski chatini, laqablarni va ichki hazillarni eslaydi. Faqat chaqirilganda gapiradi.</p>
+<p>Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, video topadi, savol beradi va o'yin o'ynatadi. Yozishmalarni o'qib, guruhning ohangini o'rganib boradi.</p>
+<h2>O'yinlar</h2>
+<ul><li>Guruhda <code>/oyin</code> yozing va <b>O'yinlarni ochish</b> tugmasini bosing.</li><li>O'yin ochsangiz, guruhga "Qo'shilish" tugmasi bilan taklif boradi.</li></ul>
+<table><tr><th>O'yin</th><th>Qanday o'ynaladi</th></tr><tr><td><b>UNO</b> (2-8 kishi)</td><td>Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi.</td></tr><tr><td><b>Mafiya</b> (5-12 kishi)</td><td>Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini kompyuter to'ldiradi.</td></tr><tr><td><b>Shashka</b></td><td>Do'st bilan (yurishga 1 daqiqa) yoki kompyuterga qarshi 3 darajada.</td></tr><tr><td><b>Sakrash</b></td><td>Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya.</td></tr><tr><td><b>Ping-pong</b></td><td>Barmoq bilan raketkani suring, yuqoriga siltasangiz, zarba kuchli chiqadi. 7 ochkogacha.</td></tr></table>
+<h2>Ballar</h2>
+<table><tr><th>Natija</th><th>Ball</th></tr><tr><td>UNO g'alabasi</td><td>20 dan 40 gacha, o'yinchi ko'p bo'lsa ko'proq</td></tr><tr><td>Mafiya yoki Shashka g'alabasi</td><td>20</td></tr><tr><td>Sakrash dueli</td><td>15</td></tr><tr><td>Yutqazgan ham o'ynagani uchun</td><td>3-5</td></tr><tr><td>Kompyuterga qarshi va yakka o'yinlar</td><td>10 gacha, kuniga jami 50 dan oshmaydi</td></tr></table>
+<p>Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.</p>
 <h2>Bot bilan gaplashish</h2>
-<ul><li>Xabaringizda <code>@kuldir_bizni_bot</code> deb belgilang — bot gapingizni o'qib, mos javob beradi.</li><li>Yoki botning xabariga <b>reply</b> qiling.</li><li>Savol bersangiz, avval javob beradi, keyin tegishib qo'yadi: "Ilyosning laqabi nima?", "Begzod haqida nima bilasan?", "Boburni bir tuzla".</li><li>Ovozli xabarda ham botni tilga olsangiz, uni eshitib javob beradi.</li></ul>
-<h2>Roast</h2>
-<table><tr><th>Buyruq</th><th>Nima qiladi</th></tr><tr><td><code>/roast @user</code></td><td>Shu odamni do'stona "tuzlaydi"</td></tr><tr><td>Xabarga reply + <code>/roast</code></td><td>O'sha xabar egasini tuzlaydi</td></tr><tr><td><code>/roastme</code></td><td>O'zingizni tuzlatasiz</td></tr></table>
-<h2>Meme</h2>
-<p>Meme buyruq bilan emas — bot o'zi vaziyat haqiqatan kulgili bo'lganda chizadi (tepada vaziyat, pastda zarba gap). Kuchli g'oya topilmasa, rasm yubormaydi.</p>
+<ul><li><code>@kuldir_bizni_bot</code> deb belgilang yoki xabariga <b>reply</b> qiling. Ohangni vaziyatga qarab o'zi tanlaydi: hazil, dalda, turtki yoki achchiq javob.</li><li><b>Video:</b> botni belgilab, "video tashla futbol haqida" deb yozing.</li><li><code>/roast @user</code> yoki xabarga reply + <code>/roast</code> o'sha odamni tuzlaydi, <code>/roastme</code> o'zingizni.</li></ul>
+<h2>O'zi nima qiladi</h2>
+<ul><li>Har 10-60 daqiqada tasodifiy vaqtda gap tashlaydi: hazil, savol, chaqiruv yoki video (kuniga 3 tagacha).</li><li>Kuniga 3 ta matn va test savoli beradi. Soat 21:30 da kim nima deganini e'lon qiladi va eng past ball olganni tuzlaydi.</li><li>Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.</li><li>23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.</li></ul>
 <h2>Qoidalar</h2>
-<ul><li>Bot so'kinmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.</li><li>Telefon, karta, parol kabi ma'lumotlar saqlanmaydi va AIga yuborilmaydi.</li><li>Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi.</li></ul>
+<ul><li>Bot so'kinmaydi, tashqi ko'rinish, millat, din, oila ustidan kulmaydi.</li><li>Bir odam daqiqasiga 6 martadan ko'p chaqirsa, bot vaqtincha javob bermaydi.</li></ul>
 <h2>Muammo bo'lsa</h2>
-<ul><li>Javob bermasa: bot admin ekanini tekshiring va <code>/help</code> yozing.</li><li>"Miyam qizib ketdi" desa — AI limiti; 1 daqiqadan keyin qayta yozing.</li></ul>
+<ul><li>Javob bermasa: bot admin ekanini tekshiring va <code>/help</code> yozing.</li><li>"Miyam qizib ketdi" desa, AI limiti tugagan: 1 daqiqadan keyin qayta yozing.</li></ul>
 </main></body></html>

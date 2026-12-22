@@ -1,0 +1,125 @@
+/** Points, records and leaderboards. Everything is summed from `game_results`. */
+import { prisma } from "../../lib/infra";
+import { localMidnight } from "../scheduler/plan";
+import { PlayError, type Me } from "./auth";
+import { advance, legalMoves, newPosition, outcome, sameMove } from "./rules/checkers";
+import { replay } from "./rules/jump";
+import type { AnyGame, RoomGame } from "./rules/types";
+
+export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai"];
+/** Games against the computer give few points and at most this many a day, so nobody can farm them. */
+export const SOLO_DAILY_CAP = 50;
+const LEVEL_POINTS = [3, 6, 10];
+
+/** Points of one player for a finished room game. */
+export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
+  if (people < 2) return won ? 8 : 1; // alone with computer players
+  if (draw) return 8;
+  if (!won) return type === "mafia" ? 5 : 3;
+  if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));
+  return type === "duel" ? 15 : 20;
+}
+
+const today = () => localMidnight(new Date(), "Asia/Tashkent");
+
+export async function soloLeft(gid: bigint, uid: bigint): Promise<number> {
+  const r = await prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, solo: true, createdAt: { gte: today() } }, _sum: { points: true } });
+  return Math.max(0, SOLO_DAILY_CAP - (r._sum.points ?? 0));
+}
+
+/** Work out what a solo game was worth from its moves; the phone's own claim is never trusted where it can be replayed. */
+export function judgeSolo(game: string, p: Record<string, any>): { score: number; won: boolean; points: number } {
+  const level = Math.min(2, Math.max(0, Math.floor(Number(p.level)) || 0));
+  if (game === "jump") {
+    if (!Array.isArray(p.holds) || p.holds.length > 3000) throw new PlayError("Noto'g'ri natija");
+    const score = replay(Number(p.seed) || 0, p.holds.map(Number));
+    return { score, won: false, points: Math.min(10, Math.floor(score / 8)) };
+  }
+  if (game === "pong") {
+    const [mine, his, rally, ms] = [p.mine, p.his, p.rally, p.ms].map((x) => Math.floor(Number(x)));
+    const over = Math.max(mine, his) >= 7 && Math.abs(mine - his) >= 2 && Math.min(mine, his) >= 0;
+    if (!over || !(rally >= 0) || rally > ms / 350) throw new PlayError("Noto'g'ri natija");
+    const won = mine > his;
+    return { score: rally, won, points: won ? LEVEL_POINTS[level] : 1 };
+  }
+  if (game === "checkers_ai") {
+    if (!Array.isArray(p.moves) || p.moves.length > 400) throw new PlayError("Noto'g'ri natija");
+    let pos = newPosition();
+    for (const path of p.moves as number[][]) {
+      const m = legalMoves(pos.board, pos.side).find((x) => sameMove(x, path));
+      if (!m) throw new PlayError("Noto'g'ri natija");
+      pos = advance(pos, m);
+    }
+    const o = outcome(pos);
+    const won = o !== null && o !== 0 && o === (p.side === -1 ? -1 : 1);
+    return { score: 0, won, points: won ? LEVEL_POINTS[level] : o === 0 ? 2 : 0 };
+  }
+  throw new PlayError("Bunday o'yin yo'q");
+}
+
+export async function saveSolo(me: Me, game: string, run: string, payload: Record<string, unknown>) {
+  if (!/^[\w-]{8,40}$/.test(run)) throw new PlayError("Noto'g'ri natija");
+  const gid = BigInt(me.gid);
+  const uid = BigInt(me.uid);
+  const r = judgeSolo(game, payload);
+  const [left, best] = await Promise.all([
+    soloLeft(gid, uid),
+    prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, game }, _max: { score: true } }),
+  ]);
+  const points = Math.min(r.points, left);
+  await prisma.gameResult.createMany({ data: { groupId: gid, userId: uid, game, points, score: r.score, won: r.won, solo: true, runKey: `s:${run}` }, skipDuplicates: true });
+  const before = best._max.score ?? 0;
+  return { score: r.score, points, best: Math.max(before, r.score), record: r.score > before };
+}
+
+export interface BoardRow {
+  id: string;
+  name: string;
+  value: number;
+  wins: number;
+  games: number;
+}
+
+/** `all` = points of every game; jump and pong rank by record; the rest by points. */
+export async function board(gid: string, game: string, period: string): Promise<BoardRow[]> {
+  const names = game === "all" ? undefined : game === "checkers" ? ["checkers", "checkers_ai"] : [game];
+  const record = game === "jump" || game === "pong";
+  const rows = await prisma.gameResult.groupBy({
+    by: ["userId"],
+    where: { groupId: BigInt(gid), ...(names ? { game: { in: names } } : {}), ...(period === "day" ? { createdAt: { gte: today() } } : {}) },
+    _sum: { points: true },
+    _max: { score: true },
+    _count: { _all: true },
+  });
+  const [users, wins] = await Promise.all([
+    prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, firstName: true } }),
+    prisma.gameResult.groupBy({
+      by: ["userId"],
+      where: { groupId: BigInt(gid), won: true, ...(names ? { game: { in: names } } : {}), ...(period === "day" ? { createdAt: { gte: today() } } : {}) },
+      _count: { _all: true },
+    }),
+  ]);
+  return rows
+    .map((r) => ({
+      id: r.userId.toString(),
+      name: users.find((u) => u.id === r.userId)?.firstName ?? "?",
+      value: (record ? r._max.score : r._sum.points) ?? 0,
+      wins: wins.find((w) => w.userId === r.userId)?._count._all ?? 0,
+      games: r._count._all,
+    }))
+    .sort((a, b) => b.value - a.value || b.wins - a.wins);
+}
+
+export async function myStats(me: Me) {
+  const where = { groupId: BigInt(me.gid) };
+  const [totals, bests] = await Promise.all([
+    prisma.gameResult.groupBy({ by: ["userId"], where, _sum: { points: true } }),
+    prisma.gameResult.groupBy({ by: ["game"], where: { ...where, userId: BigInt(me.uid) }, _max: { score: true } }),
+  ]);
+  const mine = totals.find((t) => t.userId === BigInt(me.uid))?._sum.points ?? 0;
+  return {
+    points: mine,
+    rank: mine ? 1 + totals.filter((t) => (t._sum.points ?? 0) > mine).length : 0,
+    best: Object.fromEntries(bests.map((b) => [b.game, b._max.score ?? 0])) as Record<string, number>,
+  };
+}

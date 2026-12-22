@@ -1,4 +1,4 @@
-# Scheduler heartbeat for the serverless deployment (idle pings, weekly report, memory digest).
+# Backup heartbeat for the scheduler; the precise one is the per-minute pg_cron job (scripts/setup-prod.ts).
 # The endpoint is idempotent, so no secret is needed.
 name: scheduler-tick
 on:

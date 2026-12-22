@@ -3,25 +3,28 @@ import type { Job } from "bullmq";
 import { withLock, logger } from "../lib/infra";
 import { sendHtml } from "../modules/telegram/api";
 import type { AiJob } from "../queue/queues";
-import { handleReply, welcome, idlePing, prediction, weeklyReport } from "../modules/comedian/engine";
+import { handleReply, welcome, prediction, weeklyReport } from "../modules/comedian/engine";
 import { enrichMedia, mentionsBot } from "../modules/comedian/media";
 import { createMeme } from "../modules/memes/meme";
 import { roastUser } from "../modules/roast/roast";
 import { summarizeGroup } from "../modules/context/memory";
 import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
+import { autoMessage } from "../modules/scheduler/auto";
+import { sendVideoFor } from "../modules/videos/videos";
+import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { digestImported } from "../modules/history/history";
 
 export const AI_BUSY = "🤖 Miyam hozir biroz qizib ketdi (AI vaqtincha ishlamayapti). Birozdan keyin qayta urinib ko'r!";
 
-/** User-requested AI work must never end in silence: on failure send a short apology instead. */
+/** User-requested AI work must never end in silence: on failure send a short apology instead (never for the bot's own ideas). */
 async function orApology(groupId: bigint, replyTo: number | undefined, fn: () => Promise<unknown>) {
   try {
     if ((await fn()) !== false) return;
   } catch (e) {
     logger.warn({ e: (e as Error).message, groupId: groupId.toString() }, "requested AI job failed");
   }
-  await sendHtml(groupId, AI_BUSY, { replyTo }).catch(() => undefined);
+  if (replyTo) await sendHtml(groupId, AI_BUSY, { replyTo }).catch(() => undefined);
 }
 
 export async function processAiJob(job: Job<AiJob>) {
@@ -80,8 +83,15 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
         return welcome(groupId, d.userIds.map(BigInt));
       case "roast":
         return orApology(groupId, d.replyTo, () => roastUser(groupId, BigInt(d.targetId), BigInt(d.requestedBy), d.replyTo));
-      case "idle":
-        return idlePing(groupId);
+      case "video":
+        if (await sendVideoFor(groupId, d.query, d.replyTo)) return;
+        return sendHtml(groupId, "qidirdim, lekin bu mavzuda ko'rsatishga arziydigani chiqmadi. boshqacharoq ayt-chi 🤷", { replyTo: d.replyTo });
+      case "auto":
+        return autoMessage(groupId);
+      case "quiz":
+        return postQuiz(groupId);
+      case "quiz_results":
+        return announceResults(groupId);
       case "prediction":
         return orApology(groupId, d.replyTo, () => prediction(groupId, d.replyTo));
       case "weekly_report":

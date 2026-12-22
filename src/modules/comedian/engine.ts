@@ -3,15 +3,17 @@
  * One structured Mistral call returns {action, text, meme_idea}.
  */
 import { prisma, logger } from "../../lib/infra";
-import { PERSONA, MENTION_RULES } from "../ai/persona";
-import { aiStructured, ComedianDecision, ShortText } from "../ai/schemas";
+import { IDEA_FIRST, personaMessages } from "../ai/persona";
+import { aiBanter, ComedianDecision, ShortText } from "../ai/schemas";
 import { aiAvailable } from "../ai/mistral";
 import { buildContext, contextPrompt, type GroupContext } from "../context/memory";
 import { renderMentions, normalizeAiMentions, escapeHtml, displayName } from "../mentions/mentions";
-import { isOutputSafe, isRepeat, textHash, maskProfanity } from "../moderation/moderation";
+import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
-import { sendHtml, sendVoice, typing, tg } from "../telegram/api";
+import { emotionHint } from "../emotion/emotion";
+import { botInfo, sendHtml, sendVoice, typing, tg } from "../telegram/api";
 
+import { sendVideoFor } from "../videos/videos";
 import { enqueueAi } from "../../queue/queues";
 
 export type ReplyReason = "mention" | "reply_to_bot" | "ambient" | "media";
@@ -42,8 +44,8 @@ async function logInteraction(
 }
 
 /** Deliver an AI line to the group: mention rendering, safety, repetition guard. */
-export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members">, aiText: string, kind: string, replyTo?: number, meta?: Parameters<typeof logInteraction>[2]) {
-  const normalized = maskProfanity(normalizeAiMentions(aiText.trim(), ctx.members));
+export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members" | "recentJokes">, aiText: string, kind: string, replyTo?: number, meta?: Parameters<typeof logInteraction>[2]) {
+  const normalized = maskProfanity(normalizeAiMentions(humanize(aiText, ctx.recentJokes), ctx.members));
   if (!isOutputSafe(normalized)) {
     await logInteraction(groupId, kind, meta ?? null, normalized, "unsafe output blocked");
     return false;
@@ -78,35 +80,30 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
   const ctx = await buildContext(groupId);
   const trigger = await prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId } }, include: { user: true } });
   if (!trigger) return;
-  const author = trigger.user ? `${displayName(trigger.user)} [ID ${trigger.userId}]` : "kimdir";
+  const author = trigger.user ? displayName(trigger.user) : "kimdir";
 
   const replied = trigger.replyToTgId
     ? await prisma.message.findUnique({ where: { groupId_tgMessageId: { groupId, tgMessageId: trigger.replyToTgId } }, include: { user: true } })
     : null;
-  const repliedLine = replied?.text ? `\nU ${replied.fromBot ? "sening" : (replied.user ? displayName(replied.user) : "kimdir") + "ning"} shu xabaringga javob yozgan: "${replied.text.slice(0, 400)}"` : "";
-  const instructions =
-    `${author} senga yozdi: "${trigger.text ?? ""}"${repliedLine}\n` +
-    `Vazifa: shu gapni tushunib, unga mos, mantiqli va kulgili javob ber (action "text"). Savol bo'lsa — avval aniq javob, keyin tegish. ` +
-    `Odamni laqab bilan chaqirsang yoki eski voqeasini eslatsang — zo'r.` +
-    (settings.memesEnabled
-      ? ` Agar vaziyat rasmda ko'rsatilsa juda kulgili bo'ladigan bo'lsa (kamdan-kam, 10 tadan 1 holda), action "meme": text — qisqa izoh, meme_idea — aniq kim nima qilgani va nimasi kulgili.`
-      : "");
+  const repliedLine = replied?.text ? `(${replied.fromBot ? "sening" : (replied.user ? displayName(replied.user) : "kimdir") + "ning"} "${replied.text.slice(0, 300)}" degan gapiga javoban)\n` : "";
+  const spoken = (trigger.text ?? "").replace(new RegExp(`@${(await botInfo()).username}`, "gi"), "").trim();
+  const extras = [
+    settings.memesEnabled ? `"action":"meme" va "meme_idea" (vaziyat rasmda chindan juda kulgili bo'lsa, 10 tadan 1 marta)` : "",
+    `"action":"video" va "video_topic" (gapning o'zi kulgili video so'rab tursa, juda kam)`,
+  ].filter(Boolean);
   const clipList = ctx.clips.length
     ? `\nGuruhda ishlatiladigan ovozli memlar (@ovozqanibot). Vaziyatga AYNAN mos kelsa, matn o'rniga action "voice" va clip_id tanlashing mumkin (kamdan-kam, matndan ko'ra kuchliroq bo'lsagina):\n${ctx.clips.map((c) => `#${c.id}: "${(c.transcript ?? "").slice(0, 120)}"`).join("\n")}`
     : "";
 
   try {
-    const { data, meta } = await aiStructured(
+    const { data, meta } = await aiBanter(
       ComedianDecision,
-      [
-        { role: "system", content: `${PERSONA}\n\n${MENTION_RULES}` },
-        { role: "system", content: contextPrompt(ctx) },
-        {
-          role: "user",
-          content: `${instructions}${clipList}\nJSON qaytar: {"action":"none|text|meme|voice","text":"guruhga yoziladigan gap (voice bo'lsa ixtiyoriy)","meme_idea":"agar meme bo'lsa, vaziyat tavsifi","clip_id":"voice bo'lsa ovoz raqami","reason":"qisqa sabab"}`,
-        },
-      ],
-      { temperature: 0.75, maxTokens: 400, timeoutMs: 25_000 },
+      personaMessages(
+        contextPrompt(ctx),
+        `${repliedLine}${author}: ${spoken || trigger.text}\n\n[${IDEA_FIRST} ${emotionHint(spoken)}${clipList}
+JSON: {"idea":"","text":"","action":"text"}. Kamdan-kam hollarda: ${extras.join("; ")}.]`,
+      ),
+      { temperature: 0.7, maxTokens: 400, timeoutMs: 25_000 },
     );
     if (direct && data.action === "none") data.action = "text";
     if (data.action === "none" || (!data.text && data.action === "text")) {
@@ -123,6 +120,11 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
       data.action = "text"; // unknown clip → fall back to text
       if (!data.text) return;
     }
+    if (data.action === "video" && data.video_topic) {
+      if (await sendVideoFor(groupId, data.video_topic, tgMessageId)) return logInteraction(groupId, "video", meta, null);
+    }
+    if (data.action === "video") data.action = "text"; // no fitting clip → answer in words
+    if (data.action === "text" && !data.text) data.text = "qo'y endi, bunga gap topolmay qoldim 😅";
     if (data.action === "meme" && settings.memesEnabled && data.meme_idea) {
       if (data.text) await deliver(groupId, ctx, data.text, direct ? "reply" : "proactive", direct ? tgMessageId : undefined, meta);
       await enqueueAi({ type: "meme", groupId: groupId.toString(), idea: data.meme_idea, replyTo: tgMessageId });
@@ -157,14 +159,10 @@ export async function sendClip(groupId: bigint, clip: { id: bigint; fileId: stri
 export async function comicLine(groupId: bigint, kind: string, task: string, opts: { replyTo?: number; maxTokens?: number } = {}) {
   const ctx = await buildContext(groupId);
   if (!aiAvailable()) return false;
-  const { data, meta } = await aiStructured(
+  const { data, meta } = await aiBanter(
     ShortText,
-    [
-      { role: "system", content: `${PERSONA}\n\n${MENTION_RULES}` },
-      { role: "system", content: contextPrompt(ctx) },
-      { role: "user", content: `${task}\nJSON qaytar: {"text":"..."}` },
-    ],
-    { temperature: 0.95, maxTokens: opts.maxTokens ?? 400 },
+    personaMessages(contextPrompt(ctx), `[${task}\n${IDEA_FIRST}\nJSON: {"idea":"","text":""}]`),
+    { temperature: 0.7, maxTokens: opts.maxTokens ?? 400 },
   );
   return deliver(groupId, ctx, data.text, kind, opts.replyTo, meta);
 }
@@ -187,14 +185,6 @@ export async function welcome(groupId: bigint, userIds: bigint[]) {
     const names = users.map((u) => (u.username ? `@${escapeHtml(u.username)}` : `<a href="tg://user?id=${u.id}">${escapeHtml(u.firstName)}</a>`)).join(", ");
     await sendHtml(groupId, `${names}, xush kelibsan! O'zingni tanishtir, bu yerda hazilni yuragi keng odamlar yashaydi 😄`);
   }
-}
-
-export async function idlePing(groupId: bigint) {
-  await comicLine(
-    groupId,
-    "idle",
-    `Guruh anchadan beri jim. Jimlikni buzish uchun quyidagilardan BIRINI qil: kutilmagan qiziq savol ber, yoki biror a'zoni ({{u:ID}}) hazil bilan suhbatga chaqir, yoki /oyin buyrug'i bilan mini-o'yin o'ynashni taklif qil. Qisqa bo'lsin.`,
-  );
 }
 
 export async function prediction(groupId: bigint, replyTo?: number) {

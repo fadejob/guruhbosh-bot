@@ -10,7 +10,8 @@ import { embed, embedMinScore } from "../ai/mistral";
 import { aiStructured, MemoryExtraction } from "../ai/schemas";
 import { PERSONA } from "../ai/persona";
 import { displayName, membersForPrompt, type MemberRef } from "../mentions/mentions";
-import { redact } from "../moderation/moderation";
+import { maskProfanity, redact } from "../moderation/moderation";
+import { currentMood } from "../emotion/emotion";
 import { historyProfile } from "../history/history";
 
 export const SHORT_TERM_LIMIT = 30;
@@ -156,6 +157,13 @@ export async function recentBotOutputs(groupId: bigint, n = 12): Promise<string[
   return rows.map((r) => r.output!).filter(Boolean);
 }
 
+/** How this group really writes: a random sample of its own short messages, so the bot's tone drifts towards theirs. */
+export function pickStyle(texts: string[], n = 10, rand: () => number = Math.random): string[] {
+  const usable = [...new Set(texts.map((t) => maskProfanity(t.replace(/@\w+/g, "").replace(/\s+/g, " ").trim())))].filter((t) => t.length >= 8 && t.length <= 110 && !/https?:|^[[/]|🤐/.test(t));
+  if (usable.length < 12) return []; // too little to call it a style
+  return usable.map((t) => ({ t, r: rand() })).sort((a, b) => a.r - b.r).slice(0, n).map((x) => x.t);
+}
+
 /** Build the full context block for a comedian prompt. */
 export async function buildContext(groupId: bigint) {
   const [members, msgs, profile, recentJokes] = await Promise.all([
@@ -166,7 +174,10 @@ export async function buildContext(groupId: bigint) {
   ]);
   const transcript = formatTranscript(msgs);
   const humanText = msgs.filter((m) => !m.fromBot).slice(-8).map((m) => m.text ?? "").join("\n");
-  const [memories, oldSnippets, clips, insideJokes] = await Promise.all([
+  const [mood, chatter, liked, memories, oldSnippets, clips, insideJokes] = await Promise.all([
+    currentMood(groupId),
+    prisma.message.findMany({ where: { groupId, fromBot: false, kind: "text" }, orderBy: { createdAt: "desc" }, take: 400, select: { text: true } }),
+    prisma.message.findMany({ where: { groupId, fromBot: true, reaction: { gt: 0 } }, orderBy: [{ reaction: "desc" }, { createdAt: "desc" }], take: 3, select: { text: true } }),
     humanText.trim() ? retrieveMemories(groupId, humanText, 10, msgs.filter((m) => !m.fromBot).at(-1)?.text ?? "") : Promise.resolve([] as string[]),
     humanText.trim() ? historySnippets(groupId, humanText) : Promise.resolve([] as string[]),
     voiceClips(groupId),
@@ -182,7 +193,7 @@ export async function buildContext(groupId: bigint) {
     where: { roastOptOut: true, memberships: { some: { groupId } } },
     select: { id: true },
   });
-  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes, jokes, roastOptOut: optedOut.map((u) => u.id) };
+  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes, jokes, mood, style: pickStyle(chatter.map((c) => c.text ?? "")), liked: liked.map((l) => l.text ?? ""), roastOptOut: optedOut.map((u) => u.id) };
 }
 export type GroupContext = Awaited<ReturnType<typeof buildContext>>;
 
@@ -195,6 +206,9 @@ export function contextPrompt(ctx: GroupContext): string {
     ctx.jokes?.length ? `Guruhning ichki hazillari va laqablari (o'rni kelsa ishlat):\n${ctx.jokes.map((m) => `- ${m}`).join("\n")}` : "",
     ctx.oldSnippets.length ? `Guruh tarixidan mos eski xabarlar (eslatma sifatida ishlatsang bo'ladi):\n${ctx.oldSnippets.map((m) => `- ${m}`).join("\n")}` : "",
     ctx.recentJokes.length ? `Sening oxirgi gaplaring (TAKRORLAMA):\n${ctx.recentJokes.map((j) => `- ${j.slice(0, 160)}`).join("\n")}` : "",
+    ctx.style.length ? `Guruhdagilar shunday yozadi (ohangi, qisqaligi va shevasini o'zlashtir, gapning o'zini ko'chirma):\n${ctx.style.map((s) => `- ${s}`).join("\n")}` : "",
+    ctx.liked.length ? `Guruhga yoqqan gaplaring (shu yo'nalishda chuqurlash, takrorlama):\n${ctx.liked.map((s) => `- ${s.slice(0, 160)}`).join("\n")}` : "",
+    `Hozirgi kayfiyating: ${ctx.mood}.`,
     `Oxirgi xabarlar:\n${ctx.transcript || "(hali xabar yo'q)"}`,
   ]
     .filter(Boolean)

@@ -12,8 +12,9 @@ import { redact, rateLimit } from "../moderation/moderation";
 import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
 import { SUMMARIZE_EVERY } from "../context/memory";
-import { sendHtml } from "./api";
-import { escapeHtml } from "../mentions/mentions";
+import { isVideoRequest } from "../videos/search";
+import { reactMood, treatment } from "../emotion/emotion";
+import { addFeedback, textFeedback } from "../emotion/feedback";
 import { linkImports } from "../history/history";
 import { env } from "../../lib/env";
 
@@ -138,8 +139,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   res.stored = true;
   await prisma.group.update({ where: { id: group.id }, data: { lastMessageAt: new Date() } });
 
-  const lvl = await onMessageXp(groupId, user.id, m.text ?? null).catch(() => null);
-  if (lvl?.leveledUp) await sendHtml(groupId, `🎉 ${escapeHtml(user.firstName)} ${lvl.level}-levelga chiqdi!`).catch(() => undefined);
+  await onMessageXp(groupId, user.id, m.text ?? null).catch(() => null);
 
   // periodic summarisation into long-term memory
   const cnt = await kvIncr(`msgcount:${groupId}`);
@@ -151,6 +151,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     /\b(guruhbosh|kuldir)\b/i.test(lower) ||
     !!m.entities?.some((e) => e.type === "text_mention" && e.user?.id === bot.id);
   res.replyToBot = m.reply_to_message?.from?.id === bot.id;
+  if (res.replyToBot && m.reply_to_message) await addFeedback(groupId, m.reply_to_message.message_id, textFeedback(m.text ?? ""));
 
   // games first
   if (m.text && !res.mentionedBot) {
@@ -174,6 +175,11 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   if (direct) {
     if (!(await rateLimit(`direct:${groupId}:${user.id}`, 6, 60))) return res; // per-user spam guard
     if (!(await rateLimit(`direct:${groupId}`, 20, 60))) return res; // per-group guard
+    await reactMood(groupId, treatment(text));
+    if (isVideoRequest(text)) {
+      await enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
+      return res;
+    }
     await enqueueAi(
       { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
       { jobId: `reply-${groupId}-${m.message_id}`, priority: 1 },
@@ -200,7 +206,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     return res;
   }
 
-  return res; // the bot speaks only when mentioned, replied to, or asked to roast
+  return res; // unaddressed chat is only remembered; spontaneous messages come from the scheduler
 }
 
 

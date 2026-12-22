@@ -1,30 +1,20 @@
 /**
- * Background housekeeping: history digest, periodic memory summarisation, cleanup.
- * A repeatable BullMQ job runs `tick()` every 5 minutes; scheduled_events dedupes per group.
+ * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
+ *  - planned events (scheduled_events with done=false): spontaneous messages, quizzes, quiz results
+ *  - housekeeping: history digest, memory summarisation, cleanup
  */
+import type { GroupSettings } from "@prisma/client";
 import { prisma, logger } from "../../lib/infra";
+import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
+import { localMidnight, nextAutoAt, quizDay } from "./plan";
 
-export const IDLE_AFTER_MIN = [Infinity, 6 * 60, 3 * 60, 90]; // by activity level
+const PLANNED = ["auto", "quiz", "quiz_results"] as const;
+type Planned = (typeof PLANNED)[number];
+const TOO_LATE_MS = 60 * 60_000;
 
-/** Pure rule: should an idle ping be sent now? (unit-tested) */
-export function shouldIdlePing(o: {
-  level: number;
-  autoJokes: boolean;
-  quiet: boolean;
-  localHour: number;
-  minutesSinceLastMessage: number | null;
-  lastBotAfterLastMessage: boolean;
-}): boolean {
-  if (!o.autoJokes || o.level === 0 || o.quiet) return false;
-  if (o.localHour < 10 || o.localHour >= 23) return false; // never wake people up
-  if (o.minutesSinceLastMessage === null) return false; // group never talked
-  if (o.lastBotAfterLastMessage) return false; // we already spoke into the silence
-  if (o.minutesSinceLastMessage > 7 * 24 * 60) return false; // dead group
-  return o.minutesSinceLastMessage >= IDLE_AFTER_MIN[o.level];
-}
-
+/** Mark-style dedupe for background work: true once per window. */
 async function once(groupId: bigint, kind: string, windowMs: number): Promise<boolean> {
   const recent = await prisma.scheduledEvent.findFirst({ where: { groupId, kind, runAt: { gte: new Date(Date.now() - windowMs) } } });
   if (recent) return false;
@@ -32,31 +22,61 @@ async function once(groupId: bigint, kind: string, windowMs: number): Promise<bo
   return true;
 }
 
-export async function tick() {
-  const groups = await prisma.group.findMany({ where: { isActive: true }, include: { settings: true } });
-  const now = new Date();
-  for (const g of groups) {
-    const s = g.settings;
-    if (!s) continue;
-    try {
-      const minutesSince = g.lastMessageAt ? (now.getTime() - g.lastMessageAt.getTime()) / 60000 : null;
+/** Make sure the group has a next spontaneous message and today's quiz plan. */
+export async function ensurePlan(s: GroupSettings, now: Date) {
+  const { groupId } = s;
+  if (!(await prisma.scheduledEvent.findFirst({ where: { groupId, kind: "auto", done: false } })))
+    await prisma.scheduledEvent.create({ data: { groupId, kind: "auto", runAt: nextAutoAt(now, s) } });
+  if (!s.gamesEnabled) return;
+  const today = localMidnight(now, s.timezone);
+  if (await prisma.scheduledEvent.findFirst({ where: { groupId, kind: { in: ["quiz", "quiz_results"] }, runAt: { gte: today, lt: new Date(today.getTime() + 864e5) } } })) return;
+  await prisma.scheduledEvent.createMany({ data: quizDay(now, s.timezone).map((e) => ({ groupId, ...e })) });
+}
 
-      // digest imported chat history into long-term memory, a few chunks per 10 minutes
-      if (aiAvailable() && (await prisma.importedMessage.count({ where: { groupId: g.id, processed: false } })) > 0 && (await once(g.id, "import_digest", 10 * 60_000))) {
-        await enqueueAi({ type: "import_digest", groupId: g.id.toString() });
-      }
-
-      // summarise stale unsummarised chatter (keeps long-term memory current in quiet groups)
-      const pending = await prisma.message.count({ where: { groupId: g.id, summarized: false } });
-      if (pending >= 10 && minutesSince !== null && minutesSince > 30 && (await once(g.id, "summarize", 2 * 60 * 60_000))) {
-        await enqueueAi({ type: "summarize", groupId: g.id.toString() });
-      }
-    } catch (e) {
-      logger.warn({ e: (e as Error).message, group: g.id.toString() }, "tick failed for group");
-    }
+/** Claim due events and hand them to the job runner. */
+export async function runDue(now: Date) {
+  const due = await prisma.scheduledEvent.findMany({ where: { done: false, kind: { in: [...PLANNED] }, runAt: { lte: now }, group: { isActive: true } }, orderBy: { runAt: "asc" }, take: 50 });
+  for (const e of due) {
+    if (!(await prisma.scheduledEvent.updateMany({ where: { id: e.id, done: false }, data: { done: true } })).count) continue;
+    const late = now.getTime() - e.runAt.getTime() > TOO_LATE_MS;
+    if (late && e.kind !== "quiz_results") continue; // after an outage: skip stale jokes and quizzes, results still matter
+    await enqueueAi({ type: e.kind as Planned, groupId: e.groupId.toString() }).catch(async (err) => {
+      logger.warn({ e: (err as Error).message, kind: e.kind }, "dispatch failed, will retry");
+      await prisma.scheduledEvent.update({ where: { id: e.id }, data: { done: false } });
+    });
   }
-  // housekeeping: old dedupe records
-  const { kvCleanup } = await import("../../lib/kv");
-  await kvCleanup().catch(() => undefined);
-  await prisma.botEvent.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 7 * 864e5) } } });
+}
+
+export async function tick() {
+  if (!(await kvSetNx("tick:running", "1", 120))) return;
+  try {
+    const now = new Date();
+    await runDue(now);
+    const groups = await prisma.group.findMany({ where: { isActive: true }, include: { settings: true } });
+    for (const g of groups) {
+      if (!g.settings) continue;
+      try {
+        await ensurePlan(g.settings, now);
+        await background(g.id, g.lastMessageAt, now);
+      } catch (e) {
+        logger.warn({ e: (e as Error).message, group: g.id.toString() }, "tick failed for group");
+      }
+    }
+    await kvCleanup().catch(() => undefined);
+    await prisma.botEvent.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 7 * 864e5) } } });
+    await prisma.scheduledEvent.deleteMany({ where: { done: true, runAt: { lt: new Date(now.getTime() - 7 * 864e5) } } });
+  } finally {
+    await kvDel("tick:running");
+  }
+}
+
+async function background(groupId: bigint, lastMessageAt: Date | null, now: Date) {
+  // digest imported chat history into long-term memory, a few chunks per 10 minutes
+  if (aiAvailable() && (await prisma.importedMessage.count({ where: { groupId, processed: false } })) > 0 && (await once(groupId, "import_digest", 10 * 60_000)))
+    await enqueueAi({ type: "import_digest", groupId: groupId.toString() });
+
+  // summarise stale unsummarised chatter (keeps long-term memory current in quiet groups)
+  const quietFor = lastMessageAt ? (now.getTime() - lastMessageAt.getTime()) / 60000 : 0;
+  if (quietFor > 30 && (await prisma.message.count({ where: { groupId, summarized: false, fromBot: false } })) >= 10 && (await once(groupId, "summarize", 2 * 60 * 60_000)))
+    await enqueueAi({ type: "summarize", groupId: groupId.toString() });
 }

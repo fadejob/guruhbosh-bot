@@ -11,6 +11,8 @@ const schema = z.object({
   /** Comma-separated Groq keys, used round-robin (primary AI provider when set). */
   GROQ_API_KEYS: z.string().default(""),
   GROQ_CHAT_MODEL: z.string().default("openai/gpt-oss-120b"),
+  /** Model that writes the jokes (separate daily quota); GROQ_CHAT_MODEL is the fallback and does everything else. */
+  GROQ_BANTER_MODEL: z.string().default("qwen/qwen3.8-27b"),
   GROQ_REASONING: z.enum(["low", "medium", "high"]).default("medium"),
   GROQ_VISION_MODEL: z.string().default("qwen/qwen3.8-27b"),
   GROQ_TRANSCRIBE_MODEL: z.string().default("whisper-large-v3"),
@@ -35,6 +37,7 @@ const schema = z.object({
   LOG_LEVEL: z.string().default("info"),
   JOB_MODE: z.enum(["queue", "http"]).default("queue"),
   JOB_SECRET: z.string().optional(),
+  VIDEO_CHANNELS: z.string().default("kulgi_kulgu_tiktok_instagram"), // public channels searched for funny clips
   VOICE_BOTS: z.string().default("ovozqanibot"), // inline voice-clip bots whose clips we learn and reuse
 });
 
