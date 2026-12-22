@@ -16,6 +16,9 @@ export type ComedianDecision = z.infer<typeof ComedianDecision>;
 
 export const ShortText = z.object({ text: z.string().min(1).max(800) });
 
+/** Second look at a line before it is posted: would the group understand it, is everything in it real? */
+export const SenseCheck = z.object({ meaning: z.string().default(""), score: z.coerce.number().min(0).max(10) });
+
 export const MemePlan = z.object({
   skip: z.boolean().optional(),
   image_prompt: z.string().max(800).default(""),

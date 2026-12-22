@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "./api";
+import { Rackets } from "./Art";
 import { haptic } from "./tg";
-import { Back, Button, attempt, newRunId, toast, useCanvas } from "./ui";
+import { Back, Button, Finale, Levels, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
 
 /** Table: x from -1 to 1, y from 0 (you) to 1 (computer), h = height over the table. */
 interface Shot {
@@ -39,16 +40,86 @@ interface State {
   over: boolean;
 }
 const LEVELS = [
-  { name: "Oson", speed: 1.0, slip: 0.26, pace: 1.0, wide: 0.45 },
-  { name: "O'rta", speed: 1.55, slip: 0.17, pace: 0.88, wide: 0.7 },
-  { name: "Qiyin", speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
+  { speed: 1.0, slip: 0.26, pace: 1.0, wide: 0.45 },
+  { speed: 1.55, slip: 0.17, pace: 0.88, wide: 0.7 },
+  { speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
 ];
 const REACH = 0.27;
 const GOAL = 7;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, vy: 0, tx: 0, ty: 0, ax: 0, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
 
+type Point = { x: number; y: number };
+interface Scene {
+  w: number;
+  h: number;
+  half: number;
+  at: (x: number, y: number, z?: number) => Point & { k: number };
+  back: HTMLCanvasElement; // room and table
+  net: HTMLCanvasElement;
+  red: HTMLCanvasElement;
+  black: HTMLCanvasElement;
+}
+
+/** Everything that stands still, painted once per screen size. */
+function buildScene(w: number, h: number): Scene {
+  const near = h * 0.8;
+  const horizon = h * 0.2;
+  const half = Math.min(w * 0.45, h * 0.3);
+  const at = (x: number, y: number, z = 0) => {
+    const k = 1 / (1 + 1.1 * y);
+    return { x: w / 2 + x * half * k, y: horizon + (near - horizon) * (k - 0.24) * 1.315 - z * half * 1.5 * k, k };
+  };
+  const back = layer(w, h, (c) => {
+    c.fillStyle = "#0b0f14";
+    c.fillRect(0, 0, w, h);
+    const glow = c.createRadialGradient(w / 2, h * 0.34, 0, w / 2, h * 0.34, h * 0.55);
+    glow.addColorStop(0, "#2c3c4b");
+    glow.addColorStop(1, "rgba(11,15,20,0)");
+    c.fillStyle = glow;
+    c.fillRect(0, 0, w, h);
+    const path = (pts: Point[]) => {
+      c.beginPath();
+      pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+      c.closePath();
+    };
+    const table = [at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)];
+    const [a, b] = table;
+    c.fillStyle = "#08203c";
+    path([a, b, { x: b.x, y: b.y + 11 }, { x: a.x, y: a.y + 11 }]);
+    c.fill();
+    const top = c.createLinearGradient(0, table[2].y, 0, a.y);
+    top.addColorStop(0, "#0f3a70");
+    top.addColorStop(1, "#164f93");
+    c.fillStyle = top;
+    path(table);
+    c.fill();
+    c.strokeStyle = "#f3f1ec";
+    c.lineJoin = "miter";
+    c.lineWidth = 3;
+    c.stroke();
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(at(0, 0).x, at(0, 0).y);
+    c.lineTo(at(0, 1).x, at(0, 1).y);
+    c.stroke();
+  });
+  const net = layer(w, h, (c) => {
+    const l = at(-1.08, 0.5);
+    const r = at(1.08, 0.5);
+    const top = half * 0.17 * l.k;
+    c.fillStyle = "rgba(8,16,26,.62)";
+    c.fillRect(l.x, l.y - top, r.x - l.x, top);
+    c.fillStyle = "#f3f1ec";
+    c.fillRect(l.x, l.y - top - 2, r.x - l.x, 3);
+  });
+  const size = half * 0.5;
+  return { w, h, half, at, back, net, red: sprite("/play/racket-red.svg", size, size * 1.6), black: sprite("/play/racket-black.svg", size, size * 1.6) };
+}
+
 export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
+  useTint("#0b0f14");
+  const scene = useRef<Scene | null>(null);
   const [level, setLevel] = useState(1);
   const [phase, setPhase] = useState<"menu" | "play" | "over">("menu");
   const [score, setScore] = useState([0, 0]);
@@ -138,62 +209,23 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       }
     }
     // ---- picture ----
-    const near = h * 0.8;
-    const horizon = h * 0.1;
-    const half = Math.min(w * 0.44, h * 0.3);
-    const scale = (y: number) => 1 / (1 + 1.6 * y);
-    const at = (x: number, y: number, z = 0) => {
-      const k = scale(y);
-      return { x: w / 2 + x * half * k, y: horizon + (near - horizon) * k - z * half * 1.5 * k, k };
-    };
-    c.fillStyle = "#0f3f66";
-    c.fillRect(0, 0, w, h);
-    const poly = (color: string, pts: { x: number; y: number }[]) => {
-      c.fillStyle = color;
-      c.beginPath();
-      pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
-      c.fill();
-    };
-    const a = at(-1, 0);
-    const b = at(1, 0);
-    const d = at(1, 1);
-    const e = at(-1, 1);
-    poly("rgba(0,0,0,.22)", [{ x: a.x + 6, y: a.y + 22 }, { x: b.x - 6, y: b.y + 22 }, d, e]);
-    poly("#0b2f4d", [a, b, { x: b.x, y: b.y + 10 }, { x: a.x, y: a.y + 10 }]);
-    poly("#1b75b8", [a, b, d, e]);
-    c.strokeStyle = "#fff";
-    c.lineWidth = 3;
-    c.lineJoin = "round";
-    c.beginPath();
-    [a, b, d, e].forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
-    c.closePath();
-    c.stroke();
-    c.lineWidth = 1.5;
-    c.globalAlpha = 0.7;
-    const m0 = at(0, 0);
-    const m1 = at(0, 1);
-    c.beginPath();
-    c.moveTo(m0.x, m0.y);
-    c.lineTo(m1.x, m1.y);
-    c.stroke();
-    c.globalAlpha = 1;
-
-    const racket = (x: number, y: number, z: number, color: string, swing: number, lean: number) => {
+    let sc = scene.current;
+    if (!sc || sc.w !== w || sc.h !== h) sc = scene.current = buildScene(w, h);
+    const { at, half, back, net, red, black } = sc;
+    c.drawImage(back, 0, 0, w, h);
+    if (phase !== "play") return;
+    const racket = (pic: HTMLCanvasElement, x: number, y: number, z: number, swing: number, lean: number) => {
       const p = at(x, y, z);
-      const r = half * 0.2 * p.k;
+      const rw = half * 0.46 * p.k;
       const kick = swing < 0.18 ? Math.sin((swing / 0.18) * Math.PI) : 0;
+      const far = y > 0.5;
       c.save();
-      c.translate(p.x, p.y - kick * r * 0.5 * (y > 0.5 ? -1 : 1));
-      c.rotate(clamp(lean, -0.5, 0.5) + 0.12);
-      c.fillStyle = "#e2b07a";
-      c.fillRect(-r * 0.17, r * 0.7, r * 0.34, r * 1.05);
-      c.fillStyle = color;
-      c.beginPath();
-      c.ellipse(0, 0, r, r * 1.08, 0, 0, Math.PI * 2);
-      c.fill();
+      c.translate(p.x, p.y - kick * rw * 0.25 * (far ? -1 : 1));
+      c.rotate((far ? Math.PI : 0) + clamp(lean, -0.5, 0.5) - 0.12);
+      c.drawImage(pic, -rw / 2, -rw * 0.48, rw, rw * 1.6); // turned around the middle of the blade
       c.restore();
     };
-    racket(s.ax, 1.04, 0.13, "#20262d", s.aswing, 0);
+    racket(black, s.ax, 1.04, 0.13, s.aswing, 0);
 
     let ball: { x: number; y: number; z: number } | null = null;
     if (s.shot) {
@@ -207,7 +239,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         const u = (f.t - f.t1) / f.t2;
         ball = { x: f.xb + (f.x1 - f.xb) * u, y: from + dir * (0.7 + 0.3 * u), z: Math.max(-0.4, 4 * f.arc2 * (u * 0.62) * (1 - u * 0.62)) };
       }
-    } else if (phase === "play") {
+    } else {
       const mineServes = Math.floor((s.mine + s.his) / 2) % 2 === 0;
       ball = mineServes ? { x: s.px, y: 0.03, z: 0.2 } : { x: s.ax, y: 0.97, z: 0.2 };
     }
@@ -222,30 +254,21 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         c.ellipse(g.x, g.y, r * 1.1, r * 0.5, 0, 0, Math.PI * 2);
         c.fill();
       }
-      c.fillStyle = "#fff";
+      c.fillStyle = "#f6f3ea";
       c.beginPath();
       c.arc(p.x, p.y, r, 0, Math.PI * 2);
       c.fill();
     };
-    const net = () => {
-      const l = at(-1.08, 0.5);
-      const r = at(1.08, 0.5);
-      const top = half * 0.17 * l.k;
-      c.fillStyle = "rgba(10,28,44,.55)";
-      c.fillRect(l.x, l.y - top, r.x - l.x, top);
-      c.fillStyle = "#fff";
-      c.fillRect(l.x, l.y - top - 2, r.x - l.x, 3);
-    };
     if (ball && ball.y > 0.5) paintBall();
-    net();
+    c.drawImage(net, 0, 0, w, h);
     if (ball && ball.y <= 0.5) paintBall();
-    racket(s.px, 0, 0.1 + s.py * 0.25, "#e23b3b", s.swing, s.vx * 0.12);
+    racket(red, s.px, 0, 0.1 + s.py * 0.25, s.swing, s.vx * 0.12);
   });
 
-  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const move = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const s = st.current;
-    const half = Math.min(r.width * 0.44, r.height * 0.3);
+    const half = Math.min(r.width * 0.45, r.height * 0.3);
     s.tx = clamp((e.clientX - r.left - r.width / 2) / half, -1.15, 1.15);
     s.ty = clamp((r.bottom - e.clientY) / r.height - 0.2, -0.3, 0.6) * 2;
   };
@@ -256,31 +279,34 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     setEnd(null);
     setPhase("play");
   };
-  const picker = (
-    <div className="seg on-dark">{LEVELS.map((l, i) => <button key={l.name} className={level === i ? "on" : ""} onClick={() => setLevel(i)}>{l.name}</button>)}</div>
-  );
+  const notes: [string, string, string] = ["sekin to'p", "tez va aniq", "burchaklarga uradi"];
   return (
-    <main className="arcade">
+    <main className="arcade hall">
       <canvas ref={ref} className="field" onPointerDown={move} onPointerMove={move} />
-      <Back onBack={onExit} dark />
-      {phase !== "menu" && <div className="hud"><b>{score[0]} : {score[1]}</b>{rally > 2 && <span>{rally} zarba</span>}</div>}
+      <Back onBack={onExit} />
+      <div className="score">
+        <p><b>{score[0]}</b><span>Siz</span></p>
+        {rally > 2 && <p className="mid"><b>{rally}</b><span>zarba</span></p>}
+        <p><b>{score[1]}</b><span>Kompyuter</span></p>
+      </div>
       {phase === "menu" && (
-        <div className="result">
-          <h2>Ping-pong</h2>
-          <p className="hint">Barmog'ingizni suring. Yuqoriga siltasangiz, zarba kuchli chiqadi. {GOAL} ochkogacha.{best > 0 && ` Rekord: ${best} zarba.`}</p>
-          {picker}
-          <Button onClick={start}>Boshlash</Button>
-        </div>
+        <section className="setup hall cover">
+          <Rackets />
+          <Levels value={level} onChange={setLevel} notes={notes} />
+          <p className="how">{GOAL} ochkogacha. Barmog'ingizni suring, yuqoriga siltasangiz, zarba kuchli chiqadi.{best > 0 && ` Rekord ${best} zarba.`}</p>
+          <footer><Button onClick={start}>Boshlash</Button></footer>
+        </section>
       )}
       {end && (
-        <div className="result">
-          <h2>{end.won ? "Yutdingiz!" : "Kompyuter yutdi"}</h2>
-          <p className="hint">Eng uzun o'yin: {end.rally} zarba{end.record ? ", yangi rekord" : ""}</p>
-          {!!end.points && <p className="gain">+{end.points} ball</p>}
-          {picker}
-          <Button onClick={start}>Yana</Button>
-          <Button kind="soft" disabled={!(end.best ?? best)} onClick={() => attempt(api("brag", { game: "pong" }).then(() => toast("Guruhga yuborildi")))}>Guruhda maqtanish</Button>
-        </div>
+        <Finale kind="hall" art={<Rackets />} title={end.won ? "Yutdingiz" : "Kompyuter yutdi"} note={`Eng uzun o'yin ${end.rally} zarba${end.record ? ", yangi rekord" : ""}.`} gain={end.points} actions={
+          <>
+            <Button kind="line" onClick={onExit}>Chiqish</Button>
+            <Button onClick={start}>Yana</Button>
+          </>
+        }>
+          <Levels value={level} onChange={setLevel} notes={notes} />
+          <Button kind="line" disabled={!(end.best ?? best)} onClick={() => attempt(api("brag", { game: "pong" }).then(() => toast("Guruhga yuborildi")))}>Guruhda maqtanish</Button>
+        </Finale>
       )}
     </main>
   );

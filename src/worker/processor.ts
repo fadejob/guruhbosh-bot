@@ -12,7 +12,7 @@ import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
 import { autoMessage } from "../modules/scheduler/auto";
 import { sendVideoFor } from "../modules/videos/videos";
-import { announceResults, postQuiz } from "../modules/quiz/quiz";
+import { announceResults, askQuiz, postQuizText } from "../modules/quiz/quiz";
 import { digestImported } from "../modules/history/history";
 
 export const AI_BUSY = "🤖 Miyam hozir biroz qizib ketdi (AI vaqtincha ishlamayapti). Birozdan keyin qayta urinib ko'r!";
@@ -89,7 +89,9 @@ export async function runAiJob(d: AiJob, enqueuedAt: number) {
       case "auto":
         return autoMessage(groupId);
       case "quiz":
-        return postQuiz(groupId);
+        return postQuizText(groupId);
+      case "quiz_ask":
+        return askQuiz(groupId);
       case "quiz_results":
         return announceResults(groupId);
       case "prediction":

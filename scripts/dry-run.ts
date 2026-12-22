@@ -9,7 +9,7 @@ import { handleReply } from "../src/modules/comedian/engine";
 import { reactMood, treatment } from "../src/modules/emotion/emotion";
 import { sendVideoFor } from "../src/modules/videos/videos";
 import { autoMessage } from "../src/modules/scheduler/auto";
-import { announceResults, answerQuiz, postQuiz } from "../src/modules/quiz/quiz";
+import { announceResults, answerQuiz, askQuiz, postQuizText } from "../src/modules/quiz/quiz";
 
 const part = process.argv[2] ?? "replies";
 const G = -999100000n - BigInt(["replies", "video", "auto", "quiz"].indexOf(part) + 1);
@@ -69,7 +69,7 @@ async function main() {
       if (i === 1) await prisma.group.update({ where: { id: G }, data: { lastMessageAt: new Date(Date.now() - 3 * 3600_000) } }); // the talk dies down
     }
   } else {
-    for (let i = 0; i < 2; i++) say(`   (${await postQuiz(G)})`);
+    for (let i = 0; i < 2; i++) say(`   matn: ${await postQuizText(G)}, savol: ${await askQuiz(G)}`);
     const qs = await prisma.quizQuestion.findMany({ where: { groupId: G }, orderBy: { id: "asc" } });
     for (const q of qs) {
       say(`   manba=${q.sourceId} to'g'ri=${q.correct} izoh=${q.explanation}`);

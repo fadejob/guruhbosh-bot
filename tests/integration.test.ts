@@ -110,13 +110,13 @@ describe.skipIf(!RUN)("integration (db + redis)", () => {
 
   it("group lock serialises work", async () => {
     const order: number[] = [];
-    await Promise.all([
-      withLock("test:g", async () => {
-        await new Promise((r) => setTimeout(r, 200));
-        order.push(1);
-      }),
-      new Promise((r) => setTimeout(r, 20)).then(() => withLock("test:g", async () => void order.push(2))),
-    ]);
+    let second: Promise<void> = Promise.resolve();
+    await withLock("test:g", async () => {
+      second = withLock("test:g", async () => void order.push(2)); // asks while the first one still holds the lock
+      await new Promise((r) => setTimeout(r, 500));
+      order.push(1);
+    });
+    await second;
     expect(order).toEqual([1, 2]);
   });
 });

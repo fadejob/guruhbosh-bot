@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { MafiaChat, Phase, Role } from "@/modules/arcade/rules/mafia";
 import { me } from "./api";
+import { Blinds } from "./Art";
+import { Icon } from "./icons";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
-import { Avatar, Back, Button, Sheet, Timer, attempt } from "./ui";
+import { Back, Button, Plate, Seconds, Timer, attempt, useTint } from "./ui";
 
 interface View {
   seats: { id: string; name: string; bot: boolean; away: boolean; dead: boolean; role?: Role }[];
@@ -16,6 +18,7 @@ interface View {
   ready: number;
   iReady: boolean;
   checks: { id: string; mafia: boolean }[];
+  news: { kind: "calm" | "killed" | "hanged" | "tie"; id?: string } | null;
   chat: MafiaChat[];
   won: "mafia" | "town" | null;
   mafiaLeft: number;
@@ -26,103 +29,172 @@ interface View {
 export const ROLE: Record<Role, { name: string; task: string }> = {
   mafia: { name: "Mafiya", task: "Tunda sheriklaringiz bilan bittasini tanlang, kunduzi o'zingizni bildirmang." },
   doctor: { name: "Doktor", task: "Har tun bir kishini himoya qiling. Bir odamni ketma-ket ikki marta bo'lmaydi." },
-  detective: { name: "Detektiv", task: "Har tun bir kishini tekshirib, mafiyami yo'qmi bilib olasiz." },
+  detective: { name: "Detektiv", task: "Har tun bir kishini tekshirib, mafiyami yoki yo'qmi bilib olasiz." },
   citizen: { name: "Fuqaro", task: "Kunduzi gapga quloq soling va mafiyani ovoz bilan chiqaring." },
 };
+const PICKED: Record<Role, string> = { mafia: "nishon", doctor: "himoyada", detective: "tekshiriladi", citizen: "" };
 
-function prompt(g: View, watching: boolean): string {
+function nightLine(g: View, watching: boolean): string {
   if (watching) return "Tomosha qilyapsiz";
-  if (g.phase === "end") return "";
   if (g.dead) return "Siz o'yindan chiqdingiz, davomini kuzating";
-  if (g.phase === "night") {
-    if (!g.targets.length) return g.role === "mafia" ? "Birinchi tun: sheriklaringiz bilan tanishing" : g.role === "detective" && g.picks[me()] ? "Natija tongda" : "Shahar uxlayapti";
-    return { mafia: "Kimni olib tashlaymiz?", doctor: "Kimni himoya qilasiz?", detective: "Kimni tekshirasiz?", citizen: "" }[g.role!];
-  }
-  if (g.phase === "day") return "Kim shubhali? Gaplashib oling";
-  if (g.phase === "vote") return "Kimni chiqaramiz?";
-  return "Ovozlar sanaldi";
+  if (!g.targets.length) return g.role === "mafia" ? "Birinchi tun: sheriklaringiz bilan tanishing" : "Shahar uxlayapti";
+  return { mafia: "Kimni olib tashlaymiz?", doctor: "Kimni himoya qilasiz?", detective: g.picks[me()] ? "Natija tongda" : "Kimni tekshirasiz?", citizen: "" }[g.role!];
 }
 
 export function MafiaTable({ room, act, exit, watching }: TableProps) {
   const g = room.game as View;
-  const [text, setText] = useState("");
   const [seen, setSeen] = useState(false);
-  const chat = useRef<HTMLDivElement>(null);
+  /** tapped, not confirmed by the server yet */
+  const [choice, setChoice] = useState<string | null>(null);
   const id = me();
   const night = g.phase === "night";
-  const lastLine = g.chat[g.chat.length - 1]?.n;
-  const name = (x: string) => g.seats.find((s) => s.id === x)?.name ?? "";
+  const step = `${g.phase}${g.day}`;
+  const role = g.role && !g.dead && g.phase !== "end" ? g.role : null;
+  useTint(!seen && role ? "#17181a" : night ? "#0d1420" : "#ede6d6");
 
-  useEffect(() => {
-    chat.current?.scrollTo({ top: chat.current.scrollHeight });
-  }, [lastLine]);
   useEffect(() => {
     haptic.hit("medium");
-  }, [g.phase]);
+    setChoice(null);
+  }, [step]);
 
-  const canTalk = !watching && !g.dead && g.phase !== "end" && (!night || g.role === "mafia");
-  const voting = g.phase === "vote" || g.phase === "verdict";
-  const votesFor = (x: string) => Object.entries(g.picks).filter(([, t]) => t === x).map(([v]) => v);
-  const mine = g.picks[id];
-  const send = async () => {
-    const t = text.trim();
-    if (!t) return;
-    setText("");
-    if (!(await attempt(act({ type: "chat", text: t })))) setText(t);
+  if (!seen && role) return <RoleScreen role={role} mates={g.seats.filter((s) => s.role === "mafia" && s.id !== id).map((s) => s.name)} exit={exit} onClose={() => setSeen(true)} />;
+
+  const name = (x: string) => g.seats.find((s) => s.id === x)?.name ?? "";
+  const canTalk = !watching && !g.dead && (g.phase === "day" || g.phase === "vote" || (night && g.role === "mafia"));
+  const mine = choice ?? g.picks[id];
+  const locked = night && g.role === "detective" && !!g.picks[id]; // one check a night
+  const picks: Record<string, string> = choice !== null && !(night && g.role === "detective") ? { ...g.picks, [id]: choice } : g.picks;
+  const confirm = async (target: string) => {
+    setChoice(target);
+    if (!(await attempt(act({ type: "pick", target })))) setChoice(null);
   };
+  const tap = (target: string) => {
+    haptic.tap();
+    if (night && g.role === "detective") setChoice(target); // final, so it needs the button
+    else void confirm(target);
+  };
+  const roleLink = role && <button className="role-link" onClick={() => setSeen(false)}>Rolim: {ROLE[role].name}</button>;
 
+  if (g.phase === "day" || g.phase === "end")
+    return (
+      <main className="mafia-table paper">
+        <Back onBack={exit} />
+        <div className="masthead"><span>Shahar xabarlari</span><span>{g.phase === "end" ? "maxsus son" : <>{g.day}-kun, <Seconds deadline={g.deadline} words /></>}</span></div>
+        <Headline g={g} name={name} />
+        {roleLink}
+        <Chat lines={g.chat} seats={g.seats} />
+        {canTalk && <SayBox placeholder="Fikringizni yozing" onSend={(text) => attempt(act({ type: "chat", text }))} />}
+        {!watching && !g.dead && g.phase === "day" && <Button disabled={g.iReady} onClick={() => attempt(act({ type: "ready" }))}>{g.iReady ? `Tayyor: ${g.ready} kishi` : "Ovoz berishga tayyorman"}</Button>}
+      </main>
+    );
+
+  const verdict = g.phase === "verdict";
+  const voted = Object.keys(picks).length;
+  const living = g.seats.filter((s) => !s.dead).length;
+  const title = night ? `${g.day}-tun` : !verdict ? "Kimni chiqaramiz?" : g.news?.kind === "hanged" ? `${name(g.news.id!)} chiqib ketdi` : "Hech kim chiqmadi";
+  const line = night ? nightLine(g, watching) : verdict ? "Ovozlar sanaldi" : `${voted} kishi ovoz berdi, ${Math.max(0, living - voted)} kishi qoldi`;
   return (
-    <main className={`mafia-table ${night ? "night" : ""}`}>
-      <Back onBack={exit} dark={night} />
-      <header>
-        <h1>{night ? `${g.day}-tun` : g.phase === "end" ? (g.won === "mafia" ? "Mafiya yutdi" : "Shahar yutdi") : `${g.day}-kun`}</h1>
-        {g.role && <button className={`role ${g.role}`} onClick={() => setSeen(false)}>{ROLE[g.role].name}</button>}
+    <main className={`mafia-table ${night ? "night" : "paper"}`}>
+      <Back onBack={exit} />
+      <header className="count-head">
+        <h1>{title}</h1>
+        {night && <i className="moon" />}
+        <p>{line}</p>
+        <strong><Seconds deadline={g.deadline} /></strong>
+        <Timer deadline={g.deadline} total={g.total} />
       </header>
-      <Timer deadline={g.phase === "end" ? 0 : g.deadline} total={g.total} />
-      <p className="ask">{prompt(g, watching)}</p>
+      {roleLink}
       <ul className="people">
         {g.seats.map((s) => {
-          const can = !watching && g.targets.includes(s.id);
+          const can = !watching && !locked && g.targets.includes(s.id);
           const check = g.checks.find((c) => c.id === s.id);
-          const votes = voting || night ? votesFor(s.id) : [];
+          const voters = Object.entries(picks).filter(([, t]) => t === s.id).map(([v]) => v);
+          const on = mine === s.id;
+          const note = s.dead ? (s.role ? `${ROLE[s.role].name}, o'yindan chiqdi` : "o'yindan chiqdi") : on && night && g.role ? PICKED[g.role] : check ? (check.mafia ? "mafiya" : "toza") : s.role && s.id !== id ? ROLE[s.role].name : "";
           return (
             <li key={s.id}>
-              <button disabled={!can} className={`${s.dead ? "dead" : ""} ${can ? "can" : ""} ${mine === s.id ? "picked" : ""}`} onClick={() => (haptic.tap(), attempt(act({ type: "pick", target: s.id })))}>
-                <Avatar id={s.id} name={s.name} size={46} />
-                {votes.length > 0 && <em>{votes.length}</em>}
-                <span>{s.id === id ? "Siz" : s.name}</span>
-                <small className={s.role ?? (check ? (check.mafia ? "mafia" : "citizen") : "")}>{s.role && (s.id !== id || s.dead) ? ROLE[s.role].name : check ? (check.mafia ? "mafiya!" : "toza") : ""}</small>
+              <button disabled={!can} aria-pressed={on} className={`${s.dead ? "dead" : ""} ${on ? "picked" : ""}`} onClick={() => tap(s.id)}>
+                <Plate id={s.id} name={s.name} size={32} />
+                <b>{s.id === id ? "Siz" : s.name}</b>
+                {note && <small className={check?.mafia ? "bad" : ""}>{note}</small>}
+                {voters.length > 0 && (!night || g.role === "mafia") && <span className="voters">{voters.slice(0, 5).map((v) => <Plate key={v} id={v} name={name(v)} size={19} />)}<strong>{voters.length}</strong></span>}
               </button>
             </li>
           );
         })}
       </ul>
-      {!watching && !g.dead && g.phase === "vote" && <Button kind="ghost" onClick={() => attempt(act({ type: "pick", target: "" }))}>{mine === "" ? "Hech kimni tanlamadingiz" : "Hech kimni"}</Button>}
-      {!watching && !g.dead && g.phase === "day" && <Button kind="soft" disabled={g.iReady} onClick={() => attempt(act({ type: "ready" }))}>{g.iReady ? `Tayyor: ${g.ready} kishi` : "Ovoz berishga tayyorman"}</Button>}
-      <div className="chat" ref={chat}>
-        {g.chat.map((c) => (
-          <p key={c.n} className={!c.who ? "narrator" : c.who === id ? "own" : ""}>
-            {c.who && c.who !== id && <b>{name(c.who)}</b>} {c.text}
-          </p>
-        ))}
-      </div>
-      {canTalk && (
-        <form className="say-box" onSubmit={(e) => (e.preventDefault(), void send())}>
-          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder={night ? "Sheriklarga yozing" : "Fikringizni yozing"} enterKeyHint="send" />
-          <button aria-label="Yuborish" disabled={!text.trim()}><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 12l16-8-5 16-3-6z" fill="currentColor" /></svg></button>
-        </form>
-      )}
-      {!seen && g.role && !g.dead && g.phase !== "end" && (
-        <Sheet onClose={() => setSeen(true)}>
-          <div className={`role-card ${g.role}`}>
-            <small>Sizning rolingiz</small>
-            <h2>{ROLE[g.role].name}</h2>
-            <p>{ROLE[g.role].task}</p>
-            {g.role === "mafia" && g.seats.some((s) => s.role === "mafia" && s.id !== id) && <p>Sherik: {g.seats.filter((s) => s.role === "mafia" && s.id !== id).map((s) => s.name).join(", ")}</p>}
-          </div>
-          <Button onClick={() => setSeen(true)}>Tushundim</Button>
-        </Sheet>
-      )}
+      {night && g.role === "mafia" && !g.dead && <Chat lines={g.chat.filter((c) => c.mafia)} seats={g.seats} small />}
+      {canTalk && night && <SayBox placeholder="Sheriklarga yozing" onSend={(text) => attempt(act({ type: "chat", text }))} />}
+      {night && g.role === "detective" && !g.dead && g.targets.length > 0 && !locked && <Button kind="red" disabled={!choice} onClick={() => (choice ? confirm(choice) : undefined)}>Tekshirish</Button>}
+      {!watching && !g.dead && g.phase === "vote" && <Button kind="line" onClick={() => confirm("")}>{mine === "" ? "Hech kimni tanlamadingiz" : "Hech kimni"}</Button>}
     </main>
+  );
+}
+
+function RoleScreen({ role, mates, exit, onClose }: { role: Role; mates: string[]; exit: () => void; onClose: () => void }) {
+  return (
+    <main className="role-screen">
+      <Back onBack={exit} />
+      <Blinds who={role} />
+      <p className="over">Sizning rolingiz</p>
+      <h1>{ROLE[role].name}</h1>
+      <p>{ROLE[role].task}</p>
+      {role === "mafia" && mates.length > 0 && <p>Sherik: <b>{mates.join(", ")}</b></p>}
+      <footer><Button onClick={onClose}>Tushundim</Button></footer>
+    </main>
+  );
+}
+
+function Headline({ g, name }: { g: View; name: (id: string) => string }) {
+  const lost = g.news?.kind === "killed" ? g.news.id! : null;
+  const role = lost ? g.seats.find((s) => s.id === lost)?.role : undefined;
+  const found = g.checks.at(-1);
+  return (
+    <div className="headline">
+      <h1>{lost ? `Tunda ${name(lost)} o'ldirildi` : g.day === 1 ? "Birinchi tun tinch o'tdi" : "Bu tunda hech kim o'lmadi"}</h1>
+      {lost && <img className="ink" src="/play/tombstone.svg" alt="" />}
+      <p>
+        {role ? `U ${ROLE[role].name.toLowerCase()} edi. ` : ""}
+        {found && !g.dead ? `Tekshiruvingiz: ${name(found.id)} ${found.mafia ? "mafiya" : "toza"}.` : `Shaharda ${g.mafiaLeft} mafiya qoldi.`}
+      </p>
+    </div>
+  );
+}
+
+function Chat({ lines, seats, small }: { lines: MafiaChat[]; seats: View["seats"]; small?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const last = lines[lines.length - 1]?.n;
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [last]);
+  return (
+    <div className={`chat ${small ? "small" : ""}`} ref={box}>
+      {lines.map((c) => {
+        if (!c.who) return <p key={c.n} className="narrator">{c.text}</p>;
+        const who = seats.find((s) => s.id === c.who)?.name ?? "?";
+        return (
+          <div key={c.n}>
+            <Plate id={c.who} name={who} size={32} />
+            <p><b>{c.who === me() ? "Siz" : who}</b>{c.text}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SayBox({ placeholder, onSend }: { placeholder: string; onSend: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState("");
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setText("");
+    if (!(await onSend(t))) setText((now) => now || t);
+  };
+  return (
+    <form className="say-box" onSubmit={(e) => (e.preventDefault(), void send())}>
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder={placeholder} aria-label={placeholder} enterKeyHint="send" />
+      <button aria-label="Yuborish" disabled={!text.trim()}><Icon name="send" size={22} /></button>
+    </form>
   );
 }

@@ -87,11 +87,12 @@ export async function openSession(initData: string, wanted?: string) {
   if (gid) room = null;
   else if (room) gid = (await prisma.gameRoom.findUnique({ where: { id: room }, select: { groupId: true } }))?.groupId ?? null;
   else if (/^g\d+$/.test(start)) gid = -BigInt(start.slice(1));
-  if (gid && !(await isMember(gid, user))) throw new PlayError("Bu guruh a'zolari uchun", 403);
+  const listed = groups.some((g) => g.id === gid);
+  if (gid && !listed && !(await isMember(gid, user))) throw new PlayError("Bu guruh a'zolari uchun", 403);
   gid ??= groups[0]?.id ?? null;
   if (!gid) throw new PlayError("Avval botni guruhingizga qo'shing", 403);
   const name = user.first_name.slice(0, 24);
-  const list = groups.some((g) => g.id === gid) ? groups : [...groups, await prisma.group.findUniqueOrThrow({ where: { id: gid }, select: { id: true, title: true } })];
+  const list = listed || groups.some((g) => g.id === gid) ? groups : [...groups, await prisma.group.findUniqueOrThrow({ where: { id: gid }, select: { id: true, title: true } })];
   return {
     token: signToken({ uid: String(user.id), gid: gid.toString(), name }),
     me: { id: String(user.id), name },

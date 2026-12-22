@@ -25,6 +25,9 @@ const schema = z.object({
   MISTRAL_TRANSCRIBE_MODEL: z.string().default("voxtral-mini-transcribe-3"),
   MISTRAL_EMBED_MODEL: z.string().default("mistral-embed"),
   DATABASE_URL: z.string(),
+  /** Both set = opponents' moves arrive through Supabase Realtime; otherwise the games use long polling only. */
+  SUPABASE_URL: z.string().optional(),
+  SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
   REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default("auto"),

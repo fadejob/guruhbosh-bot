@@ -1,8 +1,9 @@
 /** Sending channel clips: algorithmic search → one AI call for the caption → learn from reactions. */
 import { prisma, logger } from "../../lib/infra";
-import { personaMessages } from "../ai/persona";
+import { leaksExample, personaMessages } from "../ai/persona";
 import { aiBanter, VideoPick } from "../ai/schemas";
-import { buildContext, contextPrompt, type GroupContext } from "../context/memory";
+import { makesSense } from "../comedian/engine";
+import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
 import { normalizeAiMentions, renderMentions } from "../mentions/mentions";
 import { humanize, isOutputSafe, maskProfanity } from "../moderation/moderation";
 import { sendChannelVideo, typing } from "../telegram/api";
@@ -36,7 +37,7 @@ async function captionFor(ctx: GroupContext, clips: ChannelVideo[], situation: s
     personaMessages(
       contextPrompt(ctx),
       `${situation}\nQidiruv shu videolarni topdi (izohi bo'yicha):\n${clips.map((v, i) => `${i + 1}. ${v.text.slice(0, 160)}`).join("\n")}
-Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni guruhdagi aniq odam yoki gapga o'xshatsin. Masalan: "Nodirning ertaga ertalabki holati", "shuni ko'rib seni esladim", "bu biz, faqat pul bilan". "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
+Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni guruhda chindan yozilgan gapga yoki a'zolar ro'yxatidagi odamga o'xshatsin; bunday gap bo'lmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
 JSON qaytar: {"index":1,"idea":"the caption idea in plain English, max 12 words","text":"o'sha gap jonli o'zbekchada"}`,
     ),
     { temperature: 0.7, maxTokens: 250 },
@@ -71,7 +72,10 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
     const pick = await captionFor(ctx, clips, query ? `Guruhda senga yozishdi: "${query.slice(0, 300)}"` : taste ? "Guruhni kuldirish uchun o'zing video tashlamoqchisan." : `Guruhdagi suhbatga mos video tashlamoqchisan. Suhbat: "${talk.slice(0, 300)}"`);
     if (pick.index === null || !clips[pick.index - 1]) return false;
     order = [clips[pick.index - 1], ...clips.filter((_, i) => i !== pick.index! - 1)];
-    caption = maskProfanity(normalizeAiMentions(humanize(pick.text ?? "", ctx.recentJokes), ctx.members));
+    const line = pick.text ?? "";
+    const sound = !!line && !leaksExample(line, realPeopleText(ctx), { wording: true })
+      && (await makesSense(ctx, `videoning ostiga yozuv. Videoning asl izohi: "${clips[pick.index - 1].text.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, line, !query).catch(() => ({ ok: !!query }))).ok;
+    if (sound) caption = maskProfanity(normalizeAiMentions(humanize(line, ctx.recentJokes), ctx.members));
   } catch (e) {
     logger.warn({ e: (e as Error).message }, "video caption AI failed");
     if (!query) return false; // somebody asked → the clip itself still goes out

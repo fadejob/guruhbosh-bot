@@ -3,11 +3,11 @@
  * One structured Mistral call returns {action, text, meme_idea}.
  */
 import { prisma, logger } from "../../lib/infra";
-import { IDEA_FIRST, personaMessages } from "../ai/persona";
-import { aiBanter, ComedianDecision, ShortText } from "../ai/schemas";
+import { IDEA_FIRST, leaksExample, personaMessages } from "../ai/persona";
+import { aiBanter, aiStructured, ComedianDecision, SenseCheck, ShortText } from "../ai/schemas";
 import { aiAvailable } from "../ai/mistral";
-import { buildContext, contextPrompt, type GroupContext } from "../context/memory";
-import { renderMentions, normalizeAiMentions, escapeHtml, displayName } from "../mentions/mentions";
+import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
+import { renderMentions, normalizeAiMentions, escapeHtml, displayName, membersForPrompt } from "../mentions/mentions";
 import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
 import { emotionHint } from "../emotion/emotion";
@@ -96,7 +96,7 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
     : "";
 
   try {
-    const { data, meta } = await aiBanter(
+    const ask = () => aiBanter(
       ComedianDecision,
       personaMessages(
         contextPrompt(ctx),
@@ -105,6 +105,10 @@ JSON: {"idea":"","text":"","action":"text"}. Kamdan-kam hollarda: ${extras.join(
       ),
       { temperature: 0.7, maxTokens: 400, timeoutMs: 25_000 },
     );
+    const real = `${realPeopleText(ctx)} ${author} ${repliedLine} ${spoken}`;
+    let { data, meta } = await ask();
+    if (leaksExample(data.text, real)) ({ data, meta } = await ask());
+    if (leaksExample(data.text, real)) data.text = direct ? "qo'y endi, bunga gap topolmay qoldim 😅" : "";
     if (direct && data.action === "none") data.action = "text";
     if (data.action === "none" || (!data.text && data.action === "text")) {
       await logInteraction(groupId, "decision_none", meta, null);
@@ -155,16 +159,69 @@ export async function sendClip(groupId: bigint, clip: { id: bigint; fileId: stri
   return true;
 }
 
-/** Generic one-shot comic line generator used by welcome / idle / report / prediction. */
-export async function comicLine(groupId: bigint, kind: string, task: string, opts: { replyTo?: number; maxTokens?: number } = {}) {
+/** Independent reading of a finished line: understandable, logical, and nothing in it invented. */
+async function readLine(ctx: GroupContext, task: string, text: string) {
+  const talk = ctx.msgs.filter((m) => !m.fromBot).slice(-12).map((m) => `${m.user ? displayName(m.user) : "?"}: ${(m.text ?? "").slice(0, 160)}`).join("\n");
+  const { data } = await aiStructured(
+    SenseCheck,
+    [
+      {
+        role: "user",
+        content: `A bot in an Uzbek friends' group chat wants to post the line below. Judge only whether it makes sense; being plain or unfunny is fine.
+Members:\n${membersForPrompt(ctx.members)}
+Known facts:\n${ctx.memories.join("\n") || "(none)"}
+What people wrote last:\n${talk || "(nobody wrote)"}
+The bot's task: ${task.slice(0, 900)}
+
+The line ({{u:ID}} = that member is tagged): "${text}"
+
+"meaning": say in English what the line literally means and, if it is a joke, what the joke is.
+"score":
+8-10 = a normal person gets it at first reading. General remarks, questions, teasing, irony and obvious exaggeration need no source in the chat.
+4-6 = you have to guess what is meant, an odd phrase, or two parts that have nothing to do with each other; also a question that does not fit what that person said.
+0-3 = nonsense; states the opposite of how ordinary things work; claims an event about a named person that is not above; or names somebody who is not a member.
+Return JSON: {"meaning":"","score":0}`,
+      },
+    ],
+    { temperature: 0, maxTokens: 400 },
+  );
+  return { ok: data.score >= SENSE_MIN, why: data.meaning };
+}
+
+/** `strict` (nobody asked for the line): two separate readings must both understand it, otherwise silence is better. */
+export async function makesSense(ctx: GroupContext, task: string, text: string, strict = false) {
+  const reads = await Promise.all(Array.from({ length: strict ? 2 : 1 }, () => readLine(ctx, task, text)));
+  return reads.find((r) => !r.ok) ?? reads[0];
+}
+
+const LINE_TRIES = 3;
+const SENSE_MIN = 7;
+
+/**
+ * One comic line for welcome / roast / report / prediction and the bot's own messages.
+ * Every line is read a second time before it is posted; false = nothing good enough was written.
+ */
+export async function comicLine(groupId: bigint, kind: string, task: string, opts: { replyTo?: number; maxTokens?: number; idea?: string } = {}) {
   const ctx = await buildContext(groupId);
   if (!aiAvailable()) return false;
-  const { data, meta } = await aiBanter(
-    ShortText,
-    personaMessages(contextPrompt(ctx), `[${task}\n${IDEA_FIRST}\nJSON: {"idea":"","text":""}]`),
-    { temperature: 0.7, maxTokens: opts.maxTokens ?? 400 },
-  );
-  return deliver(groupId, ctx, data.text, kind, opts.replyTo, meta);
+  const unasked = kind.startsWith("auto_");
+  const real = `${realPeopleText(ctx)} ${task}`;
+  let feedback = "";
+  for (let i = 0; i < LINE_TRIES; i++) {
+    const { data, meta } = await aiBanter(
+      ShortText,
+      personaMessages(contextPrompt(ctx), `[${task}\n${opts.idea ?? IDEA_FIRST}${feedback}\nJSON: {"idea":"","text":""}]`),
+      { temperature: 0.7, maxTokens: opts.maxTokens ?? 400 },
+    );
+    // when the check itself is unavailable, a requested line still goes out; an unasked one is not worth the risk
+    const check = leaksExample(data.text, real, { wording: true })
+      ? { ok: false, why: "namunadagi odam yoki voqea ishlatilgan" }
+      : await makesSense(ctx, task, data.text, unasked).catch(() => ({ ok: !unasked, why: "tekshirib bo'lmadi" }));
+    if (check.ok) return deliver(groupId, ctx, data.text, kind, opts.replyTo, meta);
+    await logInteraction(groupId, kind, meta, data.text, `no sense: ${check.why}`);
+    feedback = `\nOldingi urinishing yaramadi: "${data.text.slice(0, 160)}" (${check.why}). Butunlay boshqa, sodda va mantiqli gap yoz.`;
+  }
+  return false;
 }
 
 export async function welcome(groupId: bigint, userIds: bigint[]) {

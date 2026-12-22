@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { clockSkew } from "./api";
-import { haptic, tgApp } from "./tg";
+import { clockSkew, me } from "./api";
+import { Icon, type IconName } from "./icons";
+import { haptic, paintChrome, tgApp } from "./tg";
 
 /** Telegram's own back button; the page needs no header for it. */
 export function useBack(onBack: () => void) {
@@ -30,13 +31,30 @@ export function useBack(onBack: () => void) {
   }, []);
 }
 
-export function Back({ onBack, label = "Chiqish", dark }: { onBack: () => void; label?: string; dark?: boolean }) {
+/** The visible arrow is only for a plain browser; inside Telegram its own header has one. */
+export function Back({ onBack }: { onBack: () => void }) {
   useBack(onBack);
-  return (
-    <button className={`back ${dark ? "on-dark" : ""}`} onClick={onBack} aria-label={label}>
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
-    </button>
-  );
+  return <button className="back" onClick={onBack} aria-label="Orqaga"><Icon name="back" /></button>;
+}
+
+export function useTint(color: string) {
+  useEffect(() => paintChrome(color), [color]);
+}
+
+// ---- time ----
+const secondsLeft = (deadline: number) => (deadline ? Math.max(0, Math.ceil((deadline - (Date.now() + clockSkew)) / 1000)) : 0);
+const spoken = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} daqiqa ${s % 60} soniya` : `${s} soniya`);
+
+/** Counts down by itself, so the table around it does not re-render every second. */
+export function Seconds({ deadline, words }: { deadline: number; words?: boolean }) {
+  const [left, setLeft] = useState(() => secondsLeft(deadline));
+  useEffect(() => {
+    setLeft(secondsLeft(deadline));
+    if (!deadline) return;
+    const id = setInterval(() => setLeft(secondsLeft(deadline)), 250);
+    return () => clearInterval(id);
+  }, [deadline]);
+  return <>{words ? spoken(left) : left}</>;
 }
 
 /** Time bar; the browser animates it by itself, nothing re-renders. */
@@ -50,29 +68,29 @@ export function Timer({ deadline, total }: { deadline: number; total: number }) 
   );
 }
 
-export function Avatar({ name, id, size = 40 }: { name: string; id: string; size?: number }) {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0) * 137) % 360;
+// ---- people ----
+const PLATES = ["#1f5c5c", "#7a5a1e", "#3a4a86", "#5a3768", "#55595e", "#3d6630", "#8a4320"];
+const isBot = (id: string) => id.startsWith("bot");
+/** A player: square plate with the first letter in a colour of their own; the computer has a chip. */
+export function Plate({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
+  let h = 7;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.42, background: `hsl(${h} 48% 46%)` }}>
-      {[...name][0]?.toUpperCase() ?? "?"}
+    <span className="plate" style={{ width: size, height: size, fontSize: size * 0.62, background: isBot(id) ? "#34383d" : id === me() ? "#8f1d2d" : PLATES[h % PLATES.length] }}>
+      {isBot(id) ? <Icon name="chip" size={size * 0.6} /> : ([...name][0]?.toUpperCase() ?? "?")}
     </span>
   );
 }
 
-export function Sheet({ title, children, onClose }: { title?: string; children: ReactNode; onClose?: () => void }) {
-  return (
-    <div className="shade" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        {title && <h2>{title}</h2>}
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function Button({ children, onClick, kind = "main", disabled }: { children: ReactNode; onClick: () => unknown; kind?: "main" | "soft" | "ghost"; disabled?: boolean }) {
+// ---- controls ----
+type Kind = "main" | "line" | "red";
+export function Button({ children, onClick, kind = "main", icon, disabled }: { children: ReactNode; onClick: () => unknown; kind?: Kind; icon?: IconName; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   return (
     <button
       className={`btn ${kind}`}
@@ -80,14 +98,57 @@ export function Button({ children, onClick, kind = "main", disabled }: { childre
       onClick={async () => {
         haptic.tap();
         const r = onClick();
-        if (r instanceof Promise) {
-          setBusy(true);
-          await r.finally(() => setBusy(false));
-        }
+        if (!(r instanceof Promise)) return;
+        setBusy(true);
+        await r.catch(() => undefined);
+        if (alive.current) setBusy(false);
       }}
     >
+      {icon && <Icon name={icon} size={20} />}
       {children}
     </button>
+  );
+}
+
+/** Difficulty as a typographic list. */
+export function Levels({ value, onChange, notes }: { value: number; onChange: (level: number) => void; notes: [string, string, string] }) {
+  return (
+    <div className="levels" role="radiogroup" aria-label="Qiyinlik">
+      {["Oson", "O'rta", "Qiyin"].map((name, i) => (
+        <button key={name} role="radio" aria-checked={value === i} className={value === i ? "on" : ""} onClick={() => (haptic.tap(), onChange(i))}>
+          <b>{name}</b>
+          <small>{notes[i]}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Whole-screen message: one picture, one headline, what to do next. */
+export function Notice({ art, title, note, children }: { art: ReactNode; title: string; note: string; children?: ReactNode }) {
+  return (
+    <section className="note-screen" role="status">
+      <div className="note-art">{art}</div>
+      <h2>{title}</h2>
+      <p>{note}</p>
+      {children && <footer>{children}</footer>}
+    </section>
+  );
+}
+
+/** The end of a game, over the table. */
+export function Finale({ kind, art, title, note, gain, children, actions }: { kind: string; art?: ReactNode; title: string; note?: string; gain?: number; children?: ReactNode; actions: ReactNode }) {
+  return (
+    <section className={`finale ${kind}`}>
+      {art && <div className="finale-art">{art}</div>}
+      <div className="finale-body">
+        <h2>{title}</h2>
+        {note && <p>{note}</p>}
+        {!!gain && <b className="gain">+{gain} ball</b>}
+        {children}
+      </div>
+      <footer className="pair">{actions}</footer>
+    </section>
   );
 }
 
@@ -116,6 +177,7 @@ export const attempt = async (p: Promise<unknown>): Promise<boolean> =>
     },
   );
 
+// ---- canvas ----
 /** Full-size canvas with a paced loop; `draw` gets seconds since the last frame and CSS-pixel sizes. */
 export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: number, h: number) => void) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -123,11 +185,11 @@ export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: num
   fn.current = draw;
   useEffect(() => {
     const el = ref.current!;
-    const c = el.getContext("2d", { alpha: false })!;
+    const c = el.getContext("2d", { alpha: false, desynchronized: true })!;
     let w = 0;
     let h = 0;
     const fit = () => {
-      const ratio = Math.min(2, devicePixelRatio || 1);
+      const ratio = pixelRatio();
       w = el.clientWidth;
       h = el.clientHeight;
       el.width = Math.round(w * ratio);
@@ -139,7 +201,7 @@ export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: num
     ro.observe(el);
     let last = performance.now();
     let id = requestAnimationFrame(function loop(t) {
-      const dt = Math.min(0.05, (t - last) / 1000); // a paused tab must not jump ahead
+      const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); // a paused tab must not jump ahead
       last = t;
       if (w && h) fn.current(c, dt, w, h);
       id = requestAnimationFrame(loop);
@@ -150,6 +212,27 @@ export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: num
     };
   }, []);
   return ref;
+}
+export const pixelRatio = () => Math.min(2, devicePixelRatio || 1);
+
+/** Whatever never changes is painted once and then copied, which costs a phone almost nothing. */
+export function layer(w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const el = document.createElement("canvas");
+  const ratio = pixelRatio();
+  el.width = Math.max(1, Math.round(w * ratio));
+  el.height = Math.max(1, Math.round(h * ratio));
+  const c = el.getContext("2d")!;
+  c.scale(ratio, ratio);
+  paint(c);
+  return el;
+}
+/** A picture turned into pixels once; empty until it has loaded. */
+export function sprite(src: string, w: number, h: number): HTMLCanvasElement {
+  const el = layer(w, h, () => undefined);
+  const img = new Image();
+  img.onload = () => el.getContext("2d")!.drawImage(img, 0, 0, w, h);
+  img.src = src;
+  return el;
 }
 
 export const newRunId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");

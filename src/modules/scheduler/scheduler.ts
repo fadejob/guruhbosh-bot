@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): spontaneous messages, quizzes, quiz results
+ *  - planned events (scheduled_events with done=false): spontaneous messages, quiz texts, their questions, quiz results
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -10,7 +10,8 @@ import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
 import { localMidnight, nextAutoAt, quizDay } from "./plan";
 
-const PLANNED = ["auto", "quiz", "quiz_results"] as const;
+const PLANNED = ["auto", "quiz", "quiz_ask", "quiz_results"] as const;
+const KEEP_LATE = new Set(["quiz_ask", "quiz_results"]); // people already read the text or answered: these still matter after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
 
@@ -39,7 +40,7 @@ export async function runDue(now: Date) {
   for (const e of due) {
     if (!(await prisma.scheduledEvent.updateMany({ where: { id: e.id, done: false }, data: { done: true } })).count) continue;
     const late = now.getTime() - e.runAt.getTime() > TOO_LATE_MS;
-    if (late && e.kind !== "quiz_results") continue; // after an outage: skip stale jokes and quizzes, results still matter
+    if (late && !KEEP_LATE.has(e.kind)) continue;
     await enqueueAi({ type: e.kind as Planned, groupId: e.groupId.toString() }).catch(async (err) => {
       logger.warn({ e: (err as Error).message, kind: e.kind }, "dispatch failed, will retry");
       await prisma.scheduledEvent.update({ where: { id: e.id }, data: { done: false } });

@@ -35,6 +35,16 @@ export function applyTheme() {
   }
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
+export const themeColor = () => (document.documentElement.dataset.theme === "dark" ? "#17181a" : "#f1efea");
+
+let chrome = "";
+/** Colour Telegram's own header like the screen under it. Called again without a colour once Telegram's script is there. */
+export function paintChrome(color?: string) {
+  if (color) chrome = color;
+  if (!chrome) return;
+  tgApp()?.setHeaderColor?.(chrome);
+  tgApp()?.setBackgroundColor?.(chrome);
+}
 
 // Blocks on purpose: Telegram's functions return an object, which React would take for an effect's clean-up.
 export const haptic = {

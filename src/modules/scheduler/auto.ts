@@ -3,6 +3,7 @@ import { prisma, logger } from "../../lib/infra";
 import { kvGet, kvSet } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { getSettings } from "../admin/settings";
+import { IDEA_ALONE } from "../ai/persona";
 import { comicLine } from "../comedian/engine";
 import { getMembers } from "../context/memory";
 import { sendVideoFor, videosToday } from "../videos/videos";
@@ -32,9 +33,9 @@ export function pickAutoKind(o: { live: boolean; videoLeft: boolean; memes: bool
 const TASKS: Record<Exclude<AutoKind, "video" | "meme">, (who: string) => string> = {
   join: () => "Guruhda hozir gap ketyapti. Suhbatga o'zing qo'shil: oxirgi gaplarga aynan mos fikr bildir, kimningdir gapidan ilmoq topib teg yoki yonini ol.",
   roast: (who) => `${who} ni o'zing boshlab do'stona roast qil. ${ROAST_RULES}`,
-  call: (who) => `${who} ni belgilab gapga tort: undan aniq, javob bergisi keladigan qiziq narsa so'ra yoki hazil bilan "qayerdasan" de.`,
-  question: () => "Guruhga hamma tortishadigan bitta qiziq yoki kulgili savol tashla (hayotiy, kundalik mavzuda).",
-  opinion: () => "Kundalik hayotdagi biror narsa haqida o'zingning o'jar, kulgili fikringni ayt, guruh bahslashgisi kelsin.",
+  call: (who) => `${who} ni belgilab gapga tort: undan bitta oddiy, javob bergisi keladigan savol so'ra (bugungi kuni, ovqat, futbol, kino kabi). U haqida hech narsa bilmasang, bilgandek yozma.`,
+  question: () => "Guruhga hamma tortishadigan bitta qiziq yoki kulgili savol tashla (hayotiy, kundalik mavzuda). Savol o'zi to'liq tushunarli bo'lsin.",
+  opinion: () => "Hammaga tanish bitta narsa haqida (nimaligini gapda aniq ayt) o'zingning o'jar, kulgili fikringni ayt, guruh bahslashgisi kelsin.",
   motivation: () => "Guruhga kinoyali, lekin chindan ruhlantiradigan qisqa motivatsiya ber. Kitobiy iqtibos emas, o'z gaping bo'lsin.",
 };
 
@@ -53,14 +54,16 @@ export async function autoMessage(groupId: bigint): Promise<string | null> {
   const people = members.filter((m) => !optOut.has(m.id));
   const pool = people.length > 1 ? people.filter((m) => m.id.toString() !== lastTarget) : people;
   const target = pool[Math.floor(Math.random() * pool.length)];
+  // teasing needs something the person really said; without it the model starts inventing
+  const said = target ? await prisma.message.count({ where: { groupId, userId: target.id, fromBot: false, kind: "text" } }) : 0;
   const live = !!group?.lastMessageAt && Date.now() - group.lastMessageAt.getTime() < 20 * 60_000;
 
-  let kind = pickAutoKind({ live, videoLeft: sentVideos < MAX_AUTO_VIDEOS, memes: settings.memesEnabled && live, roast: settings.roastEnabled && !!target, last });
+  let kind = pickAutoKind({ live, videoLeft: sentVideos < MAX_AUTO_VIDEOS, memes: settings.memesEnabled && live, roast: settings.roastEnabled && said >= 5, last });
   if (kind === "call" && !target) kind = "question";
   if (kind === "video" && !(await sendVideoFor(groupId, null))) kind = live ? "join" : "question"; // nothing suitable → say something instead
   if (kind === "meme") await enqueueAi({ type: "meme", groupId: groupId.toString(), idea: "Guruhdagi oxirgi suhbatdan eng kulgili vaziyat" });
   else if (kind !== "video") {
-    const ok = await comicLine(groupId, `auto_${kind}`, `Hech kim seni chaqirmadi, o'zing yozyapsan. ${TASKS[kind](target ? `{{u:${target.id}}}` : "")}\n1-2 qisqa gap. Oxirgi gaplaringdagi odam va mavzuni takrorlama.`, { maxTokens: 300 });
+    const ok = await comicLine(groupId, `auto_${kind}`, `Hech kim seni chaqirmadi, o'zing yozyapsan. ${TASKS[kind](target ? `{{u:${target.id}}}` : "")}\n1-2 qisqa gap. Oxirgi gaplaringdagi odam va mavzuni takrorlama.`, { maxTokens: 300, idea: kind === "question" || kind === "opinion" || kind === "motivation" ? IDEA_ALONE : undefined });
     if (!ok) return null;
     if (target && (kind === "roast" || kind === "call")) await kvSet(`auto:target:${groupId}`, target.id.toString(), 86400);
   }

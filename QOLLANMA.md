@@ -32,7 +32,7 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## O'zi nima qiladi
 - Har 10-60 daqiqada tasodifiy vaqtda gap tashlaydi: hazil, savol, chaqiruv yoki video (kuniga 3 tagacha).
-- Kuniga 3 ta matn va test savoli beradi. Soat 21:30 da kim nima deganini e'lon qiladi va eng past ball olganni tuzlaydi.
+- Kuniga 3 marta qisqa matn tashlaydi va hammani belgilaydi. 30-120 daqiqadan keyin shu matndan test savoli beradi. Soat 21:30 da kim nima deganini e'lon qiladi va eng past ball olganni tuzlaydi.
 - Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.
 - 23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.
 

@@ -1,16 +1,18 @@
 /**
- * Multiplayer tables. State lives in one JSON row; `version` gives optimistic locking (no lock server) and
- * long polling: a phone waits on `waitRoom` and gets the new view the moment anything changes.
+ * Multiplayer tables. State lives in one JSON row; `version` gives optimistic locking (no lock server).
+ * A change reaches the other phones three ways, fastest first: Supabase Realtime (see live.ts), a ring to everybody
+ * waiting through this same instance, and the small version query of `waitRoom`, which alone is always enough.
  * Nothing runs in the background: whoever is waiting also plays the overdue step when a deadline passes.
  */
 import { randomBytes } from "node:crypto";
 import type { GameRoom, Prisma } from "@prisma/client";
 import { after } from "next/server";
-import { prisma, logger, sleep } from "../../lib/infra";
+import { prisma, logger } from "../../lib/infra";
 import { rateLimit } from "../../lib/kv";
 import { escapeHtml } from "../mentions/mentions";
 import { botInfo, tg } from "../telegram/api";
 import { PlayError, type Me } from "./auth";
+import { broadcast, liveChannel } from "./live";
 import { roomPoints, soloLeft } from "./scores";
 import { checkers } from "./rules/checkers";
 import { duel } from "./rules/jump";
@@ -24,6 +26,7 @@ const BOT_NAMES = ["Botir", "Robiya", "Temirbek", "Chipjon", "Dasturxon", "Mikro
 
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
+const LIVE_POLL_MS = 2_000; // phones with a live channel only need the poll as a safety net
 const IDLE_MS = 20 * 60_000; // a table nobody touched for this long is not offered any more
 
 interface RoomState {
@@ -34,6 +37,47 @@ interface RoomState {
 }
 const stateOf = (r: GameRoom) => r.state as unknown as RoomState;
 const people = (seats: Seat[]) => seats.filter((s) => !s.bot);
+
+// ---- what this instance already knows ----
+/** Newest row seen per table. Only a head start: every write still checks the version in the database. */
+const rows = new Map<string, GameRoom>();
+const bells = new Map<string, Set<() => void>>();
+
+function remember(r: GameRoom): GameRoom {
+  if (rows.size > 200) rows.clear();
+  if ((rows.get(r.id)?.version ?? 0) < r.version) rows.set(r.id, r);
+  for (const ring of [...(bells.get(r.id) ?? [])]) ring();
+  return r;
+}
+
+/** Sleep until the table changes here, the time is up or the phone hangs up. */
+function pause(id: string, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const set = bells.get(id) ?? new Set();
+    bells.set(id, set);
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      set.delete(done);
+      if (!set.size && bells.get(id) === set) bells.delete(id);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    set.add(done);
+  });
+}
+
+/** Send every seated person their own view right away. */
+function publish(r: GameRoom) {
+  const st = stateOf(r);
+  const ids = new Set([...people(st.seats), ...people(st.game?.seats ?? [])].map((s) => s.id));
+  const messages = [...ids].flatMap((uid) => {
+    const topic = liveChannel(r.id, uid);
+    return topic ? [{ topic, payload: view(r, uid) }] : [];
+  });
+  if (messages.length) after(broadcast(messages)); // already on its way; `after` only keeps the function alive for it
+}
 
 // ---- reading ----
 type Peek = { version: number; deadlineAt: Date | null; status: string } | null;
@@ -64,33 +108,37 @@ function view(r: GameRoom, uid: string) {
     game: st.game ? rules.view(st.game, uid) : null,
     winners: st.game ? rules.winners(st.game) : null,
     award: st.award,
+    channel: st.seats.some((s) => s.id === uid) ? liveChannel(r.id, uid) : null,
     now: Date.now(),
   };
 }
 export type RoomView = ReturnType<typeof view>;
 
-async function load(id: string, me: Me): Promise<GameRoom> {
-  const r = await prisma.gameRoom.findUnique({ where: { id } });
-  if (!r || r.groupId !== BigInt(me.gid) || r.status === "closed") throw new PlayError("Bu o'yin yopilgan", 404);
+/** The row, if this person may see it. */
+function allowed(r: GameRoom | null, me?: Me): GameRoom {
+  if (!r || (me && (r.groupId !== BigInt(me.gid) || r.status === "closed"))) throw new PlayError("Bu o'yin yopilgan", 404);
   return r;
 }
+async function load(id: string, me?: Me): Promise<GameRoom> {
+  return remember(allowed(await prisma.gameRoom.findUnique({ where: { id } }), me));
+}
 
-export async function waitRoom(id: string, me: Me, known: number, signal: AbortSignal): Promise<RoomView | null> {
+export async function waitRoom(id: string, me: Me, known: number, live: boolean, signal: AbortSignal): Promise<RoomView | null> {
   const until = Date.now() + WAIT_MS;
   let first = true;
   while (!signal.aborted) {
+    const near = rows.get(id);
+    if (near && near.version > known) return view(allowed(near, me), me.uid);
     const p = await peek(id);
     if (!p) throw new PlayError("Bu o'yin yopilgan", 404);
-    if (p.status === "playing" && p.deadlineAt && p.deadlineAt.getTime() <= Date.now()) {
-      const r = await runOverdue(id);
-      if (r && r.version !== known && r.groupId === BigInt(me.gid)) return view(r, me.uid);
-    } else if (p.version !== known || first) {
-      const r = await load(id, me); // also checks the group once per request
-      if (r.version !== known) return view(r, me.uid);
-    }
+    const due = p.status === "playing" && p.deadlineAt ? p.deadlineAt.getTime() - Date.now() : Infinity;
+    // the group is checked once per request even when nothing is new
+    const r = due <= 0 ? await runOverdue(id) : p.version !== known || first ? await load(id, me) : null;
+    if (r && r.version !== known) return view(allowed(r, me), me.uid);
     first = false;
-    if (Date.now() >= until) return null;
-    await sleep(POLL_MS);
+    const left = until - Date.now();
+    if (left <= 0) return null;
+    await pause(id, Math.min(live ? LIVE_POLL_MS : POLL_MS, due > 0 ? due : POLL_MS, left), signal);
   }
   return null;
 }
@@ -101,11 +149,22 @@ type Change = { status?: string; hostId?: bigint };
 /** Read, change a copy, write if nobody was faster; otherwise start over. `fn` returns false when there is nothing to do. */
 async function mutate(id: string, fn: (st: RoomState, r: GameRoom) => Change | false | void, me?: Me): Promise<GameRoom> {
   for (let i = 0; i < 8; i++) {
-    const r = me ? await load(id, me) : await prisma.gameRoom.findUnique({ where: { id } });
-    if (!r) throw new PlayError("Bu o'yin yopilgan", 404);
+    // The first try trusts the remembered row and saves a query; only a fresh row may say no.
+    const known = i === 0 ? rows.get(id) : undefined;
+    const r = known ? allowed(known, me) : await load(id, me);
     const st = structuredClone(stateOf(r));
-    const change = fn(st, r);
-    if (change === false) return r;
+    let change: Change | false | void;
+    try {
+      change = fn(st, r);
+    } catch (e) {
+      if (!known) throw e;
+      change = false;
+    }
+    if (change === false) {
+      if (!known) return r;
+      rows.delete(id);
+      continue;
+    }
     const next = { ...r, ...change } as GameRoom;
     const winners = next.status === "playing" && st.game ? RULES[r.type as RoomGame].winners(st.game) : null;
     if (winners) {
@@ -120,14 +179,28 @@ async function mutate(id: string, fn: (st: RoomState, r: GameRoom) => Change | f
       data: { status: next.status, hostId: next.hostId, deadlineAt: next.deadlineAt, version: next.version, state: st as unknown as Prisma.InputJsonValue },
     });
     peeks.delete(id);
-    if (!done.count) continue;
+    if (!done.count) {
+      rows.delete(id);
+      continue;
+    }
+    remember(next);
+    publish(next);
     if (winners) await settle(next, st, winners);
     return next;
   }
   throw new PlayError("Band, yana bir bor bosing", 409);
 }
 
-const runOverdue = (id: string) =>
+const steps = new Map<string, Promise<GameRoom | null>>();
+/** Everybody waiting here notices the deadline at the same moment; one of them is enough. */
+function runOverdue(id: string): Promise<GameRoom | null> {
+  const running = steps.get(id);
+  if (running) return running;
+  const p = overdue(id).finally(() => steps.delete(id));
+  steps.set(id, p);
+  return p;
+}
+const overdue = (id: string) =>
   mutate(id, (st, r) => {
     const now = Date.now();
     if (r.status !== "playing" || !st.game?.deadline || st.game.deadline > now) return false;
@@ -156,12 +229,14 @@ async function settle(r: GameRoom, st: RoomState, winners: string[]) {
       skipDuplicates: true,
     })
     .catch((e) => logger.error({ e: (e as Error).message, room: r.id }, "game result not saved"));
-  if (!r.inviteMsgId) return;
   const names = winners.map((id) => st.game!.seats.find((s) => s.id === id)?.name ?? "?");
   const text = names.length
     ? `🏆 <b>${TITLES[r.type as RoomGame]}</b>: ${escapeHtml(names.join(", "))} yutdi`
     : `🤝 <b>${TITLES[r.type as RoomGame]}</b>: durang`;
-  inBackground(() => editInvite(r, text, "Yana o'ynash"));
+  inBackground(async () => {
+    const msg = await inviteOf(r.id);
+    if (msg) await editInvite(r, msg, text, "Yana o'ynash");
+  });
 }
 
 // ---- the message in the group ----
@@ -177,8 +252,10 @@ async function postInvite(r: GameRoom, name: string) {
   });
   await prisma.gameRoom.update({ where: { id: r.id }, data: { inviteMsgId: m.message_id } });
 }
-async function editInvite(r: GameRoom, html: string, button: string) {
-  await tg().editMessageText(r.groupId.toString(), r.inviteMsgId!, html, { parse_mode: "HTML", reply_markup: await roomButton(r.id, button) });
+/** Read fresh: the message is posted after the table is made, so a remembered row may not know it. */
+const inviteOf = async (id: string) => (await prisma.gameRoom.findUnique({ where: { id }, select: { inviteMsgId: true } }))?.inviteMsgId ?? null;
+async function editInvite(r: GameRoom, msg: number, html: string, button: string) {
+  await tg().editMessageText(r.groupId.toString(), msg, html, { parse_mode: "HTML", reply_markup: await roomButton(r.id, button) });
 }
 
 // ---- what a player can do ----
@@ -192,7 +269,7 @@ export async function createRoom(me: Me, type: string): Promise<RoomView> {
     data: { id: randomBytes(8).toString("base64url"), groupId: BigInt(me.gid), type, hostId: uid, state: state as unknown as Prisma.InputJsonValue },
   });
   inBackground(() => postInvite(r, me.name));
-  return view(r, me.uid);
+  return view(remember(r), me.uid);
 }
 
 export async function joinRoom(me: Me, id: string): Promise<RoomView> {
@@ -225,7 +302,11 @@ export async function leaveRoom(me: Me, id: string): Promise<void> {
     const next = people(st.seats)[0];
     return next ? (room.hostId === BigInt(me.uid) ? { hostId: BigInt(next.id) } : {}) : { status: "closed" };
   }, me);
-  if (r.status === "closed" && r.inviteMsgId && !stateOf(r).round) inBackground(() => tg().deleteMessage(r.groupId.toString(), r.inviteMsgId!));
+  if (r.status !== "closed" || stateOf(r).round) return;
+  inBackground(async () => {
+    const msg = await inviteOf(r.id);
+    if (msg) await tg().deleteMessage(r.groupId.toString(), msg);
+  });
 }
 
 export async function actRoom(me: Me, id: string, action: Record<string, unknown>): Promise<RoomView> {
@@ -266,14 +347,14 @@ function addBot(st: RoomState) {
 }
 
 export async function openRooms(gid: string) {
-  const rows = await prisma.gameRoom.findMany({
+  const open = await prisma.gameRoom.findMany({
     where: { groupId: BigInt(gid), status: { in: ["waiting", "playing"] }, updatedAt: { gt: new Date(Date.now() - IDLE_MS) } },
     orderBy: { createdAt: "desc" },
     take: 6,
   });
-  return rows.map((r) => {
+  return open.map((r) => {
     const seats = stateOf(r).seats;
-    return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => s.id), max: RULES[r.type as RoomGame].max };
+    return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })), max: RULES[r.type as RoomGame].max };
   });
 }
 

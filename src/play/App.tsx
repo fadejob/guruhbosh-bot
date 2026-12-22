@@ -1,10 +1,11 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
-import { api, me, signIn, type BoardRow, type HomeData, type RoomView, type Session } from "./api";
-import { Art } from "./Art";
-import { applyTheme, haptic, tgApp } from "./tg";
-import { Avatar, Button, Sheet, Toaster, attempt, toast } from "./ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, OFFLINE, api, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
+import { Art, Disc } from "./Art";
+import { Icon } from "./icons";
+import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
+import { Back, Button, Levels, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
 
 const loadRoom = () => import("./Room");
 const loadJump = () => import("./Jump");
@@ -15,58 +16,71 @@ const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
 const Pong = dynamic(() => loadPong().then((m) => m.Pong), { ssr: false });
 const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr: false });
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers"; level: number };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number };
 export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong" };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ at: "home" });
   const [s, setS] = useState<Session | null>(null);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<{ text: string; offline: boolean } | null>(null);
+
+  const fresh = useRef(false); // the sign-in answer already holds the menu
 
   const enter = useCallback(async (group?: string) => {
-    setProblem("");
+    setProblem(null);
     try {
       const got = await signIn(group);
+      fresh.current = !got.room;
       setS(got);
+      keepHome(got);
       if (got.room) setScreen({ at: "room", id: got.room });
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem({ text: (e as Error).message, offline: e instanceof ApiError && e.status === OFFLINE });
     }
   }, []);
 
   useEffect(() => {
     applyTheme();
+    setS((now) => now ?? lastHome()); // the menu is on screen at once; the server's answer replaces it
     void enter();
     let tries = 0;
     const hello = () => {
       const app = tgApp();
       if (!app) return void (++tries < 40 && setTimeout(hello, 100));
+      if (initData()) document.documentElement.dataset.tg = "1";
       app.ready();
       app.expand();
       app.disableVerticalSwipes?.();
-      const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-      app.setHeaderColor?.(bg);
-      app.setBackgroundColor?.(bg);
+      paintChrome();
     };
     hello();
     // fetch the games while the person looks at the menu
-    const id = setTimeout(() => void Promise.all([loadRoom(), loadJump(), loadPong(), loadCheckers()]), 600);
+    const id = setTimeout(() => void Promise.all([loadRoom(), loadJump(), loadPong(), loadCheckers()]).catch(() => undefined), 600);
     return () => clearTimeout(id);
   }, [enter]);
 
-  const goHome = useCallback(() => setScreen({ at: "home" }), []);
-  const refresh = useCallback(async () => {
-    const h = await api<HomeData>("home").catch(() => null);
-    if (h) setS((old) => (old ? { ...old, ...h } : old));
-  }, []);
-
-  // keep the list of open tables fresh while it is on screen
+  const menu = screen.at === "home" || screen.at === "board";
   useEffect(() => {
-    if (screen.at !== "home" || !s?.token) return;
-    void refresh();
-    const id = setInterval(() => document.hidden || void refresh(), 5000);
-    return () => clearInterval(id);
-  }, [screen.at, s?.token, refresh]);
+    if (menu) paintChrome(themeColor());
+  }, [menu]);
+
+  const goHome = useCallback(() => setScreen({ at: "home" }), []);
+  const token = s?.token;
+  useEffect(() => {
+    if (screen.at !== "home" || !token) return;
+    let live = true;
+    const merge = (part: Partial<HomeData>) => {
+      if (live) setS((old) => (old ? { ...old, ...part } : old));
+    };
+    if (!fresh.current) void api<HomeData>("home").then(merge, () => undefined);
+    fresh.current = false;
+    // only the list of open tables changes while the menu is on screen
+    const id = setInterval(() => document.hidden || void api<{ rooms: OpenTable[] }>("rooms").then(merge, () => undefined), 5000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [screen.at, token]);
 
   const open = async (type: string) => {
     await attempt(api<RoomView>("create", { type }).then((r) => setScreen({ at: "room", id: r.id })));
@@ -77,13 +91,23 @@ export function App() {
       {screen.at === "room" && <Room id={screen.id} onExit={goHome} />}
       {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel")} best={s?.stats.best.jump ?? 0} />}
       {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
-      {screen.at === "checkers" && <CheckersAi level={screen.level} onExit={goHome} />}
-      {(screen.at === "home" || screen.at === "board") && (
+      {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={(level) => setScreen({ at: "checkers_ai", level })} />}
+      {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
+      {menu && (
         <>
-          {screen.at === "home" ? <Home s={s} problem={problem} onGroup={enter} go={setScreen} open={open} /> : <Board s={s} />}
+          {problem?.offline && !s ? (
+            <Notice art={<Icon name="offline" size={210} />} title="Internet uzildi" note="Ulanish tiklangach, shu yerdan davom etasiz.">
+              <Button onClick={() => enter()}>Qayta urinish</Button>
+            </Notice>
+          ) : screen.at === "home" ? (
+            <Home s={s} problem={problem?.text ?? ""} onGroup={enter} go={setScreen} open={open} />
+          ) : (
+            <Board s={s} onPlay={goHome} />
+          )}
           <nav className="tabs">
             {(["home", "board"] as const).map((t) => (
-              <button key={t} className={screen.at === t ? "on" : ""} onClick={() => (haptic.tap(), setScreen({ at: t }))}>
+              <button key={t} className={screen.at === t ? "on" : ""} aria-current={screen.at === t ? "page" : undefined} onClick={() => (haptic.tap(), setScreen({ at: t }))}>
+                <Icon name={t === "home" ? "games" : "board"} size={22} />
                 {t === "home" ? "O'yinlar" : "Reyting"}
               </button>
             ))}
@@ -95,67 +119,55 @@ export function App() {
   );
 }
 
-function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: string; onGroup: (g: string) => void; go: (x: Screen) => void; open: (type: string) => Promise<void> }) {
-  const [pick, setPick] = useState(false);
+function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: string; onGroup: (g?: string) => Promise<void>; go: (x: Screen) => void; open: (type: string) => Promise<void> }) {
   const best = s?.stats.best ?? {};
+  const locked = !!problem;
+  const table = (type: string) => (locked ? () => toast(problem) : () => open(type));
   const tiles: { id: string; sub: string; run: () => unknown }[] = [
-    { id: "uno", sub: "2-8 kishi", run: () => open("uno") },
-    { id: "mafia", sub: "5-12 kishi", run: () => open("mafia") },
-    { id: "checkers", sub: "Do'st yoki kompyuter", run: () => setPick(true) },
-    { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Bosib tur, qo'yib yubor", run: () => go({ at: "jump" }) },
+    { id: "uno", sub: "2-8 kishi", run: table("uno") },
+    { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
+    { id: "checkers", sub: "2 kishi yoki yakka", run: () => go({ at: "checkers" }) },
+    { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Yakka yoki duel", run: () => go({ at: "jump" }) },
     { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : "Kompyuterga qarshi", run: () => go({ at: "pong" }) },
   ];
-  const locked = !!problem;
   return (
     <main className="home">
       <header>
+        <div>
+          <h1>{s ? s.stats.points : "\u00a0"}</h1>
+          <p>{!s ? "\u00a0" : s.stats.points ? `ball, guruhda ${s.stats.rank}-o'rin` : "ball. Birinchi o'yinni boshlang"}</p>
+        </div>
         {s && s.groups.length > 1 ? (
-          <select value={s.gid} onChange={(e) => onGroup(e.target.value)} aria-label="Guruh">
-            {s.groups.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
-          </select>
+          <label className="group">
+            <select value={s.gid} onChange={(e) => void onGroup(e.target.value)} aria-label="Guruh">
+              {s.groups.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+            </select>
+            <Icon name="pick" size={20} />
+          </label>
         ) : (
-          <h1>{s?.groups.find((g) => g.id === s.gid)?.title ?? "O'yinlar"}</h1>
+          <span className="group">{s?.groups.find((g) => g.id === s.gid)?.title}</span>
         )}
-        {s && <p>{s.stats.points ? <><b>{s.stats.points}</b> ball, {s.stats.rank}-o'rin</> : "Hali ball yo'q"}</p>}
       </header>
       {problem && (
-        <div className="notice">
+        <div className="strip">
           <p>{problem}</p>
-          <Button kind="soft" onClick={() => onGroup("")}>Qayta urinish</Button>
+          <button className="go" onClick={() => void onGroup()}>Qayta urinish</button>
         </div>
       )}
-      {!!s?.rooms.length && (
-        <ul className="rooms">
-          {s.rooms.map((r) => {
-            const mine = r.players.includes(s.me.id);
-            const text = mine ? "Qaytish" : r.status === "playing" ? "Ko'rish" : "Qo'shilish";
-            return (
-              <li key={r.id}>
-                <button onClick={() => (haptic.tap(), go({ at: "room", id: r.id }))}>
-                  <i className={`dot ${r.type}`} />
-                  <span><b>{NAMES[r.type]}</b> {r.host}, {r.players.length} kishi</span>
-                  <em>{text}</em>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <div className="tiles">
-        {tiles.map((t) => (
-          <Tile key={t.id} id={t.id} sub={t.sub} run={locked && (t.id === "uno" || t.id === "mafia") ? () => toast(problem) : t.run} />
-        ))}
-      </div>
-      {pick && (
-        <Sheet title="Shashka" onClose={() => setPick(false)}>
-          <Button onClick={() => open("checkers")}>Do'st bilan</Button>
-          <p className="hint">Kompyuterga qarshi</p>
-          <div className="row">
-            {["Oson", "O'rta", "Qiyin"].map((l, i) => <Button key={l} kind="soft" onClick={() => go({ at: "checkers", level: i })}>{l}</Button>)}
-          </div>
-        </Sheet>
-      )}
+      {s?.rooms.map((r) => <OpenRoom key={r.id} r={r} mine={r.players.some((p) => p.id === s.me.id)} onOpen={() => go({ at: "room", id: r.id })} />)}
+      <div className="tiles">{tiles.map((t) => <Tile key={t.id} {...t} />)}</div>
     </main>
+  );
+}
+
+function OpenRoom({ r, mine, onOpen }: { r: OpenTable; mine: boolean; onOpen: () => void }) {
+  const playing = r.status === "playing";
+  return (
+    <div className="strip">
+      <span className="faces">{r.players.slice(0, 3).map((p) => <Plate key={p.id} id={p.id} name={p.name} size={30} />)}</span>
+      <p><b>{NAMES[r.type]}</b>{mine ? "o'yiningiz ochiq" : playing ? "o'yin ketyapti" : `${r.host} kutyapti`}</p>
+      <button className="go" onClick={() => (haptic.tap(), onOpen())}>{mine ? "Qaytish" : playing ? "Ko'rish" : "Qo'shilish"}</button>
+    </div>
   );
 }
 
@@ -174,53 +186,94 @@ function Tile({ id, sub, run }: { id: string; sub: string; run: () => unknown })
         setBusy(false);
       }}
     >
-      <b>{NAMES[id]}</b>
-      <span>{sub}</span>
       <Art id={id} />
+      <b>{NAMES[id]}</b>
+      <span className="sub">{sub}</span>
     </button>
+  );
+}
+
+function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: () => Promise<void>; onStart: (level: number) => void }) {
+  const [level, setLevel] = useState(1);
+  useTint("#3a2417");
+  return (
+    <main className="setup wood">
+      <Back onBack={onExit} />
+      <div className="wood-close" aria-hidden><Disc side="white" /><Disc side="black" king /></div>
+      <h1>Shashka</h1>
+      <Levels value={level} onChange={setLevel} notes={["xato qilib turadi", "ikki yurish oldinga", "kechirmaydi"]} />
+      <footer>
+        <Button onClick={() => onStart(level)}>Boshlash</Button>
+        <Button kind="line" icon="friends" onClick={onFriend}>Do'st bilan o'ynash</Button>
+      </footer>
+    </main>
   );
 }
 
 const BOARDS = ["all", "uno", "mafia", "checkers", "jump", "pong"];
 const cache = new Map<string, BoardRow[]>();
 
-function Board({ s }: { s: Session | null }) {
+function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
   const [game, setGame] = useState("all");
   const [period, setPeriod] = useState("all");
+  const [credits, setCredits] = useState(false);
   const key = `${s?.gid}:${game}:${period}`;
-  const [rows, setRows] = useState<BoardRow[] | null>(cache.get(key) ?? null);
+  const [loaded, setLoaded] = useState<{ key: string; rows: BoardRow[] } | null>(null);
+  const rows = loaded?.key === key ? loaded.rows : cache.get(key);
   useEffect(() => {
     let live = true;
-    setRows(cache.get(key) ?? null);
     api<{ rows: BoardRow[] }>("board", { game, period }).then(
       (r) => {
         cache.set(key, r.rows);
-        if (live) setRows(r.rows);
+        if (live) setLoaded({ key, rows: r.rows });
       },
-      (e) => live && (setRows([]), toast((e as Error).message)),
+      (e) => live && toast((e as Error).message),
     );
     return () => void (live = false);
   }, [key, game, period]);
-  const unit = game === "jump" ? "rekord" : game === "pong" ? "zarba" : "ball";
+
+  const top = rows?.[0];
+  const share = (r: BoardRow) => `${top?.value ? Math.max(4, Math.round((r.value / top.value) * 100)) : 4}%`;
+  const wins = (r: BoardRow) => (r.wins ? `${r.wins} g'alaba` : `${r.games} o'yin`);
   return (
     <main className="board">
-      <div className="seg">
-        {[["all", "Jami"], ["day", "Bugun"]].map(([id, t]) => <button key={id} className={period === id ? "on" : ""} onClick={() => setPeriod(id)}>{t}</button>)}
-      </div>
+      <header>
+        <h1>Reyting</h1>
+        <div className="period">
+          {[["all", "Jami"], ["day", "Bugun"]].map(([id, t]) => <button key={id} className={period === id ? "on" : ""} onClick={() => setPeriod(id)}>{t}</button>)}
+        </div>
+      </header>
       <div className="chips">
         {BOARDS.map((g) => <button key={g} className={game === g ? "on" : ""} onClick={() => setGame(g)}>{g === "all" ? "Hammasi" : NAMES[g]}</button>)}
       </div>
-      {rows && !rows.length && <p className="empty">Hali hech kim o'ynamagan. Birinchi bo'ling!</p>}
+      {rows && !top && (
+        <Notice art={<Trophy />} title="Kubok hali egasiz" note="Birinchi o'yinni yutgan odam shu yerda turadi.">
+          <Button onClick={onPlay}>O'yin tanlash</Button>
+        </Notice>
+      )}
+      {top && (
+        <div className="leader">
+          <i>1</i>
+          <Plate id={top.id} name={top.name} size={46} />
+          <span><b>{top.id === me() ? "Siz" : top.name}</b><small>{wins(top)}</small></span>
+          <strong>{top.value}</strong>
+        </div>
+      )}
       <ol>
-        {rows?.map((r, i) => (
+        {rows?.slice(1).map((r, i) => (
           <li key={r.id} className={r.id === me() ? "me" : ""}>
-            <span className="place">{i + 1}</span>
-            <Avatar name={r.name} id={r.id} />
-            <span className="who"><b>{r.name}</b><small>{r.games} o'yin{r.wins ? `, ${r.wins} g'alaba` : ""}</small></span>
-            <span className="value"><b>{r.value}</b><small>{unit}</small></span>
+            <i>{i + 2}</i>
+            <Plate id={r.id} name={r.name} size={34} />
+            <b>{r.id === me() ? "Siz" : r.name}</b>
+            <strong>{r.value}</strong>
+            <u style={{ width: share(r) }} />
           </li>
         ))}
       </ol>
+      <button className="credits" onClick={() => setCredits(!credits)} aria-expanded={credits}>Mualliflar</button>
+      {credits && <p className="credits-text">Siluetlar: Lorc, Delapouite va boshqalar, game-icons.net, CC BY 3.0, rangi o'zgartirilgan. Ikonkalar: Google Material Symbols, Apache 2.0. Shriftlar: Sofia Sans va Onest, OFL.</p>}
     </main>
   );
 }
+
+const Trophy = () => <img className="ink" src="/play/trophy.svg" alt="" />;

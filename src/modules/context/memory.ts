@@ -8,7 +8,7 @@
 import { prisma, logger } from "../../lib/infra";
 import { embed, embedMinScore } from "../ai/mistral";
 import { aiStructured, MemoryExtraction } from "../ai/schemas";
-import { PERSONA } from "../ai/persona";
+import { leaksExample, PERSONA } from "../ai/persona";
 import { displayName, membersForPrompt, type MemberRef } from "../mentions/mentions";
 import { maskProfanity, redact } from "../moderation/moderation";
 import { currentMood } from "../emotion/emotion";
@@ -51,8 +51,17 @@ export async function recentMessages(groupId: bigint, limit = SHORT_TERM_LIMIT) 
   return rows.reverse();
 }
 
-export function formatTranscript(rows: Awaited<ReturnType<typeof recentMessages>>): string {
+type Rows = Awaited<ReturnType<typeof recentMessages>>;
+const humanWords = (rows: Rows) => rows.filter((m) => !m.fromBot).map((m) => `${m.user ? displayName(m.user) : ""} ${m.text ?? ""}`).join(" ");
+
+/** Everything that proves a person or event is real here; the bot's own words prove nothing. */
+export const realPeopleText = (ctx: Pick<GroupContext, "members" | "msgs" | "memories" | "jokes" | "oldSnippets" | "style">) =>
+  [...ctx.members.map(displayName), humanWords(ctx.msgs), ...ctx.memories, ...ctx.jokes, ...ctx.oldSnippets, ...ctx.style].join(" ");
+
+export function formatTranscript(rows: Rows): string {
+  const real = humanWords(rows);
   return rows
+    .filter((m) => !m.fromBot || !leaksExample(m.text ?? "", real, { wording: true })) // an old slip must not become a "fact"
     .map((m) => {
       const who = m.fromBot ? "GURUHBOSH (sen)" : m.user ? `${displayName(m.user)} [ID ${m.userId}]` : "?";
       const kind = m.kind !== "text" ? `(${m.kind}) ` : "";
@@ -193,7 +202,9 @@ export async function buildContext(groupId: bigint) {
     where: { roastOptOut: true, memberships: { some: { groupId } } },
     select: { id: true },
   });
-  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes, jokes, mood, style: pickStyle(chatter.map((c) => c.text ?? "")), liked: liked.map((l) => l.text ?? ""), roastOptOut: optedOut.map((u) => u.id) };
+  const real = `${members.map(displayName).join(" ")} ${humanWords(msgs)}`;
+  const clean = (xs: string[]) => xs.filter((x) => !leaksExample(x, real, { wording: true }));
+  return { members, msgs, transcript, profile, memories, oldSnippets, clips, recentJokes: clean(recentJokes), jokes, mood, style: pickStyle(chatter.map((c) => c.text ?? "")), liked: clean(liked.map((l) => l.text ?? "")), roastOptOut: optedOut.map((u) => u.id) };
 }
 export type GroupContext = Awaited<ReturnType<typeof buildContext>>;
 

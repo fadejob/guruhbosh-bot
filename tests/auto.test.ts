@@ -3,13 +3,14 @@ import { fold, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { AUTO_MAX, AUTO_MIN, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
+import { ASK_MAX, ASK_MIN, askAt, AUTO_MAX, AUTO_MIN, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
 import { pickAutoKind } from "../src/modules/scheduler/auto";
-import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
+import { quizTextHtml, resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
 import { classify, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
 import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
+import { leaksExample } from "../src/modules/ai/persona";
 import texts from "../src/data/quiz-texts.json";
 
 const TZ = "Asia/Tashkent";
@@ -107,9 +108,16 @@ describe("scheduling", () => {
   it("plans three quizzes and the evening results, skipping past slots", () => {
     expect(localMidnight(tashkent("2026-12-22T03:10:00"), TZ)).toEqual(tashkent("2026-12-22T00:00:00"));
     expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ).map((e) => e.kind)).toEqual(["quiz", "quiz", "quiz", "quiz_results"]);
-    const late = quizDay(tashkent("2026-12-22T15:00:00"), TZ, () => 0);
-    expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T15:00:00"), tashkent("2026-12-22T18:00:00"), tashkent("2026-12-22T21:30:00")]);
+    const late = quizDay(tashkent("2026-12-22T14:00:00"), TZ, () => 0);
+    expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T17:00:00"), tashkent("2026-12-22T21:30:00")]);
     expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ)).toEqual([]);
+  });
+  it("asks 30–120 minutes after the text and before the results", () => {
+    const at = (t: string, r: number) => (askAt(tashkent(t), TZ, () => r).getTime() - tashkent(t).getTime()) / 60000;
+    expect(at("2026-12-22T10:00:00", 0)).toBe(ASK_MIN);
+    expect(at("2026-12-22T10:00:00", 1)).toBe(ASK_MAX);
+    expect(at("2026-12-22T19:30:00", 1)).toBe(75);
+    expect(at("2026-12-22T21:20:00", 1)).toBe(ASK_MIN);
   });
   it("chooses allowed kinds only", () => {
     for (let i = 0; i < 300; i++) {
@@ -136,9 +144,23 @@ describe("quiz", () => {
     expect(html).toContain("2 &lt; 3?");
     expect(html).toContain("🥇 Ali: 2/2");
   });
+  it("tags every member under the text", () => {
+    const html = quizTextHtml("a < b", [{ id: 1n, username: "ali", firstName: "Ali" }, { id: 2n, username: null, firstName: "Vali" }]);
+    expect(html).toContain('@ali <a href="tg://user?id=2">Vali</a>');
+    expect(html).toContain("a &lt; b");
+  });
   it("has enough unique source texts", () => {
     expect(new Set(texts.map((t) => t.id)).size).toBe(texts.length);
     expect(texts.length).toBeGreaterThan(500);
+  });
+});
+
+describe("example leaks", () => {
+  it("blocks people and events that exist only in the prompt examples", () => {
+    expect(leaksExample("kamolning birinchi oyligi shu oshga yetadi, ortig'i yo'q", "Ali Vali")).toBe(true);
+    expect(leaksExample("birinchi oylikdan osh sendan", "Ali", { wording: true })).toBe(true);
+    expect(leaksExample("kamol qani", "Kamol: salom")).toBe(false);
+    expect(leaksExample("dushanba kuni ertalab turish jinoyat bo'lishi kerak", "", { wording: true })).toBe(false);
   });
 });
 

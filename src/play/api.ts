@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomView } from "@/modules/arcade/rooms";
 import type { BoardRow } from "@/modules/arcade/scores";
+import { listen, type LiveConfig } from "./live";
 import { initData } from "./tg";
 
 export type { RoomView, BoardRow };
+export interface OpenTable {
+  id: string;
+  type: string;
+  status: string;
+  host: string;
+  players: { id: string; name: string; bot: boolean }[];
+  max: number;
+}
 export interface HomeData {
-  rooms: { id: string; type: string; status: string; host: string; players: string[]; max: number }[];
+  rooms: OpenTable[];
   stats: { points: number; rank: number; best: Record<string, number> };
 }
 export interface Session extends HomeData {
@@ -14,6 +23,7 @@ export interface Session extends HomeData {
   gid: string;
   groups: { id: string; title: string }[];
   room: string | null;
+  live: LiveConfig | null;
 }
 
 export class ApiError extends Error {
@@ -21,6 +31,7 @@ export class ApiError extends Error {
     super(message);
   }
 }
+export const OFFLINE = 0;
 
 let session: Promise<Session> | null = null;
 let ready: Session | null = null;
@@ -31,19 +42,52 @@ async function call<T>(op: string, body: object, token?: string, signal?: AbortS
     res = await fetch(`/api/play/${op}`, { method: "POST", signal, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new ApiError("Internet yo'q", 0);
+    throw new ApiError("Internet yo'q", OFFLINE);
   }
   const data = await res.json().catch(() => ({ error: "Xatolik, yana urinib ko'ring" }));
   if (!res.ok) throw new ApiError(data?.error ?? "Xatolik", res.status);
   return data as T;
 }
 
+// ---- the menu as it looked last time, so it is on screen before the server answers ----
+function memoryKey(): string | null {
+  const p = new URLSearchParams(initData());
+  const start = p.get("start_param") ?? "";
+  if (start.startsWith("r_")) return null; // opens a table, not the menu
+  try {
+    return `play:${(JSON.parse(p.get("user") ?? "") as { id: number }).id}:${start}`;
+  } catch {
+    return null;
+  }
+}
+export function lastHome(): Session | null {
+  try {
+    const key = memoryKey();
+    const raw = key && localStorage.getItem(key);
+    return raw ? { ...(JSON.parse(raw) as Session), token: "", rooms: [], room: null } : null;
+  } catch {
+    return null;
+  }
+}
+export function keepHome(s: Session) {
+  try {
+    const key = memoryKey();
+    if (key) localStorage.setItem(key, JSON.stringify({ ...s, token: "", rooms: [], room: null, live: null }));
+  } catch {
+    /* storage is full or blocked */
+  }
+}
+
 export function signIn(group?: string): Promise<Session> {
-  session = call<Session>("session", { initData: initData(), group }).then((s) => (ready = s));
-  session.catch(() => (session = null));
-  return session;
+  const mine = call<Session>("session", { initData: initData(), group }).then((s) => (ready = s));
+  session = mine;
+  mine.catch(() => {
+    if (session === mine) session = null;
+  });
+  return mine;
 }
 export const me = () => ready?.me.id ?? "";
+export const myName = () => ready?.me.name ?? "";
 export async function api<T>(op: string, body: object = {}, signal?: AbortSignal): Promise<T> {
   const s = await (session ?? signIn());
   return call<T>(op, body, s.token, signal);
@@ -56,16 +100,18 @@ export let clockSkew = 0;
 /** Live view of a table: waits for changes, and shows the answer to your own move at once. */
 export function useRoom(id: string, onGone: (message: string) => void) {
   const [room, setRoom] = useState<RoomView | null>(null);
+  const [offline, setOffline] = useState(false);
   const version = useRef(0);
+  const live = useRef(false);
   const gone = useRef(onGone);
   gone.current = onGone;
 
   const take = useCallback((r: RoomView | null) => {
-    if (!r || r.version <= version.current) return;
+    if (!r || r.id !== id || r.version <= version.current) return;
     version.current = r.version;
     clockSkew = r.now - Date.now();
     setRoom(r);
-  }, []);
+  }, [id]);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -75,11 +121,13 @@ export function useRoom(id: string, onGone: (message: string) => void) {
       let fails = 0;
       while (!ctl.signal.aborted) {
         try {
-          take(version.current ? await api<RoomView | null>("wait", { room: id, v: version.current }, ctl.signal) : await api<RoomView>("join", { room: id }, ctl.signal));
+          take(version.current ? await api<RoomView | null>("wait", { room: id, v: version.current, live: live.current }, ctl.signal) : await api<RoomView>("join", { room: id }, ctl.signal));
           fails = 0;
+          setOffline(false);
         } catch (e) {
           if (ctl.signal.aborted) return;
           if (e instanceof ApiError && [400, 401, 403, 404].includes(e.status)) return gone.current(e.message);
+          if (fails === 2) setOffline(true);
           await pause(Math.min(4000, 400 * 2 ** fails++));
         }
       }
@@ -87,6 +135,17 @@ export function useRoom(id: string, onGone: (message: string) => void) {
     return () => ctl.abort();
   }, [id, take]);
 
+  const channel = room?.channel ?? null;
+  useEffect(() => {
+    const cfg = ready?.live;
+    if (!cfg || !channel) return;
+    const stop = listen<RoomView>(cfg, channel, take, (on) => (live.current = on));
+    return () => {
+      live.current = false;
+      stop();
+    };
+  }, [channel, take]);
+
   const act = useCallback(async (action: object) => take(await api<RoomView>("act", { room: id, action })), [id, take]);
-  return { room, act };
+  return { room, act, offline };
 }

@@ -23,6 +23,7 @@ export type AiJob =
   | { type: "video"; groupId: string; query: string; replyTo?: number }
   | { type: "auto"; groupId: string }
   | { type: "quiz"; groupId: string }
+  | { type: "quiz_ask"; groupId: string }
   | { type: "quiz_results"; groupId: string }
   | { type: "weekly_report"; groupId: string }
   | { type: "prediction"; groupId: string; replyTo?: number }
