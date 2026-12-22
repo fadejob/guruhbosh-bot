@@ -48,6 +48,7 @@ const LEVELS = [
 ];
 const REACH = 0.27;
 const FRONT = 0.3; // your racket goes this far forward: the ball bounces there, and only after the bounce may it be struck
+const PAST = -0.25; // a missed ball leaves the picture here; the perspective ends a little further on
 const NEAR = 0.8; // your end and the vanishing line, as shares of the screen height
 const HORIZON = 0.2;
 const HAND = 0.2; // height of the ball in the server's hand
@@ -265,7 +266,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       ball = youServe(s.mine, s.his) ? { x: clamp(s.px, -0.9, 0.9), y: 0, z } : { x: s.ax, y: 1, z };
     }
     const paintBall = () => {
-      if (!ball || (ball.y > 1 && ball.z < 0)) return; // behind the far edge of the table
+      if (!ball || (ball.y > 1 && ball.z < 0) || ball.y < PAST) return; // behind the far edge of the table, or already past you
       const g = at(ball.x, ball.y);
       const p = at(ball.x, ball.y, ball.z);
       const r = half * 0.058 * p.k;

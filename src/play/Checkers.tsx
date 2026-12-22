@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
 import { api, me, myName } from "./api";
 import { BoardArt, Crest, Disc, Hourglass } from "./Art";
@@ -16,6 +16,8 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
   const cells = useRef<HTMLDivElement>(null);
   const leap = useRef<{ id: number; path: number[] } | null>(null); // the move to act out after the next paint
   const walked = useRef(0); // squares of our own move that were already shown while tapping
+  const early = useRef<number | null>(null); // a piece touched while the other side was still moving
+  const finger = useRef<{ x: number; y: number } | null>(null);
   useMemo(() => {
     const old = ids.current;
     if (old?.board === board) return;
@@ -34,7 +36,15 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
     walked.current = 0;
     ids.current = { board, at, next, gone };
   }, [board, last]);
-  useEffect(() => setPath((p) => (p.length ? [] : p)), [board]);
+  // a new position: the piece touched ahead of time is taken at once. An answer with the same position must not drop the chosen piece
+  const shape = board.join();
+  const turn = useRef(moves);
+  turn.current = moves;
+  useEffect(() => {
+    const i = early.current;
+    early.current = null;
+    setPath((p) => (i !== null && turn.current.some((m) => m.path[0] === i) ? [i] : p.length ? [] : p));
+  }, [shape]);
   // the piece leaps along its path, square by square; only transforms move, so any phone keeps up
   useLayoutEffect(() => {
     const go = leap.current;
@@ -60,6 +70,7 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
     el.animate(frames, { duration: HOP * hops });
   }, [board, flip]);
 
+  const show = (i: number) => (flip ? 63 - i : i);
   const fits = moves.filter((m) => path.every((x, i) => m.path[i] === x));
   const steps = new Set(path.length ? fits.map((m) => m.path[path.length]) : []);
   const starts = new Set(moves.map((m) => m.path[0]));
@@ -74,19 +85,47 @@ function BoardView({ board, moves, last, flip, onMove }: { board: Board; moves: 
         setPath([]);
         onMove(done);
       } else setPath(now);
-    } else if (starts.has(i)) {
+    } else if (starts.has(i) && i !== path[0]) {
       haptic.tap();
       setPath([i]);
-    } else setPath([]);
+    }
   };
-  const show = (i: number) => (flip ? 63 - i : i);
+  /** The square among `list` closest to the finger; a touch slightly beside it still counts. */
+  const closest = (list: Iterable<number>, x: number, y: number): number | null => {
+    let best: number | null = null;
+    let least = 0.85;
+    for (const i of list) {
+      const r = cells.current!.children[show(i)].getBoundingClientRect();
+      const far = Math.hypot((x - r.left - r.width / 2) / r.width, (y - r.top - r.height / 2) / r.height);
+      if (far < least) [best, least] = [i, far];
+    }
+    return best;
+  };
+  const down = (e: ReactPointerEvent) => {
+    if (!e.isPrimary || e.button > 0) return;
+    finger.current = { x: e.clientX, y: e.clientY };
+    const i = closest(moves.length ? new Set([...steps, ...starts]) : ids.current!.at.keys(), e.clientX, e.clientY);
+    if (!moves.length) early.current = i;
+    else if (i !== null) tap(i);
+    else if (closest(ids.current!.at.keys(), e.clientX, e.clientY) !== null) haptic.end("warning"); // this piece cannot move now
+  };
+  // the piece may also be dragged: letting go over a square moves it there
+  const up = (e: ReactPointerEvent) => {
+    const from = finger.current;
+    finger.current = null;
+    if (!from || !steps.size) return;
+    const size = cells.current!.children[0].getBoundingClientRect().width;
+    if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < size * 0.5) return;
+    const i = closest(steps, e.clientX, e.clientY);
+    if (i !== null) tap(i);
+  };
   const here = path[path.length - 1];
   return (
-    <div className="stage"><div className="draughts"><div className="cells" ref={cells}>
+    <div className="stage"><div className="draughts"><div className="cells" ref={cells} onPointerDown={down} onPointerUp={up} onPointerCancel={() => (finger.current = null)}>
       {Array.from({ length: 64 }, (_, k) => {
         const i = show(k);
         const dark = ((i >> 3) + (i & 7)) % 2 === 1;
-        return <button key={k} tabIndex={dark ? 0 : -1} className={`${dark ? "dark" : ""} ${steps.has(i) ? "goal" : ""} ${last && (last.path[0] === i || last.path[last.path.length - 1] === i) ? "last" : ""}`} onClick={() => tap(i)} aria-label={`${"abcdefgh"[i & 7]}${8 - (i >> 3)}`} />;
+        return <button key={k} tabIndex={dark ? 0 : -1} className={`${dark ? "dark" : ""} ${steps.has(i) ? "goal" : ""} ${last && (last.path[0] === i || last.path[last.path.length - 1] === i) ? "last" : ""}`} onClick={(e) => e.detail === 0 && tap(i)} aria-label={`${"abcdefgh"[i & 7]}${8 - (i >> 3)}`} />;
       })}
       {[...ids.current!.at].sort((a, b) => a[1] - b[1]).map(([i, id]) => {
         const moving = i === path[0];

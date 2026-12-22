@@ -206,8 +206,8 @@ export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: num
     let id = requestAnimationFrame(function loop(t) {
       const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); // a paused tab must not jump ahead
       last = t;
+      id = requestAnimationFrame(loop); // asked for first: one bad frame must not stop the game
       if (w && h) fn.current(c, dt, w, h);
-      id = requestAnimationFrame(loop);
     });
     return () => {
       cancelAnimationFrame(id);
