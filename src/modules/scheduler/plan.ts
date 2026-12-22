@@ -50,8 +50,12 @@ export function zakovatTextDay(now: Date, timeZone: string, count: number, rand:
   return windows.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "zakovat_text" as const, runAt }));
 }
 
-/** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel) come between 17:00 and 23:30 only. */
+/** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel, its word on Zakovat) come between 17:00 and 23:30 only. */
 export const EVENING: [number, number] = [17, 23.5];
+
+/** Zarda's one line a day about the week's Zakovat, any minute of the evening. */
+export const zakovatBanterDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, EVENING, rand).map((runAt) => ({ kind: "zakovat_banter" as const, runAt }));
 
 /** One joke a day, any minute of the evening. */
 export const JOKE_WINDOW: [number, number] = EVENING;

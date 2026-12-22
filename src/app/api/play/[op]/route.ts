@@ -1,6 +1,6 @@
 /** The web app's whole API in one function, so it stays warm: POST /api/play/<op> with a JSON body. */
 import { NextResponse, after } from "next/server";
-import { captureError } from "@/lib/infra";
+import { captureError, logger, prisma } from "@/lib/infra";
 import { rateLimit } from "@/lib/kv";
 import { PlayError, openSession, readToken, startGroup, type Me } from "@/modules/arcade/auth";
 import { liveConfig } from "@/modules/arcade/live";
@@ -9,6 +9,7 @@ import { GAMES, board, myStats, saveSolo } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
 import { BLOCKED_PLAY, isBlocked } from "@/modules/moderation/abuse";
+import { GAME_NAMES } from "@/modules/rival/record";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,39 @@ async function brag(me: Me, game: string) {
     reply_markup: { inline_keyboard: [[{ text: "O'ynash", url: `https://t.me/${(await botInfo()).username}?startapp=${startGroup(me.gid)}` }]] },
   });
   return { ok: true };
+}
+
+/**
+ * "Call a friend": a message the player sends from the app to any chat, with a button straight to the table, instead of a bare link.
+ * Telegram keeps it ready (savePreparedInlineMessage) and the app opens the chat picker with it (shareMessage).
+ * If Telegram will not keep it, the phone falls back to sharing the link.
+ */
+async function invite(me: Me, id: string): Promise<{ url: string; prepared?: string }> {
+  const room = await prisma.gameRoom.findFirst({ where: { id, groupId: BigInt(me.gid) }, select: { type: true, status: true } });
+  if (!room || room.status !== "waiting") throw new PlayError("Bu stol endi ochiq emas");
+  const url = await roomUrl(id);
+  const game = GAME_NAMES[room.type] ?? "O'yin";
+  try {
+    const m = await tg().savePreparedInlineMessage(
+      Number(me.uid),
+      {
+        type: "article",
+        id: `${id}:${Date.now()}`.slice(0, 64),
+        title: `${game}: do'stni chaqirish`,
+        description: "Stolga kirish tugmasi bilan",
+        input_message_content: {
+          message_text: `🎮 <b>${escapeHtml(me.name)}</b> seni <b>${escapeHtml(game)}</b> o'yiniga chaqiryapti!\n\nStol tayyor, faqat sen yetishmayapsan. Kirib, joyingni egalla 😏`,
+          parse_mode: "HTML",
+        },
+        reply_markup: { inline_keyboard: [[{ text: `🎮 ${game}: stolga kirish`, url }]] },
+      },
+      { allow_user_chats: true, allow_group_chats: true },
+    );
+    return { url, prepared: m.id };
+  } catch (e) {
+    logger.warn({ e: (e as Error).message }, "invite message not prepared, the link is shared instead");
+    return { url };
+  }
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ op: string }> }) {
@@ -64,6 +98,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
         return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>));
       case "link":
         return NextResponse.json({ url: await roomUrl(id) });
+      case "invite":
+        return NextResponse.json(await invite(me, id));
       case "wait":
         return NextResponse.json(await waitRoom(id, me, Number(b.v) || 0, b.live === true, req.signal));
       case "solo":

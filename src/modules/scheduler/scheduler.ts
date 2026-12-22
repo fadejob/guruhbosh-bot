@@ -8,9 +8,9 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatTextCount, zakovatTextDay } from "./plan";
+import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatBanterDay, zakovatTextCount, zakovatTextDay } from "./plan";
 
-const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text"] as const;
+const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text", "zakovat_banter"] as const;
 const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
 const KEEP_LATE = new Set(["quiz_results", "weekly", "poll_close"]); // people already earned it: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
@@ -40,6 +40,7 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("poll") ? pollDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("contest") ? contestDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("weekly") ? weeklyDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("zakovat_banter") ? zakovatBanterDay(now, s.timezone) : []),
   ];
   if (s.gamesEnabled && !has.has("zakovat_text")) {
     // texts sent since the last game: the week's pile the Sunday questions are made from

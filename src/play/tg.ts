@@ -6,6 +6,9 @@ interface TgApp {
   setHeaderColor?(c: string): void;
   setBackgroundColor?(c: string): void;
   openTelegramLink?(url: string): void;
+  isVersionAtLeast?(v: string): boolean;
+  /** Bot API 8.0: opens the chat picker with a message the bot has prepared */
+  shareMessage?(id: string, done?: (sent: boolean) => void): void;
   BackButton?: { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
   HapticFeedback?: { impactOccurred(s: "light" | "medium" | "heavy"): void; notificationOccurred(s: "success" | "error" | "warning"): void; selectionChanged(): void };
 }
@@ -58,6 +61,18 @@ export const haptic = {
     tgApp()?.HapticFeedback?.notificationOccurred(s);
   },
 };
+
+/** Send a message the bot prepared, with its buttons; false where this Telegram cannot. */
+export function shareMessage(id: string): boolean {
+  const app = tgApp();
+  if (!app?.shareMessage || !app.isVersionAtLeast?.("8.0")) return false;
+  try {
+    app.shareMessage(id);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function openTg(url: string) {
   const app = tgApp();

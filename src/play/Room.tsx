@@ -10,7 +10,7 @@ import { CheckersRoom } from "./Checkers";
 import { Icon } from "./icons";
 import { DuelRoom } from "./Jump";
 import { MafiaTable, ROLE } from "./Mafia";
-import { haptic, openTg } from "./tg";
+import { haptic, openTg, shareMessage } from "./tg";
 import { Back, Button, Finale, NIGHT, Notice, Plate, attempt, toast, useTint } from "./ui";
 import { MAP, Maps, Squares, TrailTable } from "./Trail";
 import { UnoTable } from "./Uno";
@@ -79,9 +79,13 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   );
 }
 
+/** A message with a button to the table; only an old Telegram gets the plain link. */
 function invite(room: RoomView) {
-  return api<{ url: string }>("link", { room: room.id }).then(
-    (r) => openTg(`https://t.me/share/url?url=${encodeURIComponent(r.url)}&text=${encodeURIComponent(`${TITLE[room.type]} o'ynaymizmi?`)}`),
+  return api<{ url: string; prepared?: string }>("invite", { room: room.id }).then(
+    (r) => {
+      if (r.prepared && shareMessage(r.prepared)) return;
+      openTg(`https://t.me/share/url?url=${encodeURIComponent(r.url)}&text=${encodeURIComponent(`${TITLE[room.type]} o'ynaymizmi?`)}`);
+    },
     (e) => toast((e as Error).message),
   );
 }

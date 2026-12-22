@@ -75,3 +75,27 @@ describe("zakovat daily texts", () => {
     expect(zakovatTextHtml({ direction: "Tarix", title: "<b>", body: "x & y", lesson: null })).toContain("&lt;b&gt;");
   });
 });
+
+import { SUNDAY_ANGLES, WEEK_ANGLES, verdictKind } from "../src/modules/zakovat/banter";
+import { EVENING, zakovatBanterDay } from "../src/modules/scheduler/plan";
+
+describe("zarda about zakovat", () => {
+  it("one line a day in the evening", () => {
+    const tz = "Asia/Tashkent";
+    const morning = new Date("2026-12-23T03:00:00Z");
+    const day = localMidnight(morning, tz).getTime();
+    const plan = zakovatBanterDay(morning, tz);
+    expect(plan).toHaveLength(1);
+    const h = (plan[0].runAt.getTime() - day) / 3_600_000;
+    expect(h >= EVENING[0] && h < EVENING[1]).toBe(true);
+  });
+  it("its word on the result fits the result", () => {
+    expect(verdictKind({ people: 0, zarda: 5, played: 0 })).toBe("empty");
+    expect(verdictKind({ people: 4, zarda: 4, played: 9 })).toBe("draw");
+    expect(verdictKind({ people: 3, zarda: 6, played: 9 })).toBe("won");
+    expect(verdictKind({ people: 7, zarda: 6, played: 9 })).toBe("lost");
+  });
+  it("has angles that need nobody named, for a group with no one to call out", () => {
+    for (const angles of [WEEK_ANGLES, SUNDAY_ANGLES]) expect(angles.some((a) => !a.includes("named person"))).toBe(true);
+  });
+});
