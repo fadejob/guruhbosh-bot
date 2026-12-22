@@ -57,6 +57,8 @@ model Group {
   quizQuestions QuizQuestion[]
   gameRooms     GameRoom[]
   gameResults   GameResult[]
+  zakovatPosts  ZakovatPost[]
+  zakovatGames  ZakovatGame[]
 
   @@map("groups")
 }
@@ -307,7 +309,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String // joke | cheer | offer | poll | contest | poll_close | rival_duel | rival_wait | rival_back | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
+  kind      String // joke | cheer | offer | poll | contest | poll_close | rival_duel | rival_wait | rival_back | duel | duel_start | quiz | quiz_results | weekly | zakovat_text | zakovat_open | zakovat_remind | zakovat_results (planned) · import_digest | summarize | zakovat_prepare (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -514,4 +516,81 @@ model GameResult {
   @@unique([runKey, userId])
   @@index([groupId, game, createdAt])
   @@map("game_results")
+}
+
+/// Zakovat's dataset: short texts the bot posts in the groups during the week (src/data/knowledge.json, loaded by scripts/zakovat-import.ts).
+model ZakovatText {
+  id        BigInt   @id @default(autoincrement())
+  key       String   @unique // id in the dataset, e.g. "iymon-01"
+  direction String
+  title     String
+  body      String
+  lesson    String? // practical takeaway
+  meaning   String? // why it matters in life
+  sources   Json     @default("[]")
+  checked   Json? // how it was verified
+  bank      Json     @default("[]") // ready questions [{q, o: [right, wrong, wrong, wrong]}]: examples for the AI and its stand-in
+  createdAt DateTime @default(now())
+
+  posts ZakovatPost[]
+
+  @@map("zakovat_texts")
+}
+
+/// A text sent to a group. The row stays as the mark that it is never sent there again; the week's game takes those not yet used.
+model ZakovatPost {
+  id          BigInt   @id @default(autoincrement())
+  groupId     BigInt
+  textId      BigInt
+  tgMessageId Int?
+  gameId      BigInt? // the Sunday game its questions went into
+  sentAt      DateTime @default(now())
+
+  group Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  text  ZakovatText @relation(fields: [textId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, textId])
+  @@index([groupId, gameId])
+  @@map("zakovat_posts")
+}
+
+/// One Sunday's Zakovat of a group: open from 00:00 to 24:00, results on Monday at 14:00, then deleted.
+model ZakovatGame {
+  id        BigInt   @id @default(autoincrement())
+  groupId   BigInt
+  opensAt   DateTime
+  closesAt  DateTime
+  resultsAt DateTime
+  members   Int // people of the group when the questions were made: the questions are shared out between them
+  quota     Int // questions each person may play
+  status    String   @default("ready") // ready | announced
+  createdAt DateTime @default(now())
+
+  group     Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  questions ZakovatQuestion[]
+
+  @@unique([groupId, opensAt])
+  @@map("zakovat_games")
+}
+
+/// A question on a sector of the table. Whoever draws it plays it alone; the right answer never leaves the server before the results.
+model ZakovatQuestion {
+  id          BigInt    @id @default(autoincrement())
+  gameId      BigInt
+  n           Int // sector, from 1
+  question    String
+  options     String[]
+  correct     Int
+  explanation String?
+  textKeys    String[] // the texts it was made from
+  userId      BigInt?
+  takenAt     DateTime? // when its 45 seconds start (after the spinning top stops)
+  choice      Int?
+  answeredAt  DateTime?
+
+  game ZakovatGame @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, n])
+  @@index([gameId, userId])
+  @@map("zakovat_questions")
 }

@@ -2,7 +2,7 @@
 import type { GroupSettings } from "@prisma/client";
 import { prisma } from "../../lib/infra";
 import { kvGet, kvIncr, kvSetNx, rateLimit } from "../../lib/kv";
-import { localMidnight } from "../scheduler/plan";
+import { chatOpen, localMidnight } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
 import { getSettings } from "./settings";
 
@@ -10,7 +10,6 @@ export const LIMITS = {
   userPerMinute: { label: "Bir odam, daqiqasiga", note: "Botga nechta murojaat qilishi mumkin", min: 1, max: 30 },
   groupPerMinute: { label: "Butun guruh, daqiqasiga", note: "Hammaning murojaati birga", min: 1, max: 60 },
   answersPerDay: { label: "Butun guruh, kuniga", note: "0 bo'lsa, cheklanmaydi", min: 0, max: 5000 },
-  roastsPerHour: { label: "Bir odamni tuzlash, soatiga", note: "Undan keyin bot rad etadi", min: 0, max: 20 },
   memesPerHour: { label: "Meme, soatiga", note: "Rasm yasash eng ko'p kuch oladi", min: 0, max: 20 },
   soloPointsPerDay: { label: "Yakka o'yin balli, kuniga", note: "Bir odam botga qarshi o'yinlardan shuncha ball oladi", min: 0, max: 500 },
 } as const satisfies Partial<Record<keyof GroupSettings, { label: string; note: string; min: number; max: number }>>;
@@ -18,8 +17,7 @@ export type LimitKey = keyof typeof LIMITS;
 
 export const SWITCHES = {
   autoJokes: "Kunlik latifa",
-  gamesEnabled: "Savollar, duellar va provokatsiya",
-  roastEnabled: "Tuzlash",
+  gamesEnabled: "Tanlov, duellar va provokatsiya",
   memesEnabled: "Meme",
 } as const satisfies Partial<Record<keyof GroupSettings, string>>;
 export type SwitchKey = keyof typeof SWITCHES;
@@ -50,9 +48,15 @@ export async function saveLimits(groupId: bigint, data: NonNullable<ReturnType<t
 const dayKey = (groupId: bigint, timezone: string) => `answers:${groupId}:${localMidnight(new Date(), timezone).getTime()}`;
 export const answersToday = async (groupId: bigint, timezone: string) => Number((await kvGet(dayKey(groupId, timezone))) ?? 0);
 
-/** May this person get an answer now? Too fast = silence; the day's limit is announced once. */
+/** Is Zarda awake in this group's chat right now (18:00–23:30 local)? Outside it every request meets silence. */
+export async function chatAwake(groupId: bigint): Promise<boolean> {
+  return chatOpen(new Date(), (await getSettings(groupId)).timezone);
+}
+
+/** May this person get an answer now? Outside chat hours or too fast = silence; the day's limit is announced once. */
 export async function mayAnswer(groupId: bigint, userId: bigint, replyTo?: number): Promise<boolean> {
   const s = await getSettings(groupId);
+  if (!chatOpen(new Date(), s.timezone)) return false;
   if (!(await rateLimit(`direct:${groupId}:${userId}`, s.userPerMinute, 60))) return false;
   if (!(await rateLimit(`direct:${groupId}`, s.groupPerMinute, 60))) return false;
   const key = dayKey(groupId, s.timezone);

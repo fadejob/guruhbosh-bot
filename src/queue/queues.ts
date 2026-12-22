@@ -19,7 +19,6 @@ export type AiJob =
     }
   | { type: "welcome"; groupId: string; userIds: string[] }
   | { type: "meme"; groupId: string; idea: string; requestedBy?: string; replyTo?: number }
-  | { type: "roast"; groupId: string; targetId: string; requestedBy: string; replyTo?: number }
   | { type: "video"; groupId: string; query: string; replyTo?: number }
   | { type: "quiz"; groupId: string }
   | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number }

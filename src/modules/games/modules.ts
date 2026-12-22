@@ -6,8 +6,6 @@ import { aiStructured, EmojiMovie, QuizItem, WhoAmI, YesNoAnswer, ShortText } fr
 import { getMembers } from "../context/memory";
 import { escapeHtml, mentionHtml, resolveReference, type MemberRef } from "../mentions/mentions";
 import { redact } from "../moderation/moderation";
-import { getSettings } from "../admin/settings";
-import { addXp } from "../scoring/xp";
 import { registerGame, castVote, tallyVotes, topScorers, type GameModule, type GameCtx } from "./engine";
 import { isCorrectGuess, isValidChainWord, normalizeAnswer, shuffle, lastLetter } from "./text";
 
@@ -317,80 +315,6 @@ const whoAmI: GameModule<WhoAmIState> = {
   },
 };
 
-// 8. Roast Battle -------------------------------------------------------------------------
-type BattleState = { a: string; b: string; phase: "roast" | "vote"; roasts: Record<string, string> };
-const roastBattle: GameModule<BattleState> = {
-  type: "roast_battle",
-  title: "Roast Battle",
-  aliases: ["battle", "roastbattle"],
-  description: "Ikki kishi bir-birini roast qiladi, guruh g'olibni tanlaydi. /oyin battle @a @b",
-  async start(c, starter, args) {
-    const settings = await getSettings(c.groupId);
-    if (!settings.roastEnabled) throw new Error("roast bu guruhda o'chirilgan");
-    const members = await getMembers(c.groupId);
-    const refs = args.split(/\s+/).filter(Boolean).map((r) => resolveReference(r, members)).filter((m): m is MemberRef => !!m);
-    const a: MemberRef | undefined = refs[0];
-    let b: MemberRef | undefined = refs[1];
-    if (!b && a && a.id !== starter.id) b = members.find((m) => m.id === starter.id);
-    if (!a || !b || a.id === b.id) throw new Error("ikkita ishtirokchini belgilang: /oyin battle @user1 @user2");
-    const optOut = await prisma.user.findMany({ where: { id: { in: [a.id, b.id] }, roastOptOut: true } });
-    if (optOut.length) throw new Error("ishtirokchilardan biri roastdan voz kechgan");
-    await c.save({ a: a.id.toString(), b: b.id.toString(), phase: "roast", roasts: {} });
-    await c.say(`🥊 <b>ROAST BATTLE!</b>\n${mentionHtml(a)} 🆚 ${mentionHtml(b)}\nHar biringiz bitta xabarda raqibingizni hazil bilan roast qiling (haqoratsiz!). 3 daqiqa. Yozmagan uchun men yozaman 😈`);
-    await c.timer("vote", 3 * 60_000);
-  },
-  async onMessage(c, msg) {
-    const id = msg.userId.toString();
-    if (c.state.phase !== "roast" || (id !== c.state.a && id !== c.state.b) || c.state.roasts[id]) return false;
-    if (msg.text.trim().length < 8) return false;
-    c.state.roasts[id] = redact(msg.text.trim()).slice(0, 500);
-    await c.save(c.state);
-    await c.say("🎤 qabul qilindi!", { replyTo: msg.tgMessageId });
-    if (c.state.roasts[c.state.a] && c.state.roasts[c.state.b]) await c.timer("vote", 1000);
-    return true;
-  },
-  async onCallback(c, userId, data) {
-    const [, choice] = data.split(":");
-    if (c.state.phase !== "vote" || ![c.state.a, c.state.b].includes(choice)) return;
-    if (userId.toString() === c.state.a || userId.toString() === c.state.b) return "O'zingizga ovoz berolmaysiz 😏";
-    return (await castVote(c.game.id, userId, choice)) ? "Ovoz qabul qilindi" : "Allaqachon ovoz bergansiz";
-  },
-  async onTimer(c, action) {
-    const members = await getMembers(c.groupId);
-    const A = members.find((m) => m.id.toString() === c.state.a);
-    const B = members.find((m) => m.id.toString() === c.state.b);
-    if (!A || !B) return c.finish([], "Ishtirokchi topilmadi, battle bekor.");
-    if (action === "vote" && c.state.phase === "roast") {
-      for (const [me, other] of [[A, B], [B, A]] as const) {
-        if (!c.state.roasts[me.id.toString()]) {
-          const r = await gen(ShortText, `${me.firstName} nomidan ${other.firstName} ga qisqa, do'stona, haqoratsiz roast yoz (1-2 gap). JSON {"text":"..."}`);
-          c.state.roasts[me.id.toString()] = `(ZARDA yordami) ${r.text}`;
-        }
-      }
-      c.state.phase = "vote";
-      await c.save(c.state);
-      await c.say(
-        `🗳 <b>Ovoz berish!</b> (90 soniya)\n\n${mentionHtml(A)}:\n«${escapeHtml(c.state.roasts[c.state.a])}»\n\n${mentionHtml(B)}:\n«${escapeHtml(c.state.roasts[c.state.b])}»`,
-        { keyboard: [[{ text: `🔥 ${A.firstName.slice(0, 20)}`, data: `g:${c.game.id}:v:${A.id}` }, { text: `🔥 ${B.firstName.slice(0, 20)}`, data: `g:${c.game.id}:v:${B.id}` }]] },
-      );
-      await c.timer("end", 90_000);
-      return;
-    }
-    if (action === "end" && c.state.phase === "vote") {
-      const t = await tallyVotes(c.game.id);
-      const va = t.get(c.state.a) ?? 0,
-        vb = t.get(c.state.b) ?? 0;
-      await c.addPoints(A.id, va);
-      await c.addPoints(B.id, vb);
-      if (va === vb) return c.finish([], `🤝 Durrang! ${va}:${vb}. Ikkalangiz ham bir xil darajada yaralandingiz 😂`);
-      const [win, lose] = va > vb ? [A, B] : [B, A];
-      await addXp(c.groupId, win.id, 0, "roast_win", { roastWins: 1 });
-      await addXp(c.groupId, lose.id, 0, "roast_loss", { roastLosses: 1 });
-      await c.finish([win.id], `🏆 Roast Battle g'olibi: ${mentionHtml(win)} (${Math.max(va, vb)}:${Math.min(va, vb)})!\n${mentionHtml(lose)}, muz qo'yib ol 🧊`);
-    }
-  },
-};
-
 // 9. Tasodifiy topshiriq ---------------------------------------------------------------------
 type TaskState = { target: string; task: string; tgMessageId?: number };
 const randomTask: GameModule<TaskState> = {
@@ -482,5 +406,5 @@ JSON {"hints":["...","...","..."]}`,
   },
 };
 
-export const GAMES = [truthOrDare, whoMore, emojiMovie, twoTruths, wordChain, quickQuiz, whoAmI, roastBattle, randomTask, mysteryMember];
+export const GAMES = [truthOrDare, whoMore, emojiMovie, twoTruths, wordChain, quickQuiz, whoAmI, randomTask, mysteryMember];
 for (const g of GAMES) registerGame(g);

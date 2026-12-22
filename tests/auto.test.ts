@@ -3,7 +3,7 @@ import { fold, slipsIn, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, tellsWhat, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { cheerDay, duelDay, duelStart, jokeDay, lastResults, lastWeekEnd, localMidnight, mayProvoke, offerDay, quizDay, rivalDay, weeklyDay } from "../src/modules/scheduler/plan";
+import { LOGIC_QUESTIONS, chatOpen, cheerDay, duelDay, duelStart, jokeDay, lastResults, lastWeekEnd, localMidnight, mayProvoke, offerDay, quizDay, rivalDay, weeklyDay } from "../src/modules/scheduler/plan";
 import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
 import { classify, FEELINGS, pickFeeling, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
@@ -11,7 +11,7 @@ import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
 import { leaksExample } from "../src/modules/ai/persona";
 import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
-import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../src/modules/comedian/intents";
+import { isJokeRequest, namedMember } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
 import { pickLine } from "../src/modules/comedian/engine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
@@ -102,23 +102,31 @@ describe("taste learning", () => {
 describe("scheduling", () => {
   it("plans three quizzes and the evening results, skipping past slots", () => {
     expect(localMidnight(tashkent("2026-12-22T03:10:00"), TZ)).toEqual(tashkent("2026-12-22T00:00:00"));
-    expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ).map((e) => e.kind)).toEqual(["quiz", "quiz", "quiz", "quiz_results"]);
-    const late = quizDay(tashkent("2026-12-22T14:00:00"), TZ, () => 0);
+    expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ, Math.random, true).map((e) => e.kind)).toEqual(["quiz", "quiz", "quiz", "quiz_results"]);
+    const late = quizDay(tashkent("2026-12-22T14:00:00"), TZ, () => 0, true);
     expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T16:00:00"), tashkent("2026-12-22T19:30:00")]);
-    expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ)).toEqual([]);
+    expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ, Math.random, true)).toEqual([]);
   });
-  it("tells one joke between 9 and 18 and calls one duel of its own and one of two members", () => {
+  it("asks no logic questions while they are off, but still reads out the day's results", () => {
+    expect(LOGIC_QUESTIONS).toBe(false);
+    expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ)).toEqual([{ kind: "quiz_results", runAt: tashkent("2026-12-22T19:30:00") }]);
+    expect(quizDay(tashkent("2026-12-22T18:00:00"), TZ).map((e) => e.kind)).toEqual(["quiz_results"]);
+    expect(quizDay(tashkent("2026-12-22T19:30:00"), TZ)).toEqual([]);
+  });
+  it("posts the joke, the presenter's calls and both duels only between 17:00 and 23:30", () => {
     const night = tashkent("2026-12-22T00:05:00");
     const hour = (d: Date) => (d.getTime() - tashkent("2026-12-22T00:00:00").getTime()) / 36e5;
     for (let i = 0; i < 200; i++) {
-      const plan = jokeDay(night, TZ);
-      expect(plan).toHaveLength(1);
-      expect(hour(plan[0].runAt)).toBeGreaterThanOrEqual(9);
-      expect(hour(plan[0].runAt)).toBeLessThan(18);
+      const plan = [...jokeDay(night, TZ), ...cheerDay(night, TZ), ...offerDay(night, TZ), ...rivalDay(night, TZ), ...duelDay(night, TZ)];
+      expect(plan.map((e) => e.kind)).toEqual(["joke", "cheer", "offer", "rival_duel", "duel"]);
+      for (const e of plan) {
+        expect(hour(e.runAt)).toBeGreaterThanOrEqual(17);
+        expect(hour(e.runAt)).toBeLessThan(23.5);
+      }
     }
-    expect(jokeDay(tashkent("2026-12-22T18:00:00"), TZ)).toEqual([]);
-    expect([...rivalDay(night, TZ), ...duelDay(night, TZ)].map((e) => e.kind)).toEqual(["rival_duel", "duel"]);
-    expect(rivalDay(tashkent("2026-12-22T14:00:00"), TZ)).toEqual([]);
+    expect(jokeDay(tashkent("2026-12-22T18:00:00"), TZ, () => 0)[0].runAt).toEqual(tashkent("2026-12-22T18:00:00")); // the rest of a running evening
+    expect(jokeDay(tashkent("2026-12-22T23:30:00"), TZ)).toEqual([]);
+    expect(rivalDay(tashkent("2026-12-22T21:30:00"), TZ)).toEqual([]); // "nobody came" would fall after 23:30
   });
   it("stirs up only a group that is silent by day", () => {
     const at = (t: string) => tashkent(`2026-12-22T${t}:00`);
@@ -127,6 +135,16 @@ describe("scheduling", () => {
     expect(mayProvoke(at("14:00"), TZ, at("10:30"), at("13:30"))).toBe(false); // the bot has just written
     expect(mayProvoke(at("22:00"), TZ, at("10:30"), null)).toBe(false);
     expect(mayProvoke(at("14:00"), TZ, null, null)).toBe(false); // nobody has ever written
+  });
+  it("talks in the chat only from 18:00 to 23:30", () => {
+    const at = (t: string) => tashkent(`2026-12-22T${t}`);
+    expect(chatOpen(at("17:59:59"), TZ)).toBe(false);
+    expect(chatOpen(at("18:00:00"), TZ)).toBe(true);
+    expect(chatOpen(at("21:00:00"), TZ)).toBe(true);
+    expect(chatOpen(at("23:29:59"), TZ)).toBe(true);
+    expect(chatOpen(at("23:30:00"), TZ)).toBe(false);
+    expect(chatOpen(at("03:00:00"), TZ)).toBe(false);
+    expect(chatOpen(at("12:00:00"), TZ)).toBe(false);
   });
   it("ends the day at 19:30 and the week on Sunday at 19:30", () => {
     expect(lastResults(tashkent("2026-12-22T19:30:00"), TZ)).toEqual(tashkent("2026-12-22T19:30:00"));
@@ -138,9 +156,8 @@ describe("scheduling", () => {
     expect(weeklyDay(tashkent("2026-12-27T20:00:00"), TZ)).toEqual([]);
     expect(weeklyDay(tashkent("2026-12-26T12:00:00"), TZ)).toEqual([]);
   });
-  it("plays every duel of the day before the results", () => {
-    for (const r of [0, 0.5, 0.999]) for (const d of duelDay(tashkent("2026-12-22T00:05:00"), TZ, () => r)) expect(duelStart(d.runAt).getTime()).toBeLessThanOrEqual(tashkent("2026-12-22T19:00:00").getTime());
-    expect([...cheerDay(tashkent("2026-12-22T00:05:00"), TZ), ...offerDay(tashkent("2026-12-22T00:05:00"), TZ)].map((e) => e.kind)).toEqual(["cheer", "offer"]);
+  it("starts every duel of the day by 23:30", () => {
+    for (const r of [0, 0.5, 0.999]) for (const d of duelDay(tashkent("2026-12-22T00:05:00"), TZ, () => r)) expect(duelStart(d.runAt).getTime()).toBeLessThanOrEqual(tashkent("2026-12-22T23:30:00").getTime());
   });
   it("starts a duel at a round time at least 30 minutes later", () => {
     expect(duelStart(tashkent("2026-12-22T11:10:00"))).toEqual(tashkent("2026-12-22T12:00:00"));
@@ -209,19 +226,8 @@ describe("requests to the bot", () => {
     for (const t of ["latifa ayt", "bitta latifa aytib ber", "латифа айт", "latifa bormi", "latifa", "futbol haqida latifa ayt-chi"]) expect(isJokeRequest(t), t).toBe(true);
     for (const t of ["latifang zo'r chiqdi", "latifa aytma", "ayt qani nima gap", "kecha aytgan latifang bemaza"]) expect(isJokeRequest(t), t).toBe(false);
   });
-  it("recognises a roast request and its target", () => {
-    for (const t of ["roast qil", "Azizni roast qil", "Bekzodni tuzla", "meni roast qilib ber", "roast"]) expect(isRoastRequest(t), t).toBe(true);
-    for (const t of ["roast qilma", "tuzlangan bodring", "roast nima degani"]) expect(isRoastRequest(t), t).toBe(false);
-    expect(roastTarget("Azizni roast qil", members)).toEqual({ who: "member", id: 1n });
-    expect(roastTarget("aziz_uz roast qil", members)).toEqual({ who: "member", id: 1n });
-    expect(roastTarget("meni roast qil", members)).toEqual({ who: "self" });
-    expect(roastTarget("roast qil", members, 2n)).toEqual({ who: "member", id: 2n });
-    expect(roastTarget("roast qil", members)).toEqual({ who: "anyone" });
-    expect(roastTarget("Karimni roast qil", members)).toEqual({ who: "unclear" });
-  });
   it("never guesses between two people with one name", () => {
-    expect(namedMember("Alini roast qil", members)).toBeNull();
-    expect(roastTarget("Alini roast qil", members)).toEqual({ who: "unclear" });
+    expect(namedMember("Alini chaqir", members)).toBeNull();
   });
 });
 

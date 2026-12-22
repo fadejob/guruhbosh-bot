@@ -20,6 +20,7 @@ import { SULK_MIN, endSulk, isSulking, nextOf, startSulk } from "../rival/rival"
 import { botInfo, sendHtml, typing } from "../telegram/api";
 import { kvGet, kvSet, kvSetNx } from "../../lib/kv";
 import { slipsIn } from "../../lib/uzbek";
+import { judgeAbuse, offenceNote, recordOffence } from "../moderation/abuse";
 
 async function logInteraction(
   groupId: bigint,
@@ -47,7 +48,7 @@ async function logInteraction(
 }
 
 /** Deliver an AI line to the group: mention rendering, safety, repetition guard. */
-export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members" | "recentJokes">, aiText: string, kind: string, replyTo?: number, meta?: Parameters<typeof logInteraction>[2]) {
+export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members" | "recentJokes">, aiText: string, kind: string, replyTo?: number, meta?: Parameters<typeof logInteraction>[2], footer?: () => Promise<string>) {
   const normalized = maskProfanity(normalizeAiMentions(humanize(aiText, ctx.recentJokes), ctx.members));
   if (!isOutputSafe(normalized)) {
     await logInteraction(groupId, kind, meta ?? null, normalized, "unsafe output blocked");
@@ -59,7 +60,7 @@ export async function deliver(groupId: bigint, ctx: Pick<GroupContext, "members"
   }
   const { html } = renderMentions(normalized, ctx.members);
   if (!html) return false;
-  await sendHtml(groupId, html, { replyTo, plainForLog: normalized });
+  await sendHtml(groupId, html + (footer ? await footer() : ""), { replyTo, plainForLog: normalized }); // the footer is a note under the line, never part of it
   await logInteraction(groupId, kind, meta ?? null, normalized);
   return true;
 }
@@ -88,15 +89,23 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   const spoken = (trigger.text ?? "").replace(new RegExp(`@${bot.username}`, "gi"), "").trim() || (trigger.text ?? "");
 
   const kind = situation(spoken, !!replied?.fromBot);
+  // the AI judges swearing on its own, next to the answer: the first time a warning in brackets goes under the answer, the second time a 2-day block
+  const verdict = trigger.userId ? judgeAbuse(spoken) : Promise.resolve(false);
+  let noted: Promise<string> | null = null;
+  const note = () => (noted ??= verdict.then(async (bad) => (bad && trigger.userId ? offenceNote(await recordOffence(trigger.userId), author) : "")).catch(() => ""));
   if (sulking) {
     // it has walked out: only a kind word or a sad person brings it back early
     if (kind !== "sad" && treatment(spoken) !== "praise") {
-      if (await kvSetNx(`rival:sulkword:${groupId}`, "1", SULK_MIN * 60)) await sendHtml(groupId, escapeHtml(await nextOf(`rival:line:sulkword:${groupId}`, SULKING)), { replyTo: tgMessageId }); // once, so that silence is not taken for a fault
+      if (await kvSetNx(`rival:sulkword:${groupId}`, "1", SULK_MIN * 60)) {
+        const line = escapeHtml(await nextOf(`rival:line:sulkword:${groupId}`, SULKING));
+        await sendHtml(groupId, line + (await note()), { replyTo: tgMessageId, plainForLog: line }); // once, so that silence is not taken for a fault
+      } else if (await note()) await sendHtml(groupId, (await note()).trim(), { replyTo: tgMessageId }); // silent, but the warning is still due
       return logInteraction(groupId, "reply_sulking", null, null);
     }
     await endSulk(groupId);
   } else if (kind === "insult" && (await startSulk(groupId, 0.35))) {
-    await sendHtml(groupId, escapeHtml(await nextOf(`rival:line:walkout:${groupId}`, WALK_OUTS)), { replyTo: tgMessageId });
+    const line = escapeHtml(await nextOf(`rival:line:walkout:${groupId}`, WALK_OUTS));
+    await sendHtml(groupId, line + (await note()), { replyTo: tgMessageId, plainForLog: line });
     return;
   }
   await typing(groupId);
@@ -105,7 +114,7 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   const plain = async () => {
     const lines = SAFE_LINES[kind];
     const line = lines.find((l) => !ctx.recentJokes.includes(l)) ?? lines[Math.floor(Math.random() * lines.length)];
-    await sendHtml(groupId, escapeHtml(line), { replyTo: tgMessageId });
+    await sendHtml(groupId, escapeHtml(line) + (await note()), { replyTo: tgMessageId, plainForLog: line });
     await logInteraction(groupId, "reply_plain", null, line);
   };
 
@@ -127,7 +136,7 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
     for (let i = 0; i < LINE_TRIES; i++) {
       const { data, meta } = await aiBanter(LineOptions, talkMessages(before, `${question}${feedback}\n${OPTIONS_JSON}}]`), { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 });
       const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: clean, last: i === LINE_TRIES - 1 });
-      if (text && (await deliver(groupId, ctx, text, "reply", tgMessageId, meta))) return;
+      if (text && (await deliver(groupId, ctx, text, "reply", tgMessageId, meta, note))) return;
       if (!text) await logInteraction(groupId, "reply", meta, null, `no sense: ${why}`);
       feedback = retryNote(why);
     }

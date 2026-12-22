@@ -1,13 +1,11 @@
 /**
- * Daily quiz: three logic questions a day with four options. Answers stay hidden until 19:30,
- * when the bot announces who answered what, the points of the day (quiz and duels) and roasts the lowest score.
+ * Daily quiz: three logic questions a day with four options (off for now, see LOGIC_QUESTIONS). Answers stay hidden until 19:30,
+ * when the bot announces who answered what and the points of the day (quiz and duels).
  */
 import { prisma } from "../../lib/infra";
 import { getSettings } from "../admin/settings";
 import { namesOf, standings, standingsHtml, type Standing } from "../arcade/points";
-import { comicLine } from "../comedian/engine";
-import { escapeHtml, mentionHtml } from "../mentions/mentions";
-import { ROAST_RULES } from "../roast/roast";
+import { escapeHtml } from "../mentions/mentions";
 import { lastResults } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
 import { nextPuzzle } from "./puzzles";
@@ -29,7 +27,7 @@ export function shuffleOptions(options: string[], correct: number, rand: () => n
 }
 
 export function quizHtml(d: { question: string; options: string[] }): string {
-  return `🧠 <b>Mantiqiy savol</b>\n\n<b>${escapeHtml(d.question)}</b>\n\n${d.options.map((o, i) => `${LETTERS[i]}) ${escapeHtml(o)}`).join("\n")}\n\n<i>Bitta urinish. Kim nima deganini soat 19:30 da aytaman, eng past ball olgan tuzlanadi 😏</i>`;
+  return `🧠 <b>Mantiqiy savol</b>\n\n<b>${escapeHtml(d.question)}</b>\n\n${d.options.map((o, i) => `${LETTERS[i]}) ${escapeHtml(o)}`).join("\n")}\n\n<i>Bitta urinish. Kim nima deganini soat 19:30 da aytaman 😏</i>`;
 }
 
 /** Post the next logic question. */
@@ -95,34 +93,19 @@ export function resultsHtml(qs: ResultQuestion[], names: Map<bigint, string>, da
 export async function announceResults(groupId: bigint): Promise<boolean> {
   await prisma.quizQuestion.updateMany({ where: { groupId, closed: false, tgMessageId: null, ...DAILY }, data: { closed: true } }); // never reached the group
   const rows = await prisma.quizQuestion.findMany({ where: { groupId, closed: false, ...DAILY }, include: { answers: { orderBy: { createdAt: "asc" } } }, orderBy: { id: "asc" } });
-  if (!rows.length) return false;
   // closing first makes the announcement single even if the job runs twice
-  const closed = await prisma.quizQuestion.updateMany({ where: { id: { in: rows.map((r) => r.id) }, closed: false }, data: { closed: true } });
-  if (!closed.count) return false;
+  if (rows.length && !(await prisma.quizQuestion.updateMany({ where: { id: { in: rows.map((r) => r.id) }, closed: false }, data: { closed: true } })).count) return false;
 
   const board = scoreboard(rows);
   const end = lastResults(new Date(), (await getSettings(groupId)).timezone);
   const day = await standings(groupId, new Date(end.getTime() - 864e5), end);
-  const { users, names } = await namesOf([...board, ...day].map((b) => b.userId));
+  if (!rows.length && !day.length) return false; // no questions today and nobody earned a point: nothing to read out
+  const { names } = await namesOf([...board, ...day].map((b) => b.userId));
   await sendHtml(groupId, resultsHtml(rows, names, day));
 
-  if (!board.length) {
+  if (rows.length && !board.length) {
     await sendHtml(groupId, `${rows.length} ta savol tashladim, bitta ham javob yo'q. Mayli, bilmasligingizni yashirganingiz ham aqllilik 😌`);
     return true;
   }
-  const low = board[board.length - 1].score;
-  const losers = board.filter((b) => b.score === low).map((b) => users.find((u) => u.id === b.userId)).filter((u) => u && !u.roastOptOut);
-  const loser = losers[Math.floor(Math.random() * losers.length)];
-  if (!loser || low === rows.length) return true;
-  const wrong = rows
-    .flatMap((q) => q.answers.filter((a) => a.userId === loser.id && a.choice !== q.correct).map((a) => `"${q.question}" ga "${q.options[a.choice]}" dedi, to'g'risi "${q.options[q.correct]}"`))
-    .join("; ");
-  const ok = await comicLine(
-    groupId,
-    "quiz_roast",
-    `Bugungi viktorinada eng past ball {{u:${loser.id}}} da: ${low}/${rows.length}. Xatolari: ${wrong || "yo'q, shunchaki qolgan savollarga javob bermagan"}. Uni belgilab, aynan shu javoblari ustidan 2 gapda tuzla. ${ROAST_RULES}`,
-    { maxTokens: 300 },
-  ).catch(() => false);
-  if (!ok) await sendHtml(groupId, `${mentionHtml(loser)}, bugun ${low}/${rows.length}. Ertaga savolni o'qib javob ber, tugma chiroyli ekan deb bosma 😅`);
   return true;
 }

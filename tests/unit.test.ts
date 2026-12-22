@@ -4,7 +4,6 @@ import { redact, textHash, isOutputSafe } from "../src/modules/moderation/modera
 import { levelForXp, messageEarnsXp, DAILY_MESSAGE_XP_CAP } from "../src/modules/scoring/xp";
 import { isCorrectGuess, isValidChainWord, lastLetter, normalizeAnswer } from "../src/modules/games/text";
 import { isQuietTime, ambientChance } from "../src/modules/admin/settings";
-import { canRoast } from "../src/modules/roast/roast";
 import { LineOptions, MemoryExtraction } from "../src/modules/ai/schemas";
 import { parseJsonLoose } from "../src/modules/ai/mistral";
 import { cosine } from "../src/modules/context/memory";
@@ -93,14 +92,6 @@ describe("game text", () => {
 });
 
 
-describe("roast consent", () => {
-  it("respects opt-out except self roast", () => {
-    expect(canRoast({ enabled: true, targetOptOut: true, isSelf: false, targetIsBot: false }).ok).toBe(false);
-    expect(canRoast({ enabled: true, targetOptOut: true, isSelf: true, targetIsBot: false }).ok).toBe(true);
-    expect(canRoast({ enabled: false, targetOptOut: false, isSelf: true, targetIsBot: false }).ok).toBe(false);
-  });
-});
-
 describe("ai contracts", () => {
   it("strict answer schema", () => {
     expect(LineOptions.safeParse({ options: [{ idea: "hi", text: "salom" }] }).success).toBe(true);
@@ -151,5 +142,24 @@ describe("settings", () => {
   });
   it("activity level 0 is silent", () => {
     expect(ambientChance(0)).toBe(0);
+  });
+});
+
+describe("strong swearing", () => {
+  it("catches Uzbek, Russian and Cyrillic swearing", async () => {
+    const { isAbusive } = await import("../src/modules/moderation/abuse");
+    for (const t of ["sikaman seni", "onangni sikay", "qo'toq", "jalab", "ske", "dalbayob", "блять", "нахуй иди", "пиздец", "сука", "ебать", "pidaraz", "fuck you", "gandon", "qanjiq"]) expect(isAbusive(t), t).toBe(true);
+  });
+  it("leaves ordinary and mild words alone", async () => {
+    const { isAbusive } = await import("../src/modules/moderation/abuse");
+    for (const t of ["klassika musiqa", "sikl tugadi", "sikka tanga", "xuyi yomon odam", "jinni", "tentak", "ahmoq", "skeyt", "debat", "ebay", "суккуб", "kotlet", "aminjon keldi", "mudofaa", "fizika", "xulq"]) expect(isAbusive(t), t).toBe(false);
+  });
+});
+
+describe("offence note under Zarda's answer", () => {
+  it("is a separate bracketed line: a warning first, then the block", async () => {
+    const { offenceNote } = await import("../src/modules/moderation/abuse");
+    expect(offenceNote("warned", "Aziz <3")).toMatch(/^\n\n<i>\(⚠️ Ogohlantirish: Aziz &lt;3,.*2 kunga bloklanasiz\)<\/i>$/);
+    expect(offenceNote("blocked", "Aziz")).toMatch(/^\n\n<i>\(🚫 Aziz .*2 kunga bloklandi.*\)<\/i>$/);
   });
 });

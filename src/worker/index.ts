@@ -18,7 +18,7 @@ async function main() {
   logger.info({ bot: bot.botInfo.username, mode: e.TELEGRAM_MODE }, "starting GURUHBOSH worker");
 
   await bot.api.setMyCommands(BOT_COMMANDS, { scope: { type: "all_group_chats" } });
-  await bot.api.setMyCommands(BOT_COMMANDS.filter((c) => !c.command.startsWith("roast")), { scope: { type: "default" } });
+  await bot.api.setMyCommands(BOT_COMMANDS, { scope: { type: "default" } });
 
   // AI jobs (concurrency across groups; ordering per group is enforced by Redis locks)
   const aiWorker = new Worker("ai", processAiJob, { connection: redis(), concurrency: 8, lockDuration: 180_000 });

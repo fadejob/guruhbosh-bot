@@ -6,10 +6,10 @@ import type { AiJob } from "../queue/queues";
 import { handleReply, welcome, prediction } from "../modules/comedian/engine";
 import { enrichMedia, mentionsBot } from "../modules/comedian/media";
 import { createMeme } from "../modules/memes/meme";
-import { roastUser } from "../modules/roast/roast";
 import { summarizeGroup } from "../modules/context/memory";
 import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
+import { LOGIC_QUESTIONS } from "../modules/scheduler/plan";
 import { sendVideoFor } from "../modules/videos/videos";
 import { announceDuel, callDuel } from "../modules/arcade/challenge";
 import { announceWeek } from "../modules/arcade/points";
@@ -19,6 +19,7 @@ import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../modules/rival/rival";
 import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
+import { chatAwake } from "../modules/admin/limits";
 
 export const AI_BUSY = "Miyam qizib ketdi (AI vaqtincha ishlamayapti). Taslim bo'ldi deb o'ylama, birozdan keyin qayta yoz 😤";
 
@@ -61,6 +62,12 @@ export async function runAiJob(d: AiJob) {
     logger.info({ groupId: d.groupId, n }, "imported history digested");
     return;
   }
+  // outside chat hours Zarda answers nobody: a request queued just before 23:30 is dropped too (games, results and the plan go on)
+  const answer = (d.type === "reply" && d.reason !== "clip_only") || d.type === "video" || d.type === "prediction" || d.type === "provoke" || ((d.type === "joke" || d.type === "meme") && d.replyTo);
+  if (answer && !(await chatAwake(groupId))) {
+    if (d.type === "reply" && d.reason === "media" && d.media) await enrichMedia(groupId, d.tgMessageId, d.media).catch(() => undefined); // still remembered
+    return;
+  }
   // memes are slow → own lock so text replies keep flowing
   if (d.type === "meme") {
     await withLock(`meme:${groupId}`, () => orApology(groupId, d.replyTo, () => createMeme(groupId, d.idea, d.replyTo)), { ttlMs: 180_000 });
@@ -86,13 +93,11 @@ export async function runAiJob(d: AiJob) {
       }
       case "welcome":
         return welcome(groupId, d.userIds.map(BigInt));
-      case "roast":
-        return orApology(groupId, d.replyTo, () => roastUser(groupId, BigInt(d.targetId), BigInt(d.requestedBy), d.replyTo));
       case "video":
         if (await sendVideoFor(groupId, d.query, d.replyTo)) return;
         return sendHtml(groupId, "qidirdim, lekin bu mavzuda ko'rsatishga arziydigani chiqmadi. boshqacharoq ayt-chi 🤷", { replyTo: d.replyTo });
       case "quiz":
-        return postQuiz(groupId);
+        return LOGIC_QUESTIONS && postQuiz(groupId); // one planned before they were turned off is dropped
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":

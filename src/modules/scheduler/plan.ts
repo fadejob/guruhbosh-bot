@@ -18,22 +18,30 @@ function pickIn(now: Date, timeZone: string, [from, to]: [number, number], rand:
   return start < to ? [new Date(day + (start + rand() * (to - start)) * 60 * MIN)] : [];
 }
 
-/** Three logic questions a day and the results at 19:30. */
+/** The daily logic questions are off for now: set true to bring the three a day back. */
+export const LOGIC_QUESTIONS = false;
+
+/** Three logic questions a day (while they are on) and the day's results at 19:30, which are read out either way. */
 export const QUIZ_WINDOWS: [number, number][] = [[9, 11], [13, 15], [16, 17.25]];
 export const RESULTS_AT = 19.5;
-export function quizDay(now: Date, timeZone: string, rand: () => number = Math.random): { kind: "quiz" | "quiz_results"; runAt: Date }[] {
-  const quizzes = QUIZ_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "quiz" as const, runAt }));
-  return quizzes.length ? [...quizzes, { kind: "quiz_results", runAt: new Date(localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN) }] : [];
+export function quizDay(now: Date, timeZone: string, rand: () => number = Math.random, on = LOGIC_QUESTIONS): { kind: "quiz" | "quiz_results"; runAt: Date }[] {
+  const quizzes = on ? QUIZ_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "quiz" as const, runAt })) : [];
+  const results = new Date(localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN);
+  return quizzes.length || (!on && now < results) ? [...quizzes, { kind: "quiz_results", runAt: results }] : [];
 }
 
-/** One joke a day, any minute between 9:00 and 18:00. */
-export const JOKE_WINDOW: [number, number] = [9, 18];
+/** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel) come between 17:00 and 23:30 only. */
+export const EVENING: [number, number] = [17, 23.5];
+
+/** One joke a day, any minute of the evening. */
+export const JOKE_WINDOW: [number, number] = EVENING;
 export const jokeDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, JOKE_WINDOW, rand).map((runAt) => ({ kind: "joke" as const, runAt }));
 
-/** Around lunch the bot calls somebody out itself; in the evening it calls two members to a duel that starts by 19:00, so its points are in the day's results. */
-export const RIVAL_WINDOW: [number, number] = [11, 12.5];
-export const DUEL_WINDOW: [number, number] = [17.5, 18.5];
+/** In the evening the bot calls somebody out itself, early enough that "nobody came" (two hours later) is still said by 23:30;
+ *  and it calls two members to a duel that starts by 23:30. A duel after 19:30 counts in the next day's results. */
+export const RIVAL_WINDOW: [number, number] = [17, 21.5];
+export const DUEL_WINDOW: [number, number] = [17, 23];
 export const rivalDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, RIVAL_WINDOW, rand).map((runAt) => ({ kind: "rival_duel" as const, runAt }));
 export const duelDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
@@ -59,9 +67,9 @@ export function mayProvoke(now: Date, timeZone: string, lastPerson: Date | null,
 /** The duel starts at the next full or half hour that leaves people at least 30 minutes. */
 export const duelStart = (now: Date): Date => new Date(Math.ceil((now.getTime() + 30 * MIN) / (30 * MIN)) * 30 * MIN);
 
-/** The presenter: a call to take part in the morning, an invitation to a game in the afternoon. */
-export const CHEER_WINDOW: [number, number] = [8.25, 9];
-export const OFFER_WINDOW: [number, number] = [15, 16];
+/** The presenter: a call to take part and an invitation to a game, both in the evening. */
+export const CHEER_WINDOW: [number, number] = EVENING;
+export const OFFER_WINDOW: [number, number] = EVENING;
 export const cheerDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, CHEER_WINDOW, rand).map((runAt) => ({ kind: "cheer" as const, runAt }));
 export const offerDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
@@ -88,4 +96,11 @@ export function lastWeekEnd(now: Date, timeZone: string): Date {
 export function weeklyDay(now: Date, timeZone: string): { kind: "weekly"; runAt: Date }[] {
   const runAt = new Date(localMidnight(now, timeZone).getTime() + (RESULTS_AT * 60 + 5) * MIN);
   return isSunday(now, timeZone) && now < runAt ? [{ kind: "weekly", runAt }] : [];
+}
+
+/** Zarda talks in the chat only from 18:00 to 23:30 local time; outside it nobody is answered (the games keep running). */
+export const CHAT_HOURS: [number, number] = [18, 23.5];
+export function chatOpen(now: Date, timeZone: string): boolean {
+  const hour = (now.getTime() - localMidnight(now, timeZone).getTime()) / (60 * MIN);
+  return hour >= CHAT_HOURS[0] && hour < CHAT_HOURS[1];
 }

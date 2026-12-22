@@ -8,6 +8,7 @@ import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, roomUrl
 import { GAMES, board, myStats, saveSolo } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
+import { BLOCKED_PLAY, isBlocked } from "@/modules/moderation/abuse";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,10 +39,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
     const b = (await req.json().catch(() => ({}))) as Record<string, any>;
     if (op === "session") {
       const s = await openSession(String(b.initData ?? ""), b.group ? String(b.group) : undefined);
+      if (await isBlocked(s.me.id)) throw new PlayError(BLOCKED_PLAY, 403);
       return NextResponse.json({ ...s, ...(await home({ uid: s.me.id, gid: s.gid, name: s.me.name })), live: liveConfig() });
     }
     const me = readToken((req.headers.get("authorization") ?? "").replace("Bearer ", ""));
     if (!me) throw new PlayError("Qaytadan oching", 401);
+    if (await isBlocked(me.uid)) throw new PlayError(BLOCKED_PLAY, 403); // blocked for swearing: no game at all for two days
     const id = String(b.room ?? "");
     switch (op) {
       case "home":

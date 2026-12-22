@@ -29,7 +29,6 @@ export function ambientCooldownSec(level: number): number {
 export const BOOL_KEYS = {
   hazil: "autoJokes",
   salom: "welcomeNew",
-  roast: "roastEnabled",
   meme: "memesEnabled",
   oyin: "gamesEnabled",
   xotira: "memoryEnabled",
@@ -41,7 +40,7 @@ export function settingsText(s: GroupSettings): string {
     `<b>ZARDA sozlamalari</b>`,
     `Faollik: <b>${s.activityLevel}</b>/3`,
     `${b(s.autoJokes)} avtomatik hazil  ·  ${b(s.welcomeNew)} yangi a'zoni kutib olish`,
-    `${b(s.roastEnabled)} roast  ·  ${b(s.memesEnabled)} meme  ·  ${b(s.gamesEnabled)} o'yinlar  ·  ${b(s.memoryEnabled)} xotira`,
+    `${b(s.memesEnabled)} meme  ·  ${b(s.gamesEnabled)} o'yinlar  ·  ${b(s.memoryEnabled)} xotira`,
     `Tinch vaqt: ${s.quietStart != null ? `${s.quietStart}:00–${s.quietEnd}:00` : "yo'q"}`,
     `Avtomatik xabar limiti: ${s.autoMsgPerHour}/soat`,
   ].join("\n");
@@ -55,7 +54,7 @@ export function settingsKeyboard(s: GroupSettings) {
       { text: `Faollik ${s.activityLevel}`, data: "set:noop" },
       { text: "Faollik +", data: "set:act+" },
     ],
-    [t("Hazil", s.autoJokes, "hazil"), t("Salom", s.welcomeNew, "salom"), t("Roast", s.roastEnabled, "roast")],
+    [t("Hazil", s.autoJokes, "hazil"), t("Salom", s.welcomeNew, "salom")],
     [t("Meme", s.memesEnabled, "meme"), t("O'yin", s.gamesEnabled, "oyin"), t("Xotira", s.memoryEnabled, "xotira")],
     [
       { text: "Limit −", data: "set:lim-" },

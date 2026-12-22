@@ -8,7 +8,7 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay } from "./plan";
+import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay } from "./plan";
 
 const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly"] as const;
 const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
@@ -84,7 +84,7 @@ export async function tick() {
 
 /** Once per silence and at most every five hours: nobody is provoked twice without having written in between. */
 async function stirUp(s: GroupSettings, lastPerson: Date | null, lastBot: Date | null, now: Date) {
-  if (!s.gamesEnabled || s.activityLevel < 1 || !mayProvoke(now, s.timezone, lastPerson, lastBot)) return;
+  if (!s.gamesEnabled || s.activityLevel < 1 || !chatOpen(now, s.timezone) || !mayProvoke(now, s.timezone, lastPerson, lastBot)) return;
   const last = await prisma.scheduledEvent.findFirst({ where: { groupId: s.groupId, kind: "provoke" }, orderBy: { runAt: "desc" } });
   if (last && last.runAt > lastPerson!) return;
   if (await once(s.groupId, "provoke", 5 * 60 * 60_000)) await enqueueAi({ type: "provoke", groupId: s.groupId.toString() });

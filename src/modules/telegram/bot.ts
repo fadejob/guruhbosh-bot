@@ -6,13 +6,11 @@ import { Bot, type Context } from "grammy";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { env } from "../../lib/env";
 import { prisma, logger, captureError } from "../../lib/infra";
-import { enqueueAi } from "../../queue/queues";
 import { firstTimeUpdate, ingestGroupMessage, ingestNewMembers, ingestLeftMember, upsertGroup, upsertUser, upsertMember } from "./ingest";
 import { botInfo, isGroupAdmin, sendHtml } from "./api";
-import { mayAnswer } from "../admin/limits";
+import { chatAwake } from "../admin/limits";
+import { BLOCKED_PLAY, isBlocked } from "../moderation/abuse";
 import { applySettingToggle, settingsKeyboard, settingsText } from "../admin/settings";
-import { resolveReference } from "../mentions/mentions";
-import { getMembers } from "../context/memory";
 import { onPollAnswer } from "../polls/polls";
 import { answerQuiz } from "../quiz/quiz";
 import { addFeedback, reactionScore } from "../emotion/feedback";
@@ -27,27 +25,11 @@ export const HELP = `😈 <b>ZARDA</b>, bu guruhning eng kuchli raqibi. Yordamch
 • Meni <b>@ bilan belgilang</b>, <b>Zarda</b> deb chaqiring yoki xabarimga <b>reply</b> qiling. Javobini olasiz
 • Kuniga bittangizni <b>duelga</b> o'zim chaqiraman, har safar boshqa o'yin. O'zingiz ham "Zarda, shashkada duelga chiq" yoki "Zarda, Aziz bilan Bobur duel qilsin" desangiz bo'ladi
 • /oyin: UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong. U yerda ham raqib menman 🎮
-• <b>Video tashla futbol haqida</b>, <b>latifa ayt</b>, <b>Azizni roast qil</b>: meni belgilab yozing
-• /roast @user yoki birovning xabariga reply qilib /roast, o'zingiz uchun /roastme
+• <b>Video tashla futbol haqida</b>, <b>latifa ayt</b>: meni belgilab yozing
 
-3 ta mantiqiy savol, so'rovnoma, tanlov va a'zolar dueli ham mendan ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
+So'rovnoma, tanlov va a'zolar dueli ham mendan ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
 
 const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
-
-/** Resolve a target user from reply or argument. */
-async function targetFrom(ctx: Context): Promise<bigint | null> {
-  const reply = ctx.message?.reply_to_message?.from;
-  if (reply && !reply.is_bot) {
-    await upsertUser(reply);
-    return BigInt(reply.id);
-  }
-  const ent = ctx.message?.entities?.find((e) => e.type === "text_mention");
-  if (ent && "user" in ent && ent.user) return BigInt(ent.user.id);
-  const arg = (ctx.match as string | undefined)?.trim().split(/\s+/)[0];
-  if (!arg || !ctx.chat) return null;
-  const m = resolveReference(arg, await getMembers(BigInt(ctx.chat.id)));
-  return m?.id ?? null;
-}
 
 export function createBot(): Bot {
   const bot = new Bot(env().TELEGRAM_BOT_TOKEN);
@@ -66,6 +48,16 @@ export function createBot(): Bot {
       await upsertGroup(ctx.chat);
       await upsertUser(ctx.from);
       await upsertMember(BigInt(ctx.chat.id), BigInt(ctx.from.id));
+    }
+    await next();
+  });
+
+  // 3. a person blocked for swearing gets nothing from the bot: no commands, buttons, quiz or contest answers (plain messages are still remembered in ingest)
+  bot.use(async (ctx, next) => {
+    const from = ctx.from ?? ctx.pollAnswer?.user;
+    if (from && !from.is_bot && (ctx.callbackQuery || ctx.pollAnswer || ctx.messageReaction || ctx.message?.text?.startsWith("/")) && (await isBlocked(BigInt(from.id)))) {
+      if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: BLOCKED_PLAY, show_alert: true }).catch(() => undefined);
+      return;
     }
     await next();
   });
@@ -93,7 +85,8 @@ export function createBot(): Bot {
     if (!button) return ctx.reply("O'yinlar hozircha yopiq");
     await ctx.reply("🎮 Qaysi o'yinda yutqazmoqchisan? UNO, Xodilka, X-O, Mafiya, Shashka, Sakrash, Ping-pong", { reply_markup: { inline_keyboard: [[button]] } });
   });
-  bot.command(["start", "help", "yordam"], (ctx) => {
+  bot.command(["start", "help", "yordam"], async (ctx) => {
+    if (isGroup(ctx) && !(await chatAwake(BigInt(ctx.chat.id)))) return; // asleep outside 18:00–23:30
     const button = isGroup(ctx) ? null : playButton(); // Telegram allows web_app buttons in private chats only
     return ctx.reply(HELP, { parse_mode: "HTML", ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) });
   });
@@ -101,16 +94,6 @@ export function createBot(): Bot {
   // ---- groups only from here ----
   const g = bot.filter(isGroup);
 
-  g.command("roast", async (ctx) => {
-    const target = await targetFrom(ctx);
-    if (!target) return ctx.reply("Kimni? /roast @username yoki xabarga reply qiling");
-    if (!(await mayAnswer(BigInt(ctx.chat.id), BigInt(ctx.from!.id), ctx.msg.message_id))) return;
-    await enqueueAi({ type: "roast", groupId: ctx.chat.id.toString(), targetId: target.toString(), requestedBy: ctx.from!.id.toString(), replyTo: ctx.msg.message_id });
-  });
-  g.command("roastme", async (ctx) => {
-    if (!(await mayAnswer(BigInt(ctx.chat.id), BigInt(ctx.from!.id), ctx.msg.message_id))) return;
-    await enqueueAi({ type: "roast", groupId: ctx.chat.id.toString(), targetId: ctx.from!.id.toString(), requestedBy: ctx.from!.id.toString(), replyTo: ctx.msg.message_id });
-  });
   // ---- callbacks ----
   bot.on("callback_query:data", async (ctx) => {
     const data = ctx.callbackQuery.data;
@@ -171,7 +154,5 @@ export function createBot(): Bot {
 
 export const BOT_COMMANDS = [
   { command: "oyin", description: "O'yinlar: UNO, Xodilka, X-O..." },
-  { command: "roast", description: "Roast qilish (@user yoki xabarga reply)" },
-  { command: "roastme", description: "O'zimni roast qil" },
   { command: "help", description: "Yordam" },
 ];

@@ -201,3 +201,40 @@ h1, h2, .modes b, .squares i, .said, .app strong, .tile > b, .rank b, .rank i, .
 /* the buttons at the bottom must never be cut off */
 .app > .note-screen, .app > div > .note-screen { padding-bottom: calc(88px + env(safe-area-inset-bottom)); height: 100%; overflow-y: auto; }
 .finale.hall > footer { position: sticky; bottom: 0; } .finale.hall { gap: 8px; } .finale.hall .finale-art { height: clamp(90px, 25dvh, 230px); overflow: hidden; } .finale.hall .rackets { height: 100%; max-height: none; } .finale.hall h2 { font-size: 54px; } .finale.hall .levels button { min-height: 48px; } .finale.hall .levels b { font-size: 30px; }
+
+/* ---------- zakovat: the dark studio, the round table and the spinning top ---------- */
+.zk { --ink: #f3f1ec; --sub: rgba(243,241,236,.7); --line: rgba(242,203,107,.22); --edge: rgba(243,241,236,.4); --gold: #f2cb6b; --red: #d3152f; --btn: linear-gradient(#f5dfa2, #cc9b40); --btn-ink: #1b1406; color: var(--ink); background: radial-gradient(110% 55% at 50% 0, #1e2735, transparent 70%), radial-gradient(70% 40% at 50% 52%, rgba(242,203,107,.07), transparent), #0a0d12; overflow-y: auto; }
+.zk h1, .zk-stats dd, .zk-wheel .num, .zk-question header b, .zk-clock, .zk-options i, .zk-lock { font-family: var(--display, "Arial Narrow"), "Arial Narrow", sans-serif; font-weight: 800; line-height: 1; }
+.zk-wait { height: 100%; }
+.zk-table { min-height: 100%; display: flex; flex-direction: column; padding: 18px 22px calc(18px + env(safe-area-inset-bottom)); }
+.zk-table > header { text-align: center; } .zk-table > header small { display: block; color: var(--gold); font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
+.zk-table h1 { font-size: 66px; letter-spacing: .01em; text-transform: uppercase; color: var(--gold); margin-top: 6px; } .zk-table > header p { color: var(--sub); margin-top: 4px; } .zk-table > header p i { color: var(--gold); }
+.zk-wheel { position: relative; width: min(100%, 44dvh, 380px); aspect-ratio: 1; margin: 14px auto 6px; flex: none; } .zk-wheel svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.zk-wheel .rim { fill: #0e1218; stroke: rgba(242,203,107,.5); stroke-width: 1.5; filter: drop-shadow(0 18px 30px rgba(0,0,0,.6)); }
+.zk-wheel .sector path { fill: rgba(243,241,236,.08); transition: fill .3s; } .zk-wheel .num { fill: var(--ink); font-size: 17px; text-anchor: middle; pointer-events: none; }
+.zk-wheel .sector.taken path { fill: rgba(243,241,236,.025); } .zk-wheel .num.taken { opacity: .28; }
+.zk-wheel .sector.mine path { fill: var(--gold); } .zk-wheel .num.mine { fill: #1b1406; }
+.zk-wheel .sector.pass path { fill: rgba(243,241,236,.34); transition: none; } .zk-wheel .sector.taken.pass path { fill: rgba(211,21,47,.35); }
+.zk-wheel .sector.drawn path { fill: var(--red); animation: zk-glow .5s ease-in-out 2; } .zk-wheel .num.drawn { fill: #fff; }
+.zk-wheel .sector.drawn { animation: zk-land .35s cubic-bezier(.2,1.6,.4,1); transform-box: view-box; transform-origin: center; }
+@keyframes zk-glow { 50% { opacity: .55; } } @keyframes zk-land { from { transform: scale(.96); } }
+.zk-wheel .felt { fill: #0c0f14; stroke: rgba(242,203,107,.65); stroke-width: 1.5; } .zk-wheel .felt-line { fill: none; stroke: rgba(242,203,107,.22); stroke-dasharray: 2 5; }
+.zk-wheel .top { transform-box: fill-box; transform-origin: center; will-change: transform; } .zk-wheel .top .reach { fill: none; }
+.zk-wheel .arrow { fill: var(--gold); filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); } .zk-wheel .tail { fill: rgba(242,203,107,.55); } .zk-wheel .hub { fill: #1b1f26; stroke: var(--gold); stroke-width: 2; } .zk-wheel .pin { fill: var(--gold); }
+.zk-wheel.locked svg { opacity: .45; } .zk-lock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 10px; background: #0a0d12; border: 1px solid var(--gold); color: var(--gold); border-radius: 4px; font-size: 22px; text-transform: uppercase; letter-spacing: .04em; }
+.zk-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); margin-top: 10px; } .zk-stats div { padding: 10px 0; text-align: center; } .zk-stats div + div { border-left: 1px solid var(--line); }
+.zk-stats dt { font-size: 12px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: .08em; } .zk-stats dd { margin: 4px 0 0; font-size: 40px; font-variant-numeric: tabular-nums; } .zk-stats dd small { font-size: 22px; color: var(--sub); }
+.zk-table footer { margin-top: auto; padding-top: 16px; display: grid; gap: 12px; } .zk-note { color: var(--sub); text-align: center; text-wrap: balance; }
+
+.zk-question { min-height: 100%; display: flex; flex-direction: column; padding: 18px 22px calc(18px + env(safe-area-inset-bottom)); animation: show .2s; }
+.zk-question header { display: flex; align-items: center; justify-content: space-between; } .zk-question header b { font-size: 34px; color: var(--gold); text-transform: uppercase; }
+.zk-clock { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; box-shadow: inset 0 0 0 2px var(--gold); font-variant-numeric: tabular-nums; } .zk-clock[data-phase="answer"] { box-shadow: inset 0 0 0 2px var(--red); }
+.zk-bar { position: relative; height: 4px; margin-top: 14px; background: rgba(243,241,236,.14); border-radius: 2px; overflow: hidden; } .zk-bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; animation: drain linear both; }
+.zk-bar u { position: absolute; top: 0; bottom: 0; left: calc(100% - var(--read)); width: 2px; background: #0a0d12; }
+.zk-q { font-size: 21px; line-height: 1.38; font-weight: 600; margin: 26px 0 20px; text-wrap: pretty; }
+.zk-soon { color: var(--sub); margin-top: auto; padding: 16px; border: 1px dashed var(--line); border-radius: var(--r); text-align: center; }
+.zk-options { display: grid; gap: 10px; margin-top: auto; } .zk-options button { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; text-align: left; border-radius: var(--r); background: rgba(243,241,236,.05); box-shadow: inset 0 0 0 1.5px var(--edge); animation: show .25s both; }
+.zk-options li:nth-child(2) button { animation-delay: .06s; } .zk-options li:nth-child(3) button { animation-delay: .12s; } .zk-options li:nth-child(4) button { animation-delay: .18s; }
+.zk-options i { flex: none; width: 24px; font-size: 30px; color: var(--gold); } .zk-options span { flex: 1; font-weight: 600; }
+.zk-options button.on { background: var(--btn); color: var(--btn-ink); box-shadow: none; } .zk-options button.on i { color: var(--btn-ink); } .zk-options button:disabled:not(.on) { opacity: .4; }
+.zk-saved { margin-top: 14px; text-align: center; color: var(--gold); font-weight: 600; }

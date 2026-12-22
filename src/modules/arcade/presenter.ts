@@ -1,4 +1,4 @@
-/** The bot as the group's presenter: a morning call to take part and an afternoon invitation to a game. Ready lines, no AI, in the voice of the group's rival. */
+/** The bot as the group's presenter: an evening call to take part and an evening invitation to a game. Ready lines, no AI, in the voice of the group's rival. */
 import { prisma } from "../../lib/infra";
 import { getSettings } from "../admin/settings";
 import { displayName, escapeHtml } from "../mentions/mentions";
@@ -9,18 +9,18 @@ import { startGroup } from "./auth";
 import { namesOf, standings } from "./points";
 
 export const CHEERS = [
-  "Turinglar! Bugun 3 ta savol va 2 ta duel bor, bittasiga o'zim chiqaman. Kim birinchi yutqazadi?",
-  "Yangi kun. Kecha kim yutganini unutdim, faqat o'zim yutganlarimni eslayman. Boshladik.",
-  "Men uyg'oqman, demak bugun kimdir yer tishlaydi. Hozircha nomzodlar ko'p.",
-  "Bugun bitta savolga javob bering, bitta duelga chiqing. Yutolmasangiz ham, urinib ko'rgan bo'lasiz.",
-  "Ertalabdan ogohlantiraman: bugun duelda hech kimni ayamayman. Choyni oldinroq ichib oling.",
-  "Bugungi birinchi savolni topgan odam bir soat maqtansin, ruxsat. Keyin baribir men gapiraman.",
+  "Kechqurun keldi, ish tugadi, endi bahonangiz yo'q. Kim birinchi yutqazadi?",
+  "Kun bo'yi ishladingiz, endi o'ynaysiz. Men esa yutaman. Taqsimot shunaqa.",
+  "Men shu yerdaman, demak bugun kimdir yer tishlaydi. Hozircha nomzodlar ko'p.",
+  "Bitta o'yin, bitta duel. Yutolmasangiz ham, urinib ko'rgan bo'lasiz.",
+  "Oldindan ogohlantiraman: bugun duelda hech kimni ayamayman. Choyni damlab qo'ying.",
+  "Bugun kim ko'proq yutsa, bir soat maqtansin, ruxsat. Keyin baribir men gapiraman.",
   "Tomoshabinga ball berilmaydi. Qo'rqsangiz ham maydonga chiqing, men sekin uraman.",
-  "Kim tayyor? Savollar oson, raqib esa qiyin. Raqib menman.",
-  "Har kuni bitta to'g'ri javob hafta oxirida jiddiy ball bo'ladi. Sizlarga maslahat berayapman, unutinglar buni.",
-  "Shoshilmang, savolni oxirigacha o'qing. Keyin \"savol noto'g'ri edi\" degan gapni eshitgim yo'q, bu mening bahonam.",
+  "Kim tayyor? O'yinlar oson, raqib esa qiyin. Raqib menman.",
+  "Har kuni bitta g'alaba hafta oxirida jiddiy ball bo'ladi. Sizlarga maslahat berayapman, unutinglar buni.",
+  "Shoshilmang, qoidani oxirigacha o'qing. Keyin \"o'yin noto'g'ri edi\" degan gapni eshitgim yo'q, bu mening bahonam.",
   "Bugun kimnidir duelga chaqiraman. Kimligini aytmayman, hammangiz xavotir olib yuring.",
-  "Bugun soat 19:30 da natijalar chiqadi. Ro'yxatning pastida ismingiz tursa, meni ayblamang.",
+  "Ro'yxatning pastida ismingiz tursa, meni ayblamang. Hali vaqt bor, o'ynang.",
 ];
 
 export const OFFERS = [
@@ -46,7 +46,7 @@ export async function postCheer(groupId: bigint): Promise<boolean> {
     const { names } = await namesOf([first.userId]);
     race = `\n\n📈 Bu hafta hozircha ${names.get(first.userId) ?? "kimdir"} oldinda: ${first.total} ball.`;
   }
-  await sendHtml(groupId, `☀️ ${escapeHtml(await nextOf(`cheer:${groupId}`, CHEERS))}${race}`);
+  await sendHtml(groupId, `🔥 ${escapeHtml(await nextOf(`cheer:${groupId}`, CHEERS))}${race}`);
   return true;
 }
 

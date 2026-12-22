@@ -8,13 +8,14 @@ import { prisma, logger } from "../../lib/infra";
 import { kvIncr, rateLimit } from "../../lib/kv";
 import { enqueueAi, type AiJob } from "../../queue/queues";
 import { mayAnswer } from "../admin/limits";
+import { isBlocked } from "../moderation/abuse";
 import { getSettings } from "../admin/settings";
 import { redact } from "../moderation/moderation";
 import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
-import { getMembers, SUMMARIZE_EVERY } from "../context/memory";
+import { SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
-import { countsSelf, duelRequest, isJokeRequest, isRoastRequest, namedMember, namedMembers, roastTarget } from "../comedian/intents";
+import { countsSelf, duelRequest, isJokeRequest, namedMember, namedMembers } from "../comedian/intents";
 import { retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
@@ -151,6 +152,9 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   const cnt = await kvIncr(`msgcount:${groupId}`);
   if (cnt % SUMMARIZE_EVERY === 0) await enqueueAi({ type: "summarize", groupId: groupId.toString() }, { jobId: `sum-${groupId}-${cnt}` });
 
+  // blocked for swearing (see handleReply): the message is still remembered, but nothing else happens
+  if (await isBlocked(user.id)) return res;
+
   const lower = (m.text ?? m.caption ?? "").toLowerCase();
   res.mentionedBot =
     lower.includes(`@${bot.username.toLowerCase()}`) ||
@@ -189,7 +193,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
       await enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
       return res;
     }
-    if (await jokeOrRoast(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
+    if (await jokeAsked(groupId, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
     if (await duelAsked(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
     await enqueueAi(
       { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
@@ -221,25 +225,14 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
 }
 
 
-/** "@bot latifa ayt", "@bot Azizni roast qil": hand the request to its own job; false = an ordinary message. */
-async function jokeOrRoast(groupId: bigint, askedBy: bigint, m: TgMessage, text: string): Promise<boolean> {
-  const joke = isJokeRequest(text);
-  if (!joke && !isRoastRequest(text)) return false;
+/** "@bot latifa ayt": hand the request to its own job; false = an ordinary message. */
+async function jokeAsked(groupId: bigint, m: TgMessage, text: string): Promise<boolean> {
+  if (!isJokeRequest(text)) return false;
   const tagged = m.entities?.flatMap((e) => (e.type === "text_mention" && !e.user.is_bot ? [e.user.id] : []))[0];
   const from = m.reply_to_message?.from;
   const replied = from && !from.is_bot ? BigInt(from.id) : undefined;
-  const base = { groupId: groupId.toString(), replyTo: m.message_id };
-  if (joke) {
-    const heroId = tagged ? BigInt(tagged) : (namedMember(text, await teasable(groupId))?.id ?? replied);
-    await enqueueAi({ type: "joke", ...base, request: text.trim(), heroId: heroId?.toString() }, { jobId: `joke-${groupId}-${m.message_id}` });
-    return true;
-  }
-  const members = await getMembers(groupId);
-  const t = tagged ? { who: "member" as const, id: BigInt(tagged) } : roastTarget(text, members, replied);
-  if (t.who === "unclear") return false;
-  const others = t.who === "anyone" ? (await teasable(groupId)).filter((p) => p.id !== askedBy) : [];
-  const targetId = t.who === "member" ? t.id : (others[Math.floor(Math.random() * others.length)]?.id ?? askedBy);
-  await enqueueAi({ type: "roast", ...base, targetId: targetId.toString(), requestedBy: askedBy.toString() }, { jobId: `roast-${groupId}-${m.message_id}` });
+  const heroId = tagged ? BigInt(tagged) : (namedMember(text, await teasable(groupId))?.id ?? replied);
+  await enqueueAi({ type: "joke", groupId: groupId.toString(), replyTo: m.message_id, request: text.trim(), heroId: heroId?.toString() }, { jobId: `joke-${groupId}-${m.message_id}` });
   return true;
 }
 

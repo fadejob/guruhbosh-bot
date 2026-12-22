@@ -52,7 +52,8 @@ export async function teasable(groupId: bigint): Promise<MemberRef[]> {
     prisma.user.findMany({ where: { roastOptOut: true, memberships: { some: { groupId } } }, select: { id: true } }),
   ]);
   const out = new Set(quiet.map((u) => u.id));
-  return members.filter((m) => !out.has(m.id));
+  const blocked = new Set((await prisma.kv.findMany({ where: { key: { in: members.map((m) => `blocked:${m.id}`) }, expiresAt: { gt: new Date() } }, select: { key: true } })).map((k) => k.key));
+  return members.filter((m) => !out.has(m.id) && !blocked.has(`blocked:${m.id}`)); // blocked for swearing: left alone for two days
 }
 
 /** Tell one joke that this group has not heard yet. Needs no AI, so it also works when the AI is down. */

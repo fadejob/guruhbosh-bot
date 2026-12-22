@@ -62,7 +62,7 @@ export async function namesOf(ids: bigint[]) {
 /** `winners` are mentions, already HTML (pure). */
 export function weeklyHtml(rows: Standing[], names: Map<bigint, string>, winners: string[]): string {
   const cheer = winners.length > 1 ? `Bu hafta birinchi o'rin teng bo'lindi: ${winners.join(" va ")}. Tabriklaymiz!` : `Hafta g'olibi: ${winners[0]}. Tabriklaymiz!`;
-  return `🏆 <b>Haftalik ballar</b>\nMantiqiy savollar va duellar birga hisoblandi.\n\n${standingsHtml(rows, names)}\n\n${cheer}\nYangi hafta boshlandi, hisob yana noldan.`;
+  return `🏆 <b>Haftalik ballar</b>\nTanlov savollari va duellar birga hisoblandi.\n\n${standingsHtml(rows, names)}\n\n${cheer}\nYangi hafta boshlandi, hisob yana noldan.`;
 }
 
 /** The closing of the week. Silent when nobody earned anything. */
