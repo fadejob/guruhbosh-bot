@@ -4,8 +4,12 @@ import { chatJson, useGroq, type ChatMessage } from "./mistral";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/infra";
 
+/** One possible line: what it is meant to say, and how it is said. */
+const LineOption = z.object({ idea: z.string().optional().nullable(), text: z.string().max(800).default("") });
+export const LineOptions = z.object({ options: z.array(LineOption).min(1).max(6) });
+
 export const ComedianDecision = z.object({
-  idea: z.string().optional().nullable(), // what the line is meant to say; the proofreader compares against it
+  options: z.array(LineOption).max(6).default([]), // several answers, the judges choose
   action: z.enum(["none", "text", "meme", "voice", "video"]).default("text"), // missing = plain text; an unknown action is still rejected
   text: z.string().max(600).default(""),
   meme_idea: z.string().max(400).optional().nullable(),
@@ -15,11 +19,10 @@ export const ComedianDecision = z.object({
 });
 export type ComedianDecision = z.infer<typeof ComedianDecision>;
 
-export const ShortText = z.object({ idea: z.string().optional().nullable(), text: z.string().min(1).max(800) });
+export const ShortText = z.object({ text: z.string().min(1).max(800) });
 
-/** Second look at a line before it is posted: would the group understand it, is everything in it real? */
-export const SenseCheck = z.object({ meaning: z.string().default(""), score: z.coerce.number().min(0).max(10) });
-export const Polished = z.object({ errors: z.unknown(), text: z.string().max(900).default("") });
+/** Second look at lines before one is posted: would the group understand them, is everything in them real? */
+export const LineScores = z.object({ lines: z.array(z.object({ gap: z.string().default(""), score: z.coerce.number().min(0).max(10) })).min(1) });
 
 export const MemePlan = z.object({
   skip: z.boolean().optional(),

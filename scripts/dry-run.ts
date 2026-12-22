@@ -55,12 +55,16 @@ async function main() {
   await prisma.message.createMany({ data: chat.map((text, i) => ({ groupId: G, tgMessageId: i + 1, userId: people[who[i]].id, kind: "text", text, createdAt: new Date(Date.now() - (chat.length - i) * 30_000) })) });
 
   if (part === "replies") {
-    for (const [i, [w, text]] of ([[1, "@kuldir_bizni_bot men haqimda nima deb o'ylaysan"], [2, "sen jinni botsan, foydang yo'q"], [3, "bot, ishdan charchadim, hech narsaga kuchim yo'q 😔"], [0, "@kuldir_bizni_bot ertaga imtihonim bor lekin o'qigim kelmayapti"], [1, "bot Bekzodni tuzla"], [2, "O'zbekiston poytaxti qaysi shahar edi"], [3, "tez javob ber bot nega jimsan, buyuraman"], [1, "ertaga aniq zalga boraman, bu safar rost"]] as [number, string][]).entries()) {
+    await prisma.message.create({ data: { groupId: G, tgMessageId: 90, fromBot: true, kind: "text", text: "@test_sherzod bir kun ishga bormadi. Ertasiga qo'rqib bordi, chunki hech kim sezmagan ekan." } });
+    for (const [i, [w, text]] of ([[1, "@kuldir_bizni_bot men haqimda nima deb o'ylaysan"], [2, "sen jinni botsan, foydang yo'q"], [3, "bot, ishdan charchadim, hech narsaga kuchim yo'q 😔"], [0, "@kuldir_bizni_bot ertaga imtihonim bor lekin o'qigim kelmayapti"], [1, "bot Bekzodni tuzla"], [2, "O'zbekiston poytaxti qaysi shahar edi"], [3, "tez javob ber bot nega jimsan, buyuraman"], [1, "ertaga aniq zalga boraman, bu safar rost"],
+      [0, "yo'q bu manosiz? tugallanmagan"], [2, "men guruhdagi eng aqlli odamman"], [3, "choy kofedan ming marta yaxshi"], [1, "pul baxt keltirmaydi"]] as [number, string][]).entries()) {
       if (half >= 0 && i % 2 !== half) continue;
-      await prisma.message.create({ data: { groupId: G, tgMessageId: 100 + i, userId: people[w].id, kind: "text", text } });
+      await prisma.message.create({ data: { groupId: G, tgMessageId: 100 + i, userId: people[w].id, kind: "text", text, replyToTgId: text.includes("manosiz") ? 90 : null } });
       await reactMood(G, treatment(text));
       say(`\n${people[w].firstName}: ${text}`);
       await handleReply(G, 100 + i, "mention");
+      for (const r of await prisma.aiInteraction.findMany({ where: { groupId: G, success: false }, orderBy: { id: "asc" } })) say(`   ✗ rad etildi: ${r.output} (${r.error?.slice(0, 160)})`);
+      await prisma.aiInteraction.deleteMany({ where: { groupId: G, success: false } });
       const spent = await prisma.aiInteraction.findFirst({ where: { groupId: G }, orderBy: { id: "desc" }, select: { latencyMs: true } });
       say(`   (yozish ${spent?.latencyMs} ms)`);
     }

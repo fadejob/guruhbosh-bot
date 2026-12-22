@@ -27,7 +27,7 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## Bot bilan gaplashish
 - `@kuldir_bizni_bot` deb belgilang yoki xabariga **reply** qiling. Ohangni vaziyatga qarab o'zi tanlaydi: odatda hazil, haqoratga qattiq javob, xafa odamga dalda.
-- **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi.
+- **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi. Latifa yoqmasa, unga "tushunmadim" yoki "manosiz" deb reply qiling: bot uni bu guruhda boshqa aytmaydi.
 - **Tuzlash:** botni belgilab, "Azizni roast qil" yoki shunchaki "roast qil" deb yozing. Ism aytilmasa, kimni tuzlashni o'zi tanlaydi.
 - **Video:** botni belgilab, "video tashla futbol haqida" deb yozing.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.

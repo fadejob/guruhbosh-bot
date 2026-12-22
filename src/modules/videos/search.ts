@@ -45,6 +45,10 @@ export function queryWords(text: string, topics: Topic[] = detectTopics(text)): 
   });
 }
 
+const EMPTY_PRAISE = /^(?:kulg|prikol|qiziq|rosa|daxshat|gap yoq|zor|malades|obuna|kanal|dost|oxirigacha|korib|koring|xaxa|omma)/;
+/** Does a channel caption say what happens in the clip, or only "zo'r video 😂"? (pure) */
+export const tellsWhat = (caption: string): boolean => queryWords(caption, []).filter((q) => !EMPTY_PRAISE.test(fold(q.word))).length >= 3;
+
 const decode = (s: string) =>
   s.replace(/<br\s*\/?>/g, " ").replace(/<[^>]+>/g, "").replace(/&#0?39;/g, "'").replace(/&#33;/g, "!").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 const BOILERPLATE = /📊|📲|📱|👈|Ўзинг кириб|🔻|♦️|⚡️\s*Telegram|https?:|Hoziroq obuna|Ҳозироқ обуна|Бизнинг расмий|Bizning rasmiy|D[oõ]stlarga Ulashing|[\p{S}\s]*@[A-Za-z_]{4,}/u;

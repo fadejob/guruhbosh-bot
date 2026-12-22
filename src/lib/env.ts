@@ -13,6 +13,8 @@ const schema = z.object({
   GROQ_CHAT_MODEL: z.string().default("openai/gpt-oss-120b"),
   /** Model that writes the jokes (separate daily quota); GROQ_CHAT_MODEL is the fallback and does everything else. */
   GROQ_BANTER_MODEL: z.string().default("qwen/qwen3.8-27b"),
+  /** Third free quota, used when the other two are spent. */
+  GROQ_SPARE_MODEL: z.string().default("openai/gpt-oss-20b"),
   GROQ_REASONING: z.enum(["low", "medium", "high"]).default("medium"),
   GROQ_VISION_MODEL: z.string().default("qwen/qwen3.8-27b"),
   GROQ_TRANSCRIBE_MODEL: z.string().default("whisper-large-v3"),

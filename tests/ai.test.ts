@@ -18,6 +18,9 @@ describe("groq key rotation", () => {
     restGroqKey("k3", 60_000);
     expect(pickGroqKey(keys)).toBeNull();
     expect(pickGroqKey(keys, Date.now() + 61_000)).not.toBeNull();
+    restGroqKey("k1", 60_000, "model-a"); // one model's spent quota leaves the key usable for the others
+    expect(pickGroqKey(["k1"], Date.now(), "model-a")).toBeNull();
+    expect(pickGroqKey(["k1"], Date.now(), "model-b")).toBe("k1");
   });
 });
 

@@ -2,6 +2,7 @@
 import type { ReactionType } from "grammy/types";
 import { prisma } from "../../lib/infra";
 import { fold } from "../../lib/uzbek";
+import { isComplaint } from "./emotion";
 
 const EMOJI: Record<string, number> = {
   "😁": 2, "🤣": 2, "😂": 2, "🔥": 2, "❤": 2, "🏆": 2, "💯": 2, "👍": 1, "👏": 1, "🎉": 1, "🤩": 1, "😍": 1, "🥰": 1, "😎": 1, "⚡": 1, "🤯": 1, "😱": 1,
@@ -12,7 +13,7 @@ export const reactionScore = (rs: ReactionType[]) => rs.reduce((s, r) => s + (r.
 
 export function textFeedback(text: string): number {
   if (/[😂🤣😹]/u.test(text) || /\b((xa){2,}|(ax){2,}|qotib|ichim uzil|dod kul|kuldir)\w*/.test(fold(text))) return 2;
-  if (/\b(zerikarli|eski video|kulgili emas|bemaza|qiziqmas|qiziq emas|kormaganman deb)\w*/.test(fold(text))) return -2;
+  if (/\b(zerikarli|eski video|kulgili emas|bemaza|qiziqmas|qiziq emas|kormaganman deb)\w*/.test(fold(text)) || isComplaint(text)) return -2;
   return 0;
 }
 

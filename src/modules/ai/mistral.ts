@@ -20,7 +20,12 @@ export interface ChatResult {
   latencyMs: number;
 }
 
-export class AiUnavailableError extends Error {}
+export class AiUnavailableError extends Error {
+  override name = "AiUnavailableError"; // callers tell it apart by name
+  constructor(message: string, readonly retryMs = Infinity) {
+    super(message);
+  }
+}
 
 // ---- providers ----
 type Provider = "groq" | "mistral";
@@ -34,22 +39,27 @@ export function groqKeys(): string[] {
 }
 export const useGroq = () => groqKeys().length > 0;
 
-// round-robin over Groq keys; a key that got 429 rests until its retry-after passes
+// round-robin over Groq keys; a key that got 429 rests until its retry-after passes, but only for that model: limits are counted per model
 let rr = Math.floor(Math.random() * 1000);
 const keyRestUntil = new Map<string, number>();
-export function pickGroqKey(keys = groqKeys(), now = Date.now()): string | null {
+const restId = (key: string, model: string) => `${model}|${key}`;
+export function pickGroqKey(keys = groqKeys(), now = Date.now(), model = ""): string | null {
   for (let i = 0; i < keys.length; i++) {
     const k = keys[(rr + i) % keys.length];
-    if ((keyRestUntil.get(k) ?? 0) <= now) {
+    if ((keyRestUntil.get(restId(k, model)) ?? 0) <= now) {
       rr = (rr + i + 1) % keys.length;
       return k;
     }
   }
   return null;
 }
-export function restGroqKey(key: string, ms: number) {
-  keyRestUntil.set(key, Date.now() + ms);
+export function restGroqKey(key: string, ms: number, model = "") {
+  keyRestUntil.set(restId(key, model), Date.now() + ms);
 }
+/** How long until some key may be used for this model again. */
+const groqWait = (keys: string[], model: string) => Math.min(...keys.map((k) => (keyRestUntil.get(restId(k, model)) ?? 0) - Date.now()));
+const MAX_WAIT_MS = 4000; // longer than this another model answers sooner
+const LAST_WAIT_MS = 25_000; // every model is busy: a per-minute limit is worth waiting for, a daily one is not
 
 // ---- circuit breaker (per provider) ----
 const breaker: Record<Provider, { failures: number; openUntil: number }> = {
@@ -71,18 +81,21 @@ function recordFailure(p: Provider) {
 
 async function request(
   path: string,
-  init: RequestInit & { timeoutMs?: number; retries?: number; provider?: Provider },
+  init: RequestInit & { timeoutMs?: number; retries?: number; provider?: Provider; model?: string },
 ): Promise<Response> {
   const provider = init.provider ?? "mistral";
+  const model = init.model ?? "";
   if (!providerUp(provider)) throw new AiUnavailableError(`${provider} circuit open`);
   const keys = provider === "groq" ? groqKeys() : [env().MISTRAL_API_KEY];
   // groq: one attempt per key (rotation) + backoff retries; mistral: plain retries
   const attempts = (init.retries ?? 2) + (provider === "groq" ? keys.length : 0);
   let lastErr: unknown;
   for (let attempt = 0; attempt <= attempts; attempt++) {
-    const key = provider === "groq" ? pickGroqKey(keys) : keys[0];
+    const key = provider === "groq" ? pickGroqKey(keys, Date.now(), model) : keys[0];
     if (!key) {
-      await sleep(1500); // every key is resting
+      const wait = groqWait(keys, model);
+      if (wait > MAX_WAIT_MS) throw new AiUnavailableError(`groq limit reached for ${model}`, wait); // not an outage: the breaker stays closed
+      await sleep(Math.max(wait, 200));
       continue;
     }
     const ctrl = new AbortController();
@@ -103,7 +116,7 @@ async function request(
       if (res.status === 429 || res.status >= 500) {
         const ra = Number(res.headers.get("retry-after")) || 0;
         if (provider === "groq" && res.status === 429) {
-          restGroqKey(key, Math.max(ra * 1000, 10_000));
+          restGroqKey(key, Math.max(ra * 1000, 1000), model);
           continue; // switch to the next key immediately
         }
         await sleep(Math.max(ra * 1000, 600 * 2 ** Math.min(attempt, 3)));
@@ -117,13 +130,34 @@ async function request(
       await sleep(500 * 2 ** Math.min(attempt, 3));
     }
   }
+  if (/ 429:/.test((lastErr as Error)?.message ?? "")) throw new AiUnavailableError((lastErr as Error).message);
   recordFailure(provider);
   throw lastErr;
 }
 
 type ChatOpts = { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number };
 
+/** When a model's free quota is used up, the next one answers; each has its own daily limit. */
 export async function chat(messages: ChatMessage[], opts: ChatOpts = {}): Promise<ChatResult> {
+  const first = opts.model ?? (useGroq() ? env().GROQ_CHAT_MODEL : env().MISTRAL_CHAT_MODEL);
+  const spare = useGroq() && !messages.some((m) => Array.isArray(m.content)) ? [env().GROQ_CHAT_MODEL, env().GROQ_SPARE_MODEL, env().GROQ_BANTER_MODEL] : [];
+  let lastErr: unknown;
+  let soonest = { model: first, ms: Infinity };
+  for (const model of new Set([first, ...spare])) {
+    try {
+      return await chatFitting(messages, { ...opts, model });
+    } catch (e) {
+      if (!(e instanceof AiUnavailableError)) throw e;
+      lastErr = e;
+      if (e.retryMs < soonest.ms) soonest = { model, ms: e.retryMs };
+    }
+  }
+  if (soonest.ms > LAST_WAIT_MS) throw lastErr;
+  await sleep(soonest.ms + 200);
+  return chatFitting(messages, { ...opts, model: soonest.model });
+}
+
+async function chatFitting(messages: ChatMessage[], opts: ChatOpts): Promise<ChatResult> {
   try {
     return await chatOnce(messages, opts);
   } catch (e) {
@@ -153,6 +187,7 @@ async function chatOnce(messages: ChatMessage[], opts: ChatOpts): Promise<ChatRe
   const started = Date.now();
   const res = await request("/chat/completions", {
     provider: groq ? "groq" : "mistral",
+    model,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     timeoutMs: opts.timeoutMs ?? 25_000,

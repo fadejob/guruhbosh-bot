@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { fold, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
-import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, type ChannelVideo } from "../src/modules/videos/search";
+import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, tellsWhat, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
 import { AUTO_MAX, AUTO_MIN, duelDay, duelStart, jokeDay, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
 import { pickAutoKind } from "../src/modules/scheduler/auto";
 import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
-import { classify, treatment } from "../src/modules/emotion/emotion";
+import { classify, HINTS, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
 import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
@@ -14,7 +14,7 @@ import { leaksExample } from "../src/modules/ai/persona";
 import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
 import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
-import { sameLine } from "../src/modules/comedian/engine";
+import { asksOnce, pickLine } from "../src/modules/comedian/engine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
 import bank from "../src/data/logic.json";
 import jokes from "../src/data/jokes.json";
@@ -94,6 +94,7 @@ describe("taste learning", () => {
     expect(textFeedback("xaxaxa qotib qoldim")).toBe(2);
     expect(textFeedback("zerikarli")).toBe(-2);
     expect(textFeedback("ertaga kelaman")).toBe(0);
+    expect(textFeedback("yo'q bu manosiz? tugallanmagan")).toBe(-2);
   });
 });
 
@@ -247,12 +248,15 @@ describe("jokes and duels", () => {
   });
 });
 
-describe("language repair", () => {
-  it("accepts only a repaired version of the same line", () => {
-    expect(sameLine("{{u:1}} yotib uyqla", "{{u:1}} yotib uxla")).toBe(true);
-    expect(sameLine("{{u:1}} yotib uyqla", "yotib uxla")).toBe(false);
-    expect(sameLine("yotib uyqla", "")).toBe(false);
-    expect(sameLine("yotib uyqla", "yotib uxla, ertaga esa hammasini boshidan boshlaymiz do'stim")).toBe(false);
+describe("choosing a line", () => {
+  it("takes the one both readers understand best, or none", () => {
+    const r = (...s: number[]) => s.map((score) => ({ gap: "", score }));
+    expect(pickLine([r(9, 8, 3), r(5, 8, 9)])).toBe(1); // one reader's favourite is not enough
+    expect(pickLine([r(6, 7), r(6, 9)])).toBe(1);
+    expect(pickLine([r(6, 5), r(6, 9)])).toBeNull();
+    expect(pickLine([r(7), r(7)])).toBe(0);
+    expect(pickLine([r(7), r(7)], true)).toBeNull(); // nobody asked: the bar is higher
+    expect(pickLine([])).toBeNull(); // nobody read them
   });
 });
 
@@ -262,6 +266,28 @@ describe("example leaks", () => {
     expect(leaksExample("birinchi oylikdan osh sendan", "Ali", { wording: true })).toBe(true);
     expect(leaksExample("kamol qani", "Kamol: salom")).toBe(false);
     expect(leaksExample("dushanba kuni ertalab turish jinoyat bo'lishi kerak", "", { wording: true })).toBe(false);
+  });
+});
+
+describe("logical answers", () => {
+  it("knows a complaint about the bot's line from other talk", () => {
+    for (const t of ["yo'q bu manosiz? tugallanmagan", "tushunmadim", "gaping mantiqsiz-ku", "bu bema'ni gap", "nima demoqchisan"]) expect(situation(t, true), t).toBe("complaint");
+    expect(situation("tushunmadim", false)).not.toBe("complaint");
+    for (const t of ["hayotim manosiz", "ertaga kelaman", "mantiqli gap"]) expect(situation(t, true), t).not.toBe("complaint");
+  });
+  it("has a hint and a clean ready line for every situation", () => {
+    for (const k of Object.keys(HINTS) as (keyof typeof HINTS)[]) {
+      expect(SAFE_LINES[k].length, k).toBeGreaterThan(1);
+      for (const l of SAFE_LINES[k]) expect(humanize(l), l).toBe(l);
+    }
+  });
+  it("a call is one question", () => {
+    expect(asksOnce("{{u:1}} bugun nima yeding?")).toBe(true);
+    expect(asksOnce("{{u:1}} nonushta yedinmi? men och qoldim, qayerga bording?")).toBe(false);
+  });
+  it("a caption that says nothing about the clip is not a base for a joke", () => {
+    for (const t of ["zo'r video 😂", "kulgili prikol 😂😂", "", "oxirigacha ko'ring"]) expect(tellsWhat(t), t).toBe(false);
+    expect(tellsWhat("Qaynona kelinga osh damlashni o'rgatyapti")).toBe(true);
   });
 });
 

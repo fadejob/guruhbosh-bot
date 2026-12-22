@@ -14,7 +14,7 @@ import { gameOnMessage } from "../games/engine";
 import { getMembers, SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
 import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../comedian/intents";
-import { teasable } from "../comedian/jokes";
+import { retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
 import { linkImports } from "../history/history";
@@ -153,7 +153,11 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     /\b(guruhbosh|kuldir)\b/i.test(lower) ||
     !!m.entities?.some((e) => e.type === "text_mention" && e.user?.id === bot.id);
   res.replyToBot = m.reply_to_message?.from?.id === bot.id;
-  if (res.replyToBot && m.reply_to_message) await addFeedback(groupId, m.reply_to_message.message_id, textFeedback(m.text ?? ""));
+  if (res.replyToBot && m.reply_to_message) {
+    const liked = textFeedback(m.text ?? "");
+    await addFeedback(groupId, m.reply_to_message.message_id, liked);
+    if (liked < 0) await retireJoke(groupId, m.reply_to_message.message_id);
+  }
 
   // games first
   if (m.text && !res.mentionedBot) {

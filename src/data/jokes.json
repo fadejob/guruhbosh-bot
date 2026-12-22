@@ -16,10 +16,6 @@
   "text": "{A} boshliqdan oyligini ko'tarishni so'radi. Boshliq pulni olib, qo'lini tepaga ko'tardi:\n— Shuncha ko'tarsam bo'ladimi?"
  },
  {
-  "id": 5,
-  "text": "{A} bir kun ishga bormadi. Ertasiga qo'rqib bordi, chunki hech kim sezmagan ekan."
- },
- {
   "id": 6,
   "text": "— {A}, nega ishda uxlayapsan?\n— Uxlamayapman, ko'zimni yumib reja tuzyapman.\n— Xurrak-chi?\n— Reja katta-da."
  },
@@ -92,10 +88,6 @@
   "text": "{A} mashinasini yuvdi, darrov yomg'ir yog'di. Dehqonlar endi unga haftada bir marta pul berib turishibdi."
  },
  {
-  "id": 24,
-  "text": "Tirbandlikda {A} signal chalib turibdi. Oldindagi haydovchi tushib keldi:\n— Signaling ishlarkan, endi chirog'ini ham tekshiraylikmi?"
- },
- {
   "id": 25,
   "text": "YPX xodimi {A} mashinasini to'xtatdi:\n— Nega bunchalik sekin ketyapsiz?\n— Belgida 20 yozilgan-ku.\n— U yo'lning raqami.\n— Uf, yaxshiyam to'xtatdingiz, oldinda 180-yo'l bor ekan."
  },
@@ -156,24 +148,12 @@
   "text": "{A} notanish raqamga ko'tarmaydi. Ko'tarsa, tanish chiqib qolishi mumkin."
  },
  {
-  "id": 40,
-  "text": "— Allo, {A}?\n— Hozir gaplasholmayman, boshqa raqamga tering.\n— Qaysi raqamga?\n— Farqi yo'q, istaganingizga."
- },
- {
   "id": 41,
   "text": "{A} buvisiga Telegram o'rnatib berdi. Buvisi:\n— Zo'r ekan: qarindoshlarni ko'rasan, gaplashasan, dasturxon yozish shart emas."
  },
  {
-  "id": 42,
-  "text": "{A} parolini unutdi. Yangisini yozsa, tizim: \"Bu parol sizning eski parolingiz\". Shu bilan esladi, lekin hazil kimniki ekanini tushunmadi."
- },
- {
   "id": 43,
   "text": "Internet uzilib qolganda {A} oilasi bilan yarim soat gaplashib o'tirdi. Yaxshi odamlar ekan."
- },
- {
-  "id": 44,
-  "text": "{A} \"besh daqiqada yetib boraman\" dedi. Bu paytda u oynadan o'sha besh daqiqani qidirayotgan edi."
  },
  {
   "id": 45,
@@ -182,10 +162,6 @@
  {
   "id": 46,
   "text": "{A} hammadan oldin keldi. Tekshirsak, kechagi yig'ilishga kelgan ekan."
- },
- {
-  "id": 47,
-  "text": "Do'stlar choyxonaga yig'ilmoqchi: yigirma yoshda bir soatda kelishiladi. {A} guruhida esa uch haftadan beri so'rovnoma ketyapti."
  },
  {
   "id": 48,
@@ -218,10 +194,6 @@
  {
   "id": 55,
   "text": "O'g'ri {A} uyiga kirdi:\n— Pul qani?\n— Kut, chiroqni yoqay, birga qidiramiz. Men ham ikki yildan beri topolmayapman."
- },
- {
-  "id": 56,
-  "text": "Sudda:\n— Nega o'g'irlikni kunduzi qildingiz?\n— Kechasi shuncha pul bilan yurgani qo'rqaman.\nZalda o'tirgan {A} bosh irg'adi: mantiq bor."
  },
  {
   "id": 57,
@@ -264,10 +236,6 @@
   "text": "{A} futbolda gol urdi. Butun jamoa yig'ladi: darvoza o'zinikidi."
  },
  {
-  "id": 67,
-  "text": "Futboldan keyin {A}:\n— Bugun ikkita gol bo'lishi mumkin edi!\n— Biri qaysi?\n— Birinchi yarimdagi.\n— Ikkinchisi?\n— Uni takroridagi."
- },
- {
   "id": 68,
   "text": "— {A}, nega to'pga chopmading?\n— Chopdim, u tezroq ekan."
  },
@@ -278,14 +246,6 @@
  {
   "id": 70,
   "text": "{A} tish do'xtirida:\n— Qo'rqma, Alisher, hammasi yaxshi bo'ladi.\n— Mening ismim Alisher emas-ku.\n— Bilaman. Alisher menman."
- },
- {
-  "id": 71,
-  "text": "{A} do'xtirga bordi. Do'xtir:\n— Kamroq asabiylashing, telefonni kamroq ushlang.\n— Unda nima qilaman?\n— Shuning uchun asabiylashasiz-da."
- },
- {
-  "id": 72,
-  "text": "Do'xtir:\n— Eshitishingiz qalay?\n— Kecha oldim, qirq ming, — dedi {A}."
  },
  {
   "id": 73,
@@ -333,7 +293,7 @@
  },
  {
   "id": 84,
-  "text": "— {A}, pulni qayerga ishlatasan?\n— O'zim ham shuni bilmoqchiman, bank ham."
+  "text": "— {A}, pulni qayerga ishlatasan?\n— Oyning oxirida o'zim ham shuni bilmoqchi bo'laman."
  },
  {
   "id": 85,
@@ -360,10 +320,6 @@
   "text": "{A} kompyuterni tuzatdi: o'chirdi va yoqdi. Endi mahallada uni professor deyishadi."
  },
  {
-  "id": 91,
-  "text": "{A} sun'iy intellektdan so'radi:\n— Mendan aqllimisan?\n— Bu savolni oxirgi marta mendan so'raganmiding?\n— Ha.\n— Javob o'sha-o'sha."
- },
- {
   "id": 92,
   "text": "{A} men bilan bahslashmoqchi. Mayli. Men serverdaman, tok bor, vaqt bor, {a} esa 12 foiz zaryad bilan o'tiribdi."
  },
@@ -388,12 +344,8 @@
   "text": "{A} sovuqda shapkasiz chiqdi.\n— Qulog'ing muzlamadimi?\n— Nima deding?\n— Tushunarli."
  },
  {
-  "id": 98,
-  "text": "— {A}, qor yog'yapti, kuradingmi?\n— Yo'q. Bergan o'zi oladi."
- },
- {
   "id": 99,
-  "text": "{A} ob-havoga ishonmaydi. Soyabonni olsa, oftob chiqadi, olmasa, yomg'ir. Endi uni dehqonlar ham, shahar ham so'raydi."
+  "text": "{A} soyabon olsa, oftob chiqadi, olmasa, yomg'ir yog'adi. Endi qo'shnilar ob-havoni emas, undan so'raydi: bugun soyabon oldingmi?"
  },
  {
   "id": 100,
@@ -426,10 +378,6 @@
  {
   "id": 107,
   "text": "{A} Afandidan eshak sotib oldi.\n— Aqllimi?\n— Shunaqa aqlliki, uch marta sotdim, o'zi topib qaytib keladi."
- },
- {
-  "id": 108,
-  "text": "Afandidan so'rashdi:\n— Quyosh foydalimi, oymi?\n— Oy. Quyosh kunduzi chiqadi, o'zi ham yorug'.\n{A} shuni daftariga yozib qo'ydi."
  },
  {
   "id": 109,

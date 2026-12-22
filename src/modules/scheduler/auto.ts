@@ -33,7 +33,7 @@ export function pickAutoKind(o: { live: boolean; videoLeft: boolean; memes: bool
 const TASKS: Record<Exclude<AutoKind, "video" | "meme">, (who: string) => string> = {
   join: () => "Guruhda hozir gap ketyapti. Suhbatga o'zing qo'shil: oxirgi gaplarga aynan mos fikr bildir, kimningdir gapidan ilmoq topib teg yoki yonini ol.",
   roast: (who) => `${who} ni o'zing boshlab do'stona roast qil. ${ROAST_RULES}`,
-  call: (who) => `${who} ni belgilab gapga tort: undan bitta oddiy, javob bergisi keladigan savol so'ra (bugungi kuni, ovqat, futbol, kino kabi). U haqida hech narsa bilmasang, bilgandek yozma.`,
+  call: (who) => `${who} ni belgilab gapga tort: undan faqat bitta oddiy, javob bergisi keladigan savol so'ra (bugungi kuni, ovqat, futbol, kino kabi). Savoldan boshqa gap qo'shma. U haqida hech narsa bilmasang, bilgandek yozma.`,
   question: () => "Guruhga hamma tortishadigan bitta qiziq yoki kulgili savol tashla (hayotiy, kundalik mavzuda). Savol o'zi to'liq tushunarli bo'lsin.",
   opinion: () => "Hammaga tanish bitta narsa haqida (nimaligini gapda aniq ayt) o'zingning o'jar, kulgili fikringni ayt, guruh bahslashgisi kelsin.",
   motivation: () => "Guruhga kinoyali, lekin chindan ruhlantiradigan qisqa motivatsiya ber. Kitobiy iqtibos emas, o'z gaping bo'lsin.",

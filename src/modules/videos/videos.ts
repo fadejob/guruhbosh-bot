@@ -1,13 +1,13 @@
 /** Sending channel clips: algorithmic search → one AI call for the caption → learn from reactions. */
 import { prisma, logger } from "../../lib/infra";
-import { leaksExample, personaMessages } from "../ai/persona";
+import { personaMessages } from "../ai/persona";
 import { aiBanter, VideoPick } from "../ai/schemas";
-import { makesSense } from "../comedian/engine";
+import { bestLine } from "../comedian/engine";
 import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
 import { normalizeAiMentions, renderMentions } from "../mentions/mentions";
-import { humanize, isOutputSafe, maskProfanity } from "../moderation/moderation";
+import { isOutputSafe, maskProfanity } from "../moderation/moderation";
 import { sendChannelVideo, typing } from "../telegram/api";
-import { queryWords, searchVideos, videoKey, type ChannelVideo } from "./search";
+import { queryWords, searchVideos, tellsWhat, videoKey, type ChannelVideo } from "./search";
 import { TOPICS, detectTopics, topicById } from "./topics";
 
 /**
@@ -37,10 +37,10 @@ async function captionFor(ctx: GroupContext, clips: ChannelVideo[], situation: s
     personaMessages(
       contextPrompt(ctx),
       `${situation}\nQidiruv shu videolarni topdi (izohi bo'yicha):\n${clips.map((v, i) => `${i + 1}. ${v.text.slice(0, 160)}`).join("\n")}
-Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni guruhda chindan yozilgan gapga yoki a'zolar ro'yxatidagi odamga o'xshatsin; bunday gap bo'lmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
+Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni guruhda chindan yozilgan gapga yoki a'zolar ro'yxatidagi odamga o'xshatsin; bunday gap bo'lmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima, izohda aytilmagan narsani videoda bor deb yozma. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
 JSON qaytar: {"index":1,"idea":"the caption idea in plain English, max 12 words","text":"o'sha gap jonli o'zbekchada"}`,
     ),
-    { temperature: 0.7, maxTokens: 250 },
+    { temperature: 0.3, maxTokens: 250 },
   );
   return data;
 }
@@ -70,12 +70,18 @@ export async function sendVideoFor(groupId: bigint, query: string | null, replyT
   let caption = "";
   try {
     const pick = await captionFor(ctx, clips, query ? `Guruhda senga yozishdi: "${query.slice(0, 300)}"` : taste ? "Guruhni kuldirish uchun o'zing video tashlamoqchisan." : `Guruhdagi suhbatga mos video tashlamoqchisan. Suhbat: "${talk.slice(0, 300)}"`);
-    if (pick.index === null || !clips[pick.index - 1]) return false;
-    order = [clips[pick.index - 1], ...clips.filter((_, i) => i !== pick.index! - 1)];
-    const line = pick.text ?? "";
-    const sound = !!line && !leaksExample(line, realPeopleText(ctx), { wording: true })
-      && (await makesSense(ctx, `videoning ostiga yozuv. Videoning asl izohi: "${clips[pick.index - 1].text.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, line, !query).catch(() => ({ ok: !!query }))).ok;
-    if (sound) caption = maskProfanity(normalizeAiMentions(humanize(line, ctx.recentJokes), ctx.members));
+    // the model sometimes refuses a perfectly fitting clip: one about the very topic somebody asked for still goes out
+    const asked = new Set(query ? detectTopics(query).map((t) => t.id) : []);
+    const chosen = clips[(pick.index ?? 0) - 1] as ChannelVideo | undefined;
+    const clip = chosen ?? clips.find((v) => detectTopics(v.text).some((t) => asked.has(t.id)));
+    if (!clip) return false;
+    order = [clip, ...clips.filter((v) => v !== clip)];
+    const about = clip.text;
+    // the AI never sees the clip itself: when the channel does not say what happens in it, its own words stay
+    if (chosen && pick.text && tellsWhat(about)) {
+      const { text } = await bestLine(ctx, `videoning ostiga yozuv. Videoning asl izohi: "${about.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, [pick.text], { real: `${realPeopleText(ctx)} ${about}`, wording: true });
+      if (text) caption = maskProfanity(normalizeAiMentions(text, ctx.members));
+    }
   } catch (e) {
     logger.warn({ e: (e as Error).message }, "video caption AI failed");
     if (!query) return false; // somebody asked → the clip itself still goes out

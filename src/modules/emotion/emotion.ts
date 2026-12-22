@@ -36,17 +36,49 @@ export function treatment(text: string): Treatment {
 }
 
 const QUESTION = /\b(?:qaysi|qancha|nechta|necha|nechchi\w*|kim|qachon|qayer\w*|nega|nimaga|qanday|qanaqa)\b|\bnima(?:ga)?\b.*\?/;
-/** One-line hint for the prompt; the AI still decides the final tone. */
-export function emotionHint(text: string): string {
-  const t = treatment(text);
-  if (t === "insult") return "U senga qo'pollik qildi: jahling chiqsin, qattiq va kesib qaytar, bo'sh kelma, uzr ham so'rama. So'kinma.";
+// said to the bot about its own message ("bu manosiz", "tushunmadim"); somebody's life being meaningless is not a complaint
+const COMPLAINT = /\b(?:manosiz|mantiqsiz|tushunarsiz|bemani|tugallanmagan|tugamagan|manosi yoq|mantiq(?:i)? yoq|mantigi yoq|tushunmadi(?:m|k)|tushunib bolma(?:di|ydi)|nima deganing|nima demoqchi(?:san)?|kulgili emas|kulgisi qani)(?:ku|a|e|san|gap)?\b/;
+export const isComplaint = (text: string): boolean => {
+  const f = fold(text);
+  return COMPLAINT.test(f) && !/\b(?:xayot|umr|yasha)/.test(f);
+};
+
+// the trained model misses short everyday complaints
+const DOWN = /\b(?:charchadi(?:m|k)|charchab|xafaman|xafa boldim|kuchim (?:yoq|qolmadi)|yigla\w*|siqil\w*|ezilib|tushkun\w*|yolgizman|xech kimga kerak\w*|kasal(?:man|di)?|boshim ogri\w*|xolim yoq|omadim yoq)\b/;
+
+export type Situation = "insult" | "complaint" | "sad" | "angry" | "question" | "joy" | "talk";
+/** What kind of answer a message needs; `toBot` = it answers one of the bot's own messages. */
+export function situation(text: string, toBot = false): Situation {
+  if (treatment(text) === "insult") return "insult";
+  if (toBot && isComplaint(text)) return "complaint";
   const e = classify(text);
-  if (e === "SAD") return "Yozgan odam xafa yoki charchaganga o'xshaydi: ustidan kulma, avval tushun, keyin qisqa dalda yoki motivatsiya ber.";
-  if (e === "ANG") return "Yozgan odam asabiylashganga o'xshaydi: yonini ol yoki vaziyatni hazilga bur, o'zini battar qizdirma.";
-  if (QUESTION.test(fold(text))) return "Bu savol: avval aynan shu savolga to'g'ri va aniq javobni ayt, keyin xohlasang bir og'iz hazil qo'sh. Javobni bilmasang, bilmasligingni ayt.";
-  if (e === "JOY") return "Yozgan odamning kayfiyati zo'r: unga qo'shil, ustidan do'stona kul.";
-  return "";
+  if (e === "SAD" || DOWN.test(fold(text))) return "sad";
+  if (e === "ANG") return "angry";
+  if (QUESTION.test(fold(text))) return "question";
+  return e === "JOY" ? "joy" : "talk";
 }
+
+/** One-line hints for the prompt; the AI still decides the final tone. */
+export const HINTS: Record<Situation, string> = {
+  insult: "U senga qo'pollik qildi: jahling chiqsin, qattiq va kesib qaytar, bo'sh kelma, uzr ham so'rama. So'kinma.",
+  complaint: "U oldingi gapingni tushunmadi yoki mantiqsiz dedi. O'sha hazilni davom ettirma, unga yangi voqea ham qo'shma. Yomon aytganingni bir og'izda tan ol, keyin istasang o'ziga bitta sodda ilmoq qaytar.",
+  sad: "Yozgan odam xafa yoki charchaganga o'xshaydi: ustidan kulma, avval tushun, keyin qisqa dalda yoki motivatsiya ber.",
+  angry: "Yozgan odam asabiylashganga o'xshaydi: yonini ol yoki vaziyatni hazilga bur, o'zini battar qizdirma.",
+  question: "Bu savol: avval aynan shu savolga to'g'ri va aniq javobni ayt, keyin xohlasang bir og'iz hazil qo'sh. Javobni bilmasang, bilmasligingni ayt.",
+  joy: "Yozgan odamning kayfiyati zo'r: quvonchini buzma, lekin bitta do'stona ilmoq tashla.",
+  talk: "Gapiga qo'shilib qo'ya qolma: undagi zaif joyni topib, o'z so'zi bilan unga qarshi chiq.",
+};
+
+/** Ready answers for when nothing the AI wrote was good enough: plain, always true, fit any message of that kind. */
+export const SAFE_LINES: Record<Situation, string[]> = {
+  insult: ["baland gapirganing bilan haq bo'lib qolmaysan", "haqorat dalil emas. gaping bo'lsa, gapir"],
+  complaint: ["to'g'ri, yomon aytibman. o'sha gapimni yo'q deb hisobla", "ha, bu safar gapim o'xshamadi. sen haqsan, lekin bunga o'rganib qolma"],
+  sad: ["eshitdim seni. bugun o'zingni qiynama, ozgina dam ol", "bunaqa kunlar o'tadi. gaplashging kelsa, shu yerdaman"],
+  angry: ["mayli, avval bir nafas ol, keyin gaplashamiz", "jahling chiqqani ko'rinib turibdi. sekinroq, birma-bir ayt"],
+  question: ["buni aniq bilmayman. taxmin qilib seni adashtirgandan ko'ra shuni ayta qolay", "aniq javobim yo'q, bilmagan narsamni bilaman demayman"],
+  joy: ["kayfiyating zo'r ekan, shunaqa ushlab tur", "xursandliging yaxshi, ertaga ham shunaqa kel"],
+  talk: ["bunga hozir arzigulik gapim yo'q. yo'q joydan to'qib ham o'tirmayman", "o'ylab ko'rdim, jo'yali javob chiqmadi. bema'nisini aytgandan ko'ra shuni tan olaman"],
+};
 
 const MOODS = [
   "kayfing zo'r, gapga to'lib-toshgansan",
