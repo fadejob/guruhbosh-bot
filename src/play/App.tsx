@@ -7,6 +7,7 @@ import { Art, BoardArt } from "./Art";
 import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
 import type { Mode } from "@/modules/arcade/rules/xo";
+import type { ZkBrief, ZkView } from "@/modules/zakovat/view";
 import { Back, Button, Levels, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
 
 const loadRoom = () => import("./Room");
@@ -14,14 +15,18 @@ const loadJump = () => import("./Jump");
 const loadPong = () => import("./Pong");
 const loadCheckers = () => import("./Checkers");
 const loadXo = () => import("./Xo");
+const loadZakovat = () => import("./Zakovat");
 const Room = dynamic(() => loadRoom().then((m) => m.Room), { ssr: false });
 const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
 const Pong = dynamic(() => loadPong().then((m) => m.Pong), { ssr: false });
 const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr: false });
 const XoMenu = dynamic(() => loadXo().then((m) => m.XoMenu), { ssr: false });
 const XoAi = dynamic(() => loadXo().then((m) => m.XoAi), { ssr: false });
+const Zakovat = dynamic(() => loadZakovat().then((m) => m.Zakovat), { ssr: false });
+/** The real Zakovat: the server keeps the questions, the clock and the answers. */
+const zakovatSource = { load: () => api<ZkView>("zk"), spin: () => api<ZkView>("zk_spin"), answer: (choice: number) => api<ZkView>("zk_answer", { choice }) };
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number } | { at: "zakovat" };
 export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O" };
 
 export function App() {
@@ -35,9 +40,10 @@ export function App() {
     setProblem(null);
     try {
       const got = await signIn(group);
-      fresh.current = !got.room;
+      fresh.current = !got.room && !got.toZakovat;
       setS(got);
       if (got.room) setScreen({ at: "room", id: got.room });
+      else if (got.toZakovat) setScreen({ at: "zakovat" });
     } catch (e) {
       setProblem({ text: (e as Error).message, offline: e instanceof ApiError && e.status === OFFLINE });
     }
@@ -105,6 +111,7 @@ export function App() {
       {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
       {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode, level) => setScreen({ at: "xo_ai", mode, level })} />}
       {screen.at === "xo_ai" && <XoAi mode={screen.mode} level={screen.level} onExit={goHome} />}
+      {screen.at === "zakovat" && <Zakovat source={zakovatSource} onExit={goHome} />}
       {/* the menu stays in place behind a game, so coming back shows it at once instead of building it again */}
       <div style={{ display: screen.at === "home" ? "contents" : "none" }}>
         {problem?.offline && !s ? (
@@ -170,9 +177,28 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
           <button className="go" onClick={() => void onGroup()}>Qayta urinish</button>
         </div>
       )}
+      {s?.zakovat && <ZakovatStrip z={s.zakovat} onOpen={() => go({ at: "zakovat" })} />}
       {s?.rooms.map((r) => <OpenRoom key={r.id} r={r} mine={r.players.some((p) => p.id === s.me.id)} onOpen={() => go({ at: "room", id: r.id })} />)}
       <div className="tiles">{tiles.map((t) => <Tile key={t.id} {...t} />)}</div>
     </main>
+  );
+}
+
+/** The week's Zakovat on the menu: open, coming, or waiting for its results. */
+function ZakovatStrip({ z, onOpen }: { z: ZkBrief; onOpen: () => void }) {
+  const day = (ms: number) => new Intl.DateTimeFormat("uz-UZ", { weekday: "long", hour: "2-digit", minute: "2-digit" }).format(ms);
+  const [title, note, go] =
+    z.state === "open"
+      ? ["Zakovat ochiq", z.left ? `${z.left} ta savolingiz bor` : "Ulushingiz tayyor", z.left ? "Kirish" : "Ko'rish"]
+      : z.state === "closed"
+        ? ["Zakovat yopildi", `Natija ${day(z.resultsAt)}`, "Ko'rish"]
+        : ["Zakovat yakshanba", z.texts ? `${z.texts} ta matn yig'ildi` : "Matnlar yig'ilmoqda", "Ko'rish"];
+  return (
+    <div className={`strip zk-strip ${z.state}`}>
+      <span className="zk-mark" aria-hidden>Z</span>
+      <p><b>{title}</b>{note}</p>
+      <button className="go" onClick={() => (haptic.tap(), onOpen())}>{go}</button>
+    </div>
   );
 }
 

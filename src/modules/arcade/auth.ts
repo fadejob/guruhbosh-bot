@@ -87,7 +87,7 @@ export async function openSession(initData: string, wanted?: string) {
   let gid: bigint | null = wanted && /^-?\d+$/.test(wanted) ? BigInt(wanted) : null;
   if (gid) room = null;
   else if (room) gid = (await prisma.gameRoom.findUnique({ where: { id: room }, select: { groupId: true } }))?.groupId ?? null;
-  else if (/^g\d+$/.test(start)) gid = -BigInt(start.slice(1));
+  else if (/^[gz]\d+$/.test(start)) gid = -BigInt(start.slice(1)); // z = straight to the group's Zakovat
   const listed = groups.some((g) => g.id === gid);
   if (gid && !listed && !(await isMember(gid, user))) throw new PlayError("Bu guruh a'zolari uchun", 403);
   gid ??= groups[0]?.id ?? null;
@@ -100,5 +100,6 @@ export async function openSession(initData: string, wanted?: string) {
     gid: gid.toString(),
     groups: list.map((g) => ({ id: g.id.toString(), title: g.title })),
     room,
+    toZakovat: start.startsWith("z") && !wanted,
   };
 }

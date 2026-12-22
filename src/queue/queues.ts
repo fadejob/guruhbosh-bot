@@ -23,6 +23,9 @@ export type AiJob =
   | { type: "quiz"; groupId: string }
   | { type: "zakovat_text"; groupId: string }
   | { type: "zakovat_banter"; groupId: string }
+  | { type: "zakovat_prepare"; groupId: string }
+  | { type: "zakovat_open"; groupId: string }
+  | { type: "zakovat_results"; groupId: string }
   | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number }
   | { type: "duel"; groupId: string; pair?: [string, string]; game?: string }
   | { type: "duel_start"; groupId: string }

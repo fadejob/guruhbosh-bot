@@ -8,11 +8,11 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatBanterDay, zakovatTextCount, zakovatTextDay } from "./plan";
+import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, weekday, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatBanterDay, zakovatTextCount, zakovatWeekDay, zakovatTextDay } from "./plan";
 
-const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text", "zakovat_banter"] as const;
+const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text", "zakovat_banter", "zakovat_prepare", "zakovat_open", "zakovat_results"] as const;
 const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
-const KEEP_LATE = new Set(["quiz_results", "weekly", "poll_close"]); // people already earned it: this still matters after an outage
+const KEEP_LATE = new Set(["quiz_results", "weekly", "poll_close", "zakovat_prepare", "zakovat_results"]); // people already earned it: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
 
@@ -42,6 +42,15 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
     ...(s.gamesEnabled && !has.has("weekly") ? weeklyDay(now, s.timezone) : []),
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("zakovat_banter") ? zakovatBanterDay(now, s.timezone) : []),
   ];
+  if (s.gamesEnabled) {
+    for (const e of zakovatWeekDay(now, s.timezone)) if (!has.has(e.kind)) plan.push(e);
+    // Sunday and still no questions (Saturday's run failed or never came): try again, once an hour
+    if (weekday(now, s.timezone) === "Sun" && has.has("zakovat_open")) {
+      const made = await prisma.zakovatGame.findFirst({ where: { groupId, opensAt: { lte: now }, closesAt: { gt: now } } });
+      const tried = await prisma.scheduledEvent.findFirst({ where: { groupId, kind: "zakovat_prepare", runAt: { gte: new Date(now.getTime() - 3600_000) } } });
+      if (!made && !tried && (await prisma.zakovatPost.count({ where: { groupId, gameId: null } }))) plan.push({ kind: "zakovat_prepare", runAt: now });
+    }
+  }
   if (s.gamesEnabled && !has.has("zakovat_text")) {
     // texts sent since the last game: the week's pile the Sunday questions are made from
     const weekSoFar = await prisma.zakovatPost.count({ where: { groupId, gameId: null } });

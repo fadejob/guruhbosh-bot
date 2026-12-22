@@ -10,14 +10,15 @@ import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
 import { BLOCKED_PLAY, isBlocked } from "@/modules/moderation/abuse";
 import { GAME_NAMES } from "@/modules/rival/record";
+import { zkAnswer, zkBrief, zkSpin, zkView } from "@/modules/zakovat/game";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const home = async (me: Me) => {
-  const [rooms, stats] = await Promise.all([openRooms(me.gid), myStats(me)]);
-  return { rooms, stats };
+  const [rooms, stats, zakovat] = await Promise.all([openRooms(me.gid), myStats(me), zkBrief(me).catch(() => null)]);
+  return { rooms, stats, zakovat };
 };
 
 /** "Show off in the group": the bot posts the record with a button to beat it. */
@@ -100,6 +101,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
         return NextResponse.json({ url: await roomUrl(id) });
       case "invite":
         return NextResponse.json(await invite(me, id));
+      case "zk":
+        return NextResponse.json(await zkView(me));
+      case "zk_spin":
+        if (!(await rateLimit(`zk:spin:${me.gid}:${me.uid}`, 6, 60))) throw new PlayError("Biroz sekinroq");
+        return NextResponse.json(await zkSpin(me));
+      case "zk_answer":
+        return NextResponse.json(await zkAnswer(me, Number(b.choice)));
       case "wait":
         return NextResponse.json(await waitRoom(id, me, Number(b.v) || 0, b.live === true, req.signal));
       case "solo":

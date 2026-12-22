@@ -63,6 +63,10 @@ export interface ZkView {
 /** The menu tile needs only this much. */
 export interface ZkBrief {
   state: ZkView["state"];
+  /** questions this person may still play */
   left: number;
+  /** texts collected for the next game */
+  texts: number;
   opensAt: number;
+  resultsAt: number;
 }

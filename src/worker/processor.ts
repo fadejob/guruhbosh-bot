@@ -18,6 +18,7 @@ import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { postZakovatText } from "../modules/zakovat/texts";
 import { postZakovatBanter } from "../modules/zakovat/banter";
+import { announceOpen, announceZakovat, prepareGame } from "../modules/zakovat/game";
 import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../modules/rival/rival";
 import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
@@ -70,6 +71,11 @@ export async function runAiJob(d: AiJob) {
     if (d.type === "reply" && d.reason === "media" && d.media) await enrichMedia(groupId, d.tgMessageId, d.media).catch(() => undefined); // still remembered
     return;
   }
+  // the week's questions can take minutes when the AI has to write some: their own lock, the chat keeps flowing
+  if (d.type === "zakovat_prepare") {
+    await withLock(`zk:${groupId}`, async () => (await prepareGame(groupId)) && announceOpen(groupId), { ttlMs: 290_000 }); // made late on Sunday: the group hears at once
+    return;
+  }
   // memes are slow → own lock so text replies keep flowing
   if (d.type === "meme") {
     await withLock(`meme:${groupId}`, () => orApology(groupId, d.replyTo, () => createMeme(groupId, d.idea, d.replyTo)), { ttlMs: 180_000 });
@@ -104,6 +110,10 @@ export async function runAiJob(d: AiJob) {
         return postZakovatText(groupId);
       case "zakovat_banter":
         return postZakovatBanter(groupId);
+      case "zakovat_open":
+        return announceOpen(groupId);
+      case "zakovat_results":
+        return announceZakovat(groupId);
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":

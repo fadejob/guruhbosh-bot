@@ -238,3 +238,6 @@ h1, h2, .modes b, .squares i, .said, .app strong, .tile > b, .rank b, .rank i, .
 .zk-options i { flex: none; width: 24px; font-size: 30px; color: var(--gold); } .zk-options span { flex: 1; font-weight: 600; }
 .zk-options button.on { background: var(--btn); color: var(--btn-ink); box-shadow: none; } .zk-options button.on i { color: var(--btn-ink); } .zk-options button:disabled:not(.on) { opacity: .4; }
 .zk-saved { margin-top: 14px; text-align: center; color: var(--gold); font-weight: 600; }
+
+/* the week's Zakovat on the menu */
+.zk-strip { background: #0f141c; border-color: rgba(242,203,107,.35); color: #f3f1ec; } .zk-strip p b { color: #f2cb6b; font-family: "Sofia Sans Extra Condensed", sans-serif; font-weight: 800; font-size: 19px; letter-spacing: .02em; text-transform: uppercase; } .zk-strip .zk-mark { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; border: 2px solid #f2cb6b; color: #f2cb6b; font-family: "Sofia Sans Extra Condensed", sans-serif; font-weight: 800; font-size: 20px; } .zk-strip.open .go { background: #f2cb6b; color: #1b1406; } .zk-strip:not(.open) .go { background: transparent; border: 1px solid rgba(242,203,107,.5); color: #f2cb6b; }

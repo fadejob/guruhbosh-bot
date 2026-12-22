@@ -34,7 +34,7 @@ export async function standings(groupId: bigint, from: Date, to: Date): Promise<
   const createdAt = { gte: from, lt: to };
   const [questions, duels] = await Promise.all([
     prisma.quizQuestion.findMany({ where: { groupId, closed: true, createdAt }, select: { correct: true, answers: { select: { userId: true, choice: true } } } }), // open questions would give the answer away
-    prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, OR: [{ game: { in: DUELS } }, { runKey: { endsWith: HOSTED } }], solo: false, createdAt }, _sum: { points: true } }),
+    prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, OR: [{ game: { in: [...DUELS, "zakovat"] } }, { runKey: { endsWith: HOSTED } }], solo: false, createdAt }, _sum: { points: true } }),
   ]);
   return addUp(
     questions.flatMap((q) => q.answers.filter((a) => a.choice === q.correct).map((a) => a.userId)),
@@ -62,7 +62,7 @@ export async function namesOf(ids: bigint[]) {
 /** `winners` are mentions, already HTML (pure). */
 export function weeklyHtml(rows: Standing[], names: Map<bigint, string>, winners: string[]): string {
   const cheer = winners.length > 1 ? `Bu hafta birinchi o'rin teng bo'lindi: ${winners.join(" va ")}. Tabriklaymiz!` : `Hafta g'olibi: ${winners[0]}. Tabriklaymiz!`;
-  return `🏆 <b>Haftalik ballar</b>\nTanlov savollari va duellar birga hisoblandi.\n\n${standingsHtml(rows, names)}\n\n${cheer}\nYangi hafta boshlandi, hisob yana noldan.`;
+  return `🏆 <b>Haftalik ballar</b>\nTanlov savollari, duellar va Zakovat birga hisoblandi.\n\n${standingsHtml(rows, names)}\n\n${cheer}\nYangi hafta boshlandi, hisob yana noldan.`;
 }
 
 /** The closing of the week. Silent when nobody earned anything. */

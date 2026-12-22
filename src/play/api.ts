@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomView } from "@/modules/arcade/rooms";
 import type { BoardRow } from "@/modules/arcade/scores";
+import type { ZkBrief } from "@/modules/zakovat/view";
 import { listen, type LiveConfig } from "./live";
 import { initData } from "./tg";
 
@@ -16,6 +17,7 @@ export interface OpenTable {
 export interface HomeData {
   rooms: OpenTable[];
   stats: { points: number; rank: number; best: Record<string, number> };
+  zakovat?: ZkBrief | null;
 }
 export interface Session extends HomeData {
   token: string;
@@ -23,6 +25,8 @@ export interface Session extends HomeData {
   gid: string;
   groups: { id: string; title: string }[];
   room: string | null;
+  /** opened from the group's Zakovat button */
+  toZakovat?: boolean;
   live: LiveConfig | null;
 }
 
@@ -53,7 +57,7 @@ async function call<T>(op: string, body: object, token?: string, signal?: AbortS
 function memoryKey(): string | null {
   const p = new URLSearchParams(initData());
   const start = p.get("start_param") ?? "";
-  if (start.startsWith("r_")) return null; // opens a table, not the menu
+  if (start.startsWith("r_") || start.startsWith("z")) return null; // opens a table or Zakovat, not the menu
   try {
     return `play:${(JSON.parse(p.get("user") ?? "") as { id: number }).id}:${start}`;
   } catch {

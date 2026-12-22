@@ -53,6 +53,29 @@ export function zakovatTextDay(now: Date, timeZone: string, count: number, rand:
 /** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel, its word on Zakovat) come between 17:00 and 23:30 only. */
 export const EVENING: [number, number] = [17, 23.5];
 
+/**
+ * The Sunday game: its questions are made on Saturday at 21:00, the group hears it is open on Sunday at 9:00,
+ * and the results come on Monday at 14:00. One planned late (the server was down) runs as soon as it can, the same day.
+ */
+export const ZK_PREPARE_AT = 21;
+export const ZK_OPEN_AT = 9;
+export const ZK_RESULTS_AT = 14;
+export function zakovatWeekDay(now: Date, timeZone: string): { kind: "zakovat_prepare" | "zakovat_open" | "zakovat_results"; runAt: Date }[] {
+  const day = localMidnight(now, timeZone).getTime();
+  const at = (h: number) => new Date(Math.max(now.getTime(), day + h * 60 * MIN));
+  const hour = (now.getTime() - day) / (60 * MIN);
+  switch (weekday(now, timeZone)) {
+    case "Sat":
+      return [{ kind: "zakovat_prepare", runAt: at(ZK_PREPARE_AT) }];
+    case "Sun":
+      return hour < 22 ? [{ kind: "zakovat_open", runAt: at(ZK_OPEN_AT) }] : [];
+    case "Mon":
+      return [{ kind: "zakovat_results", runAt: at(ZK_RESULTS_AT) }];
+    default:
+      return [];
+  }
+}
+
 /** Zarda's one line a day about the week's Zakovat, any minute of the evening. */
 export const zakovatBanterDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, EVENING, rand).map((runAt) => ({ kind: "zakovat_banter" as const, runAt }));
