@@ -27,7 +27,7 @@ export const HELP = `<b>GURUHBOSH</b> — guruhning hazilkash a'zosi 😎
 • /roastme — o'zingni roast qildir
 • /oyin — UNO, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
 
-O'zim ham vaqti-vaqti bilan gap tashlab turaman. Kuniga bitta latifa, 3 ta mantiqiy savol (natijasi kechqurun, eng past ball olgan tuzlanadi 😏) va ikkita kun dueli bor ⚔️`;
+Boshlovchi ham o'zimman: kuniga bitta latifa, 3 ta mantiqiy savol va ikkita kun dueli ⚔️ Natijalar har kuni soat 19:30 da, haftalik ballar yakshanba kuni 🏆`;
 
 const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
 

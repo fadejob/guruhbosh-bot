@@ -300,7 +300,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String // joke | duel | duel_start | quiz | quiz_results (planned) · import_digest | summarize (dedupe marks)
+  kind      String // joke | cheer | offer | duel | duel_start | quiz | quiz_results | weekly (planned) · import_digest | summarize (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())

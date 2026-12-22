@@ -26,7 +26,9 @@ export type AiJob =
   | { type: "duel"; groupId: string }
   | { type: "duel_start"; groupId: string }
   | { type: "quiz_results"; groupId: string }
-  | { type: "weekly_report"; groupId: string }
+  | { type: "weekly"; groupId: string }
+  | { type: "cheer"; groupId: string }
+  | { type: "offer"; groupId: string }
   | { type: "prediction"; groupId: string; replyTo?: number }
   | { type: "summarize"; groupId: string }
   | { type: "tick" }

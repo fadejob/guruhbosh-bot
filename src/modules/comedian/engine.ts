@@ -220,22 +220,3 @@ export async function welcome(groupId: bigint, userIds: bigint[]) {
 export async function prediction(groupId: bigint, replyTo?: number) {
   return comicLine(groupId, "prediction", `Guruh a'zolaridan biri yoki butun guruh uchun kulgili, absurd, lekin guruh kontekstiga bog'liq "bashorat" qil. 1-2 gap, astrolog ohangida.`, { replyTo });
 }
-
-export async function weeklyReport(groupId: bigint) {
-  const since = new Date(Date.now() - 7 * 864e5);
-  const top = await prisma.message.groupBy({
-    by: ["userId"],
-    where: { groupId, createdAt: { gte: since }, fromBot: false, userId: { not: null } },
-    _count: { _all: true },
-    orderBy: { _count: { userId: "desc" } },
-    take: 5,
-  });
-  const convs = await prisma.conversation.findMany({ where: { groupId, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 6 });
-  const stats = top.map((t) => `ID ${t.userId}: ${t._count._all} xabar`).join("; ");
-  await comicLine(
-    groupId,
-    "weekly_report",
-    `Haftalik komedik hisobot yoz (sport sharhlovchisi yoki yangiliklar boshlovchisi ohangida). Statistika: ${stats || "deyarli hech kim yozmadi"}. Hafta mavzulari: ${convs.map((c) => c.topic).join(", ") || "noma'lum"}. "Haftaning eng ko'p gapirgani", "haftaning eng jim odami" kabi nominatsiyalar ber, {{u:ID}} bilan belgila. 5-7 qisqa qator.`,
-    { maxTokens: 700 },
-  );
-}

@@ -18,9 +18,9 @@ function pickIn(now: Date, timeZone: string, [from, to]: [number, number], rand:
   return start < to ? [new Date(day + (start + rand() * (to - start)) * 60 * MIN)] : [];
 }
 
-/** Three logic questions a day and the results in the evening. */
-export const QUIZ_WINDOWS: [number, number][] = [[9, 11], [13, 15], [17, 18.5]];
-export const RESULTS_AT = 21.5;
+/** Three logic questions a day and the results at 19:30. */
+export const QUIZ_WINDOWS: [number, number][] = [[9, 11], [13, 15], [16, 17.25]];
+export const RESULTS_AT = 19.5;
 export function quizDay(now: Date, timeZone: string, rand: () => number = Math.random): { kind: "quiz" | "quiz_results"; runAt: Date }[] {
   const quizzes = QUIZ_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "quiz" as const, runAt }));
   return quizzes.length ? [...quizzes, { kind: "quiz_results", runAt: new Date(localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN) }] : [];
@@ -31,10 +31,41 @@ export const JOKE_WINDOW: [number, number] = [9, 18];
 export const jokeDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   pickIn(now, timeZone, JOKE_WINDOW, rand).map((runAt) => ({ kind: "joke" as const, runAt }));
 
-/** Two duel announcements a day, around lunch and in the evening. */
-export const DUEL_WINDOWS: [number, number][] = [[11, 12.5], [18.75, 20]];
+/** Two duel announcements a day, around lunch and in the evening; the second one starts by 19:00, so its points are in the day's results. */
+export const DUEL_WINDOWS: [number, number][] = [[11, 12.5], [17.5, 18.5]];
 export const duelDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
   DUEL_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "duel" as const, runAt }));
 
 /** The duel starts at the next full or half hour that leaves people at least 30 minutes. */
 export const duelStart = (now: Date): Date => new Date(Math.ceil((now.getTime() + 30 * MIN) / (30 * MIN)) * 30 * MIN);
+
+/** The presenter: a call to take part in the morning, an invitation to a game in the afternoon. */
+export const CHEER_WINDOW: [number, number] = [8.25, 9];
+export const OFFER_WINDOW: [number, number] = [15, 16];
+export const cheerDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, CHEER_WINDOW, rand).map((runAt) => ({ kind: "cheer" as const, runAt }));
+export const offerDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, OFFER_WINDOW, rand).map((runAt) => ({ kind: "offer" as const, runAt }));
+
+export const WEEK_MS = 7 * 864e5;
+const isSunday = (d: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short" }).format(d) === "Sun";
+
+/** The last 19:30 at or before `now`: where one day of points ends and the next begins. */
+export function lastResults(now: Date, timeZone: string): Date {
+  const at = (d: Date) => new Date(localMidnight(d, timeZone).getTime() + RESULTS_AT * 60 * MIN);
+  const today = at(now);
+  return today <= now ? today : at(new Date(localMidnight(now, timeZone).getTime() - 1));
+}
+
+/** The last Sunday 19:30 at or before `now`: where one week of points ends and the next begins. */
+export function lastWeekEnd(now: Date, timeZone: string): Date {
+  let end = lastResults(now, timeZone);
+  while (!isSunday(end, timeZone)) end = lastResults(new Date(end.getTime() - 1), timeZone);
+  return end;
+}
+
+/** The week's points are read out on Sunday, five minutes after the day's results. */
+export function weeklyDay(now: Date, timeZone: string): { kind: "weekly"; runAt: Date }[] {
+  const runAt = new Date(localMidnight(now, timeZone).getTime() + (RESULTS_AT * 60 + 5) * MIN);
+  return isSunday(now, timeZone) && now < runAt ? [{ kind: "weekly", runAt }] : [];
+}

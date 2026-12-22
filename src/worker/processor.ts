@@ -3,7 +3,7 @@ import type { Job } from "bullmq";
 import { withLock, logger } from "../lib/infra";
 import { sendHtml } from "../modules/telegram/api";
 import type { AiJob } from "../queue/queues";
-import { handleReply, welcome, prediction, weeklyReport } from "../modules/comedian/engine";
+import { handleReply, welcome, prediction } from "../modules/comedian/engine";
 import { enrichMedia, mentionsBot } from "../modules/comedian/media";
 import { createMeme } from "../modules/memes/meme";
 import { roastUser } from "../modules/roast/roast";
@@ -12,6 +12,8 @@ import { gameOnTimer } from "../modules/games/engine";
 import { tick } from "../modules/scheduler/scheduler";
 import { sendVideoFor } from "../modules/videos/videos";
 import { announceDuel, callDuel } from "../modules/arcade/challenge";
+import { announceWeek } from "../modules/arcade/points";
+import { postCheer, postOffer } from "../modules/arcade/presenter";
 import { tellJoke } from "../modules/comedian/jokes";
 import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { digestImported } from "../modules/history/history";
@@ -97,8 +99,12 @@ export async function runAiJob(d: AiJob) {
         return announceResults(groupId);
       case "prediction":
         return orApology(groupId, d.replyTo, () => prediction(groupId, d.replyTo));
-      case "weekly_report":
-        return weeklyReport(groupId);
+      case "weekly":
+        return announceWeek(groupId);
+      case "cheer":
+        return postCheer(groupId);
+      case "offer":
+        return postOffer(groupId);
     }
   });
   logger.info({ type: d.type, groupId: d.groupId, ms: Date.now() - started }, "ai job done");

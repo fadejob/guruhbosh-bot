@@ -1,11 +1,14 @@
 /**
- * Daily quiz: three logic questions a day with four options. Answers stay hidden until the evening,
- * when the bot announces who answered what and roasts the lowest score.
+ * Daily quiz: three logic questions a day with four options. Answers stay hidden until 19:30,
+ * when the bot announces who answered what, the points of the day (quiz and duels) and roasts the lowest score.
  */
 import { prisma } from "../../lib/infra";
+import { getSettings } from "../admin/settings";
+import { namesOf, standings, standingsHtml, type Standing } from "../arcade/points";
 import { comicLine } from "../comedian/engine";
-import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mentions/mentions";
+import { escapeHtml, mentionHtml } from "../mentions/mentions";
 import { ROAST_RULES } from "../roast/roast";
+import { lastResults } from "../scheduler/plan";
 import { sendHtml } from "../telegram/api";
 import { nextPuzzle } from "./puzzles";
 
@@ -22,7 +25,7 @@ export function shuffleOptions(options: string[], correct: number, rand: () => n
 }
 
 export function quizHtml(d: { question: string; options: string[] }): string {
-  return `🧠 <b>Mantiqiy savol</b>\n\n<b>${escapeHtml(d.question)}</b>\n\n${d.options.map((o, i) => `${LETTERS[i]}) ${escapeHtml(o)}`).join("\n")}\n\n<i>Bitta urinish. Kim nima deganini kechqurun aytaman, eng past ball olgan tuzlanadi 😏</i>`;
+  return `🧠 <b>Mantiqiy savol</b>\n\n<b>${escapeHtml(d.question)}</b>\n\n${d.options.map((o, i) => `${LETTERS[i]}) ${escapeHtml(o)}`).join("\n")}\n\n<i>Bitta urinish. Kim nima deganini soat 19:30 da aytaman, eng past ball olgan tuzlanadi 😏</i>`;
 }
 
 /** Post the next logic question. */
@@ -51,7 +54,7 @@ export async function answerQuiz(groupId: bigint, userId: bigint, data: string):
   if (!m || !q) return "Bu savol topilmadi";
   if (q.closed) return "Kech qolding, natijalar e'lon qilingan 😅";
   const r = await prisma.quizAnswer.createMany({ data: [{ questionId: q.id, userId, choice: Number(m[2]) }], skipDuplicates: true });
-  return r.count ? `${LETTERS[Number(m[2])]} qabul qilindi. Natija kechqurun 😏` : "Bitta urinish xolos, javobing allaqachon yozilgan 😎";
+  return r.count ? `${LETTERS[Number(m[2])]} qabul qilindi. Natija soat 19:30 da 😏` : "Bitta urinish xolos, javobing allaqachon yozilgan 😎";
 }
 
 export interface ResultQuestion {
@@ -75,14 +78,14 @@ export function scoreboard(qs: ResultQuestion[]): { userId: bigint; score: numbe
   return [...by.values()].sort((a, b) => b.score - a.score || b.answered - a.answered);
 }
 
-export function resultsHtml(qs: ResultQuestion[], names: Map<bigint, string>): string {
+export function resultsHtml(qs: ResultQuestion[], names: Map<bigint, string>, day: Standing[] = []): string {
   const name = (id: bigint) => names.get(id) ?? "kimdir";
   const blocks = qs.map((q, i) => {
     const who = q.answers.map((a) => `${name(a.userId)} ${LETTERS[a.choice]} ${a.choice === q.correct ? "✅" : "❌"}`).join(", ");
     return `<b>${i + 1}. ${escapeHtml(q.question)}</b>\nTo'g'ri javob: ${LETTERS[q.correct]}) ${escapeHtml(q.options[q.correct])}${q.explanation ? `\n<i>${escapeHtml(q.explanation)}</i>` : ""}\n${who || "hech kim javob bermadi"}`;
   });
-  const table = scoreboard(qs).map((r, i) => `${["🥇", "🥈", "🥉"][i] ?? "▫️"} ${name(r.userId)}: ${r.score}/${qs.length}`);
-  return `📊 <b>Bugungi viktorina natijalari</b>\n\n${blocks.join("\n\n")}${table.length ? `\n\n${table.join("\n")}` : ""}`;
+  const table = day.length ? `🏅 <b>Bugungi ballar</b>\n${standingsHtml(day, names)}` : "";
+  return `📊 <b>Bugungi natijalar</b>\n\n${[...blocks, table].filter(Boolean).join("\n\n")}`;
 }
 
 export async function announceResults(groupId: bigint): Promise<boolean> {
@@ -94,9 +97,10 @@ export async function announceResults(groupId: bigint): Promise<boolean> {
   if (!closed.count) return false;
 
   const board = scoreboard(rows);
-  const users: (MemberRef & { roastOptOut: boolean })[] = await prisma.user.findMany({ where: { id: { in: board.map((b) => b.userId) } } });
-  const names = new Map(users.map((u) => [u.id, escapeHtml(displayName(u))]));
-  await sendHtml(groupId, resultsHtml(rows, names));
+  const end = lastResults(new Date(), (await getSettings(groupId)).timezone);
+  const day = await standings(groupId, new Date(end.getTime() - 864e5), end);
+  const { users, names } = await namesOf([...board, ...day].map((b) => b.userId));
+  await sendHtml(groupId, resultsHtml(rows, names, day));
 
   if (!board.length) {
     await sendHtml(groupId, `${rows.length} ta savol tashladim, bitta ham javob yo'q. Mayli, bilmasligingizni yashirganingiz ham aqllilik 😌`);

@@ -3,7 +3,7 @@ import { fold, slipsIn, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, tellsWhat, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { duelDay, duelStart, jokeDay, localMidnight, quizDay } from "../src/modules/scheduler/plan";
+import { cheerDay, duelDay, duelStart, jokeDay, lastResults, lastWeekEnd, localMidnight, offerDay, quizDay, weeklyDay } from "../src/modules/scheduler/plan";
 import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
 import { classify, FEELINGS, pickFeeling, SAFE_LINES, situation, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
@@ -15,6 +15,8 @@ import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../src/
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
 import { pickLine } from "../src/modules/comedian/engine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
+import { addUp, standingsHtml, weeklyHtml } from "../src/modules/arcade/points";
+import { CHEERS, OFFERS } from "../src/modules/arcade/presenter";
 import { resultHtml, startHtml, WIN_LINES } from "../src/modules/arcade/host";
 import bank from "../src/data/logic.json";
 import jokes from "../src/data/jokes.json";
@@ -102,7 +104,7 @@ describe("scheduling", () => {
     expect(localMidnight(tashkent("2026-12-22T03:10:00"), TZ)).toEqual(tashkent("2026-12-22T00:00:00"));
     expect(quizDay(tashkent("2026-12-22T00:05:00"), TZ).map((e) => e.kind)).toEqual(["quiz", "quiz", "quiz", "quiz_results"]);
     const late = quizDay(tashkent("2026-12-22T14:00:00"), TZ, () => 0);
-    expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T17:00:00"), tashkent("2026-12-22T21:30:00")]);
+    expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T16:00:00"), tashkent("2026-12-22T19:30:00")]);
     expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ)).toEqual([]);
   });
   it("tells one joke between 9 and 18 and calls two duels", () => {
@@ -117,6 +119,20 @@ describe("scheduling", () => {
     expect(jokeDay(tashkent("2026-12-22T18:00:00"), TZ)).toEqual([]);
     expect(duelDay(night, TZ)).toHaveLength(2);
     expect(duelDay(tashkent("2026-12-22T14:00:00"), TZ)).toHaveLength(1);
+  });
+  it("ends the day at 19:30 and the week on Sunday at 19:30", () => {
+    expect(lastResults(tashkent("2026-12-22T19:30:00"), TZ)).toEqual(tashkent("2026-12-22T19:30:00"));
+    expect(lastResults(tashkent("2026-12-22T19:29:59"), TZ)).toEqual(tashkent("2026-12-21T19:30:00"));
+    expect(lastWeekEnd(tashkent("2026-12-27T19:35:00"), TZ)).toEqual(tashkent("2026-12-27T19:30:00"));
+    expect(lastWeekEnd(tashkent("2026-12-27T12:00:00"), TZ)).toEqual(tashkent("2026-12-20T19:30:00"));
+    expect(lastWeekEnd(tashkent("2026-12-30T01:00:00"), TZ)).toEqual(tashkent("2026-12-27T19:30:00"));
+    expect(weeklyDay(tashkent("2026-12-27T00:05:00"), TZ).map((e) => e.runAt)).toEqual([tashkent("2026-12-27T19:35:00")]);
+    expect(weeklyDay(tashkent("2026-12-27T20:00:00"), TZ)).toEqual([]);
+    expect(weeklyDay(tashkent("2026-12-26T12:00:00"), TZ)).toEqual([]);
+  });
+  it("plays every duel of the day before the results", () => {
+    for (const r of [0, 0.5, 0.999]) for (const d of duelDay(tashkent("2026-12-22T00:05:00"), TZ, () => r)) expect(duelStart(d.runAt).getTime()).toBeLessThanOrEqual(tashkent("2026-12-22T19:00:00").getTime());
+    expect([...cheerDay(tashkent("2026-12-22T00:05:00"), TZ), ...offerDay(tashkent("2026-12-22T00:05:00"), TZ)].map((e) => e.kind)).toEqual(["cheer", "offer"]);
   });
   it("starts a duel at a round time at least 30 minutes later", () => {
     expect(duelStart(tashkent("2026-12-22T11:10:00"))).toEqual(tashkent("2026-12-22T12:00:00"));
@@ -136,10 +152,24 @@ describe("quiz", () => {
   it("scores and prints who answered what", () => {
     const qs = [q(1, [[1n, 1], [2n, 0]]), q(3, [[1n, 3]])];
     expect(scoreboard(qs)).toEqual([{ userId: 1n, score: 2, answered: 2 }, { userId: 2n, score: 0, answered: 1 }]);
-    const html = resultsHtml(qs, new Map([[1n, "Ali"], [2n, "Vali"]]));
+    const names = new Map([[1n, "Ali"], [2n, "Vali"]]);
+    const html = resultsHtml(qs, names, addUp([1n, 1n], [{ userId: 2n, points: 15 }, { userId: 1n, points: 3 }]));
     expect(html).toContain("Ali B ✅, Vali A ❌");
     expect(html).toContain("2 &lt; 3?");
-    expect(html).toContain("🥇 Ali: 2/2");
+    expect(html).toContain("🥇 Vali: <b>15 ball</b> (duel 15)\n🥈 Ali: <b>13 ball</b> (savol 10, duel 3)");
+    expect(resultsHtml(qs, names)).not.toContain("ballar");
+  });
+  it("adds quiz and duel points up for the week, equal totals share a place", () => {
+    const names = new Map([[1n, "Ali"], [2n, "Vali"], [3n, "Gani"]]);
+    const rows = addUp([1n, 1n, 1n, 3n], [{ userId: 2n, points: 15 }, { userId: 4n, points: 0 }]);
+    expect(rows.map((r) => r.total)).toEqual([15, 15, 5]);
+    expect(standingsHtml(rows, names)).toBe("🥇 Vali: <b>15 ball</b> (duel 15)\n🥇 Ali: <b>15 ball</b> (savol 15)\n🥉 Gani: <b>5 ball</b> (savol 5)");
+    expect(weeklyHtml(rows, names, ["@vali", "@ali"])).toContain("teng bo'lindi: @vali va @ali");
+    expect(weeklyHtml(rows, names, ["@vali"])).toContain("Hafta g'olibi: @vali");
+  });
+  it("the presenter's lines are clean Uzbek", () => {
+    for (const l of [...CHEERS, ...OFFERS]) expect(l, l).toBe(l.replace(/[‘’ʻ—<>{}]/g, "").trim());
+    expect(new Set([...CHEERS, ...OFFERS]).size).toBe(CHEERS.length + OFFERS.length);
   });
   it("logic questions are complete and unique", () => {
     expect(new Set(bank.map((q) => q.id)).size).toBe(bank.length);

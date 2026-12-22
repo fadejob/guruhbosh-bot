@@ -33,10 +33,13 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
 ## O'zi nima qiladi
-- O'zidan faqat aniq narsa bilan chiqadi: latifa, duel va mantiqiy savol. Boshqa gap yozmaydi, videoni faqat so'rasangiz tashlaydi.
+- O'zidan faqat aniq narsa bilan chiqadi: ertalabki chaqiriq, latifa, mantiqiy savol, duel, o'yinga taklif va natijalar. Boshqa gap yozmaydi, videoni faqat so'rasangiz tashlaydi.
+- Ertalab 8:15-9:00 da kunni ochadi: qatnashishga chaqiradi va bu hafta kim oldinda ekanini aytadi. Kunduzi 15:00-16:00 da o'yinga taklif qiladi.
 - Kuniga bitta latifa aytadi, 9:00 dan 18:00 gacha tasodifiy vaqtda.
-- Kuniga 3 ta mantiqiy savol beradi, har birida 4 variant va bitta urinish. Soat 21:30 da to'g'ri javoblarni va kim nima deganini e'lon qiladi, eng past ball olganni tuzlaydi.
-- Kuniga 2 marta kun duelini e'lon qiladi (11:00-12:30 va 18:45-20:00 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi. Vaqti kelganda kelmagan raqibni chaqiradi, oxirida g'olibni e'lon qiladi.
+- Kuniga 3 ta mantiqiy savol beradi, har birida 4 variant va bitta urinish.
+- **Har kuni soat 19:30 da natijalar:** to'g'ri javoblar, kim nima degani va kunning ballari. Eng past ball olgan tuzlanadi.
+- **Yakshanba kuni 19:35 da haftalik ballar:** savollar va duellardan yig'ilgan ballar qo'shib hisoblanadi, hafta g'olibi e'lon qilinadi. Har to'g'ri javob 5 ball, duel ballari yuqoridagi jadvaldagidek (Sakrash dueli va do'st bilan Shashka).
+- Kuniga 2 marta kun duelini e'lon qiladi (11:00-12:30 va 17:30-18:30 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi. Vaqti kelganda kelmagan raqibni chaqiradi, oxirida g'olibni e'lon qiladi.
 - Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.
 - 23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.
 
