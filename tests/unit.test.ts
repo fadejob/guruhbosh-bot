@@ -163,3 +163,16 @@ describe("offence note under Zarda's answer", () => {
     expect(offenceNote("blocked", "Aziz")).toMatch(/^\n\n<i>\(🚫 Aziz .*2 kunga bloklandi.*\)<\/i>$/);
   });
 });
+
+describe("AI key usage", () => {
+  it("reads Groq limit headers and never keeps the key", async () => {
+    const { keyId, readLimits, usageDay } = await import("../src/modules/ai/usage");
+    const h = new Headers({ "x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "987", "x-ratelimit-reset-requests": "1m26s", "x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "7400" });
+    expect(readLimits(200, h, new Date("2026-12-23T10:00:00Z"))).toEqual({ at: "2026-12-23T10:00:00.000Z", status: 200, reqLimit: 1000, reqLeft: 987, reqReset: "1m26s", tokLimit: 8000, tokLeft: 7400 });
+    expect(readLimits(200, new Headers())).not.toHaveProperty("reqLimit");
+    const id = keyId("gsk_secretsecretsecret1234");
+    expect(id).toMatch(/^[0-9a-f]{10}-1234$/);
+    expect(id).not.toContain("secret");
+    expect(usageDay(new Date("2026-12-22T19:30:00Z"))).toBe("2026-12-23"); // already the 23rd in Tashkent
+  });
+});

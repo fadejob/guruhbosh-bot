@@ -6,6 +6,7 @@
  */
 import { env } from "../../lib/env";
 import { logger, sleep } from "../../lib/infra";
+import { recordCall, recordTokens } from "./usage";
 
 const BASE = "https://api.mistral.ai/v1";
 
@@ -30,6 +31,8 @@ export class AiUnavailableError extends Error {
 
 // ---- providers ----
 type Provider = "gemini" | "groq" | "mistral";
+/** Which key answered: chatOnce counts the tokens against it (admin panel usage). */
+const answeredBy = new WeakMap<Response, { provider: Provider; key: string }>();
 const BASES: Record<Provider, string> = { gemini: "https://generativelanguage.googleapis.com/v1beta/openai", groq: "https://api.groq.com/openai/v1", mistral: BASE };
 
 const keyList = (s: string) => s.split(/[,\s]+/).filter(Boolean);
@@ -106,16 +109,22 @@ async function request(
         ...init,
         signal: ctrl.signal,
         headers: { Authorization: `Bearer ${key}`, ...(init.headers ?? {}) },
+      }).catch((e) => {
+        recordCall(provider, key, model, 0, null, { error: (e as Error).message });
+        throw e;
       });
       clearTimeout(t);
       if (res.ok) {
         breaker[provider].failures = 0;
+        recordCall(provider, key, model, res.status, res.headers);
+        answeredBy.set(res, { provider, key });
         return res;
       }
       const body = await res.text();
       lastErr = new Error(`${provider} ${path} ${res.status}: ${body.slice(0, 300)}`);
+      const ra = Number(res.headers.get("retry-after")) || 0;
+      recordCall(provider, key, model, res.status, res.headers, { error: body.slice(0, 200), ...(provider === "groq" && res.status === 429 ? { restMs: Math.max(ra * 1000, 1000) } : {}) });
       if (res.status === 429 || res.status >= 500) {
-        const ra = Number(res.headers.get("retry-after")) || 0;
         if (provider === "groq" && res.status === 429) {
           restKey(key, Math.max(ra * 1000, 1000), model);
           continue; // switch to the next key immediately
@@ -153,13 +162,17 @@ async function askGemini(model: string, body: object, timeoutMs: number): Promis
       res = await fetch(`${BASES.gemini}/chat/completions`, { method: "POST", signal, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch (e) {
       last = (e as Error).message;
+      recordCall("gemini", key, model, 0, null, { error: last });
       break;
     }
     if (res.ok) {
       breaker.gemini.failures = 0;
+      recordCall("gemini", key, model, res.status, res.headers);
+      answeredBy.set(res, { provider: "gemini", key });
       return res;
     }
     last = `${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`;
+    recordCall("gemini", key, model, res.status, res.headers, { error: last, ...(res.status === 429 ? { restMs: 60_000 } : res.status === 401 || res.status === 403 ? { restMs: 12 * 60 * 60_000 } : {}) });
     if (res.status >= 500) busy++;
     else if (res.status === 429) restKey(key, 60_000, model);
     else if (res.status === 401 || res.status === 403) restKey(key, 12 * 60 * 60_000, model); // this key has no free tier
@@ -248,6 +261,8 @@ async function chatOnce(messages: ChatMessage[], opts: ChatOpts): Promise<ChatRe
     choices: { message: { content: string | Array<{ type: string; text?: string }> } }[];
     usage?: { prompt_tokens: number; completion_tokens: number };
   };
+  const by = answeredBy.get(res);
+  if (by) recordTokens(by.provider, by.key, model, (j.usage?.prompt_tokens ?? 0) + (j.usage?.completion_tokens ?? 0));
   const c = j.choices[0]?.message?.content;
   const text = typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("");
   return {
@@ -331,7 +346,7 @@ export async function transcribe(audio: Buffer, filename: string, language?: str
   form.append("model", groq ? env().GROQ_TRANSCRIBE_MODEL : env().MISTRAL_TRANSCRIBE_MODEL);
   form.append("file", new Blob([new Uint8Array(audio)]), filename.endsWith(".oga") ? filename.replace(/\.oga$/, ".ogg") : filename);
   if (language) form.append("language", language);
-  const res = await request("/audio/transcriptions", { provider: groq ? "groq" : "mistral", method: "POST", body: form, timeoutMs: 45_000, retries: 1 });
+  const res = await request("/audio/transcriptions", { provider: groq ? "groq" : "mistral", model: groq ? env().GROQ_TRANSCRIBE_MODEL : env().MISTRAL_TRANSCRIBE_MODEL, method: "POST", body: form, timeoutMs: 45_000, retries: 1 });
   const j = (await res.json()) as { text?: string };
   return (j.text ?? "").trim();
 }
