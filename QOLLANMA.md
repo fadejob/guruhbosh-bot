@@ -34,7 +34,7 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## Bot bilan gaplashish
 - `@kuldir_bizni_bot` deb belgilang, **Zarda** deb chaqiring yoki xabariga **reply** qiling. Aynan yozgan gapingizga raqibdek javob beradi: jahl, kinoya, maqtanish, shubha. Savolga baribir to'g'ri javob aytadi, xafa odam bilan urushmaydi.
-- Haqorat qilsangiz, ba'zan jahl bilan 10 daqiqaga ketib qoladi va gaplarga javob bermaydi, keyin o'zi qaytadi. Maqtasangiz, oldinroq qaytadi.
+- Haqorat qilsangiz, ba'zan jahl bilan 4 daqiqaga araz qilib ketadi va gaplarga javob bermaydi, keyin o'zi qaytadi. Maqtasangiz, oldinroq qaytadi.
 - **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi. Latifa yoqmasa, unga "tushunmadim" yoki "manosiz" deb reply qiling: bot uni bu guruhda boshqa aytmaydi.
 - **Tuzlash:** botni belgilab, "Azizni roast qil" yoki shunchaki "roast qil" deb yozing. Ism aytilmasa, kimni tuzlashni o'zi tanlaydi.
 - **Video:** botni belgilab, "video tashla futbol haqida" deb yozing.

@@ -122,6 +122,12 @@ export const SULKS = [
   "{A}, shu ham o'yin bo'ldimi? Ketdim, orqamdan yozma ham.",
   "Yetar! G'irromlar bilan vaqt o'tkazmayman. {A}, xursand bo'laver, men yo'qman.",
 ];
+/** Somebody writes to it while it is away. */
+export const SULKING = [
+  "gaplashmayapman. uzr so'rasang yoki maqtasang, o'ylab ko'raman",
+  "men yo'qman. jahlim tushsa, o'zim qaytaman",
+  "ko'rmayapsanmi, araz qilib o'tiribman. keyinroq yoz",
+];
 export const COMEBACKS = [
   "Qaytdim. Kechirganim yo'q, shunchaki bu yer mensiz zerikarli. Kim o'ynaydi?",
   "Nafas olib keldim. Endi jiddiy: kim chiqadi maydonga?",

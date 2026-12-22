@@ -40,7 +40,7 @@ const later = (groupId: bigint, kind: string, minutes: number) =>
   prisma.scheduledEvent.create({ data: { groupId, kind, runAt: new Date(Date.now() + minutes * 60_000) } });
 
 // ---- sulking: the bot leaves the talk for a while ----
-const SULK_MIN = 10;
+export const SULK_MIN = 4;
 const sulkKey = (groupId: bigint) => `rival:sulk:${groupId}`;
 export const isSulking = async (groupId: bigint) => !!(await kvGet(sulkKey(groupId)));
 export const endSulk = (groupId: bigint) => kvDel(sulkKey(groupId));

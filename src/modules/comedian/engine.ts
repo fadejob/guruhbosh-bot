@@ -12,13 +12,13 @@ import { renderMentions, normalizeAiMentions, escapeHtml, displayName, membersFo
 import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../moderation/moderation";
 import { getSettings } from "../admin/settings";
 import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation, treatment } from "../emotion/emotion";
-import { WALK_OUTS } from "../rival/lines";
+import { SULKING, WALK_OUTS } from "../rival/lines";
 import { isAfraid } from "../rival/fear";
 import { account, accountText, latestGames } from "../rival/record";
 import { roughEnough, roughIn, rudeWord, rudeWords } from "../rival/rude";
-import { endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
+import { SULK_MIN, endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
 import { botInfo, sendHtml, typing } from "../telegram/api";
-import { kvGet, kvSet } from "../../lib/kv";
+import { kvGet, kvSet, kvSetNx } from "../../lib/kv";
 import { slipsIn } from "../../lib/uzbek";
 
 async function logInteraction(
@@ -90,7 +90,10 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   const kind = situation(spoken, !!replied?.fromBot);
   if (sulking) {
     // it has walked out: only a kind word or a sad person brings it back early
-    if (kind !== "sad" && treatment(spoken) !== "praise") return logInteraction(groupId, "reply_sulking", null, null);
+    if (kind !== "sad" && treatment(spoken) !== "praise") {
+      if (await kvSetNx(`rival:sulkword:${groupId}`, "1", SULK_MIN * 60)) await sendHtml(groupId, escapeHtml(await nextOf(`rival:line:sulkword:${groupId}`, SULKING)), { replyTo: tgMessageId }); // once, so that silence is not taken for a fault
+      return logInteraction(groupId, "reply_sulking", null, null);
+    }
     await endSulk(groupId);
   } else if (kind === "insult" && (await startSulk(groupId, 0.35))) {
     await sendHtml(groupId, escapeHtml(await nextOf(`rival:line:walkout:${groupId}`, WALK_OUTS)), { replyTo: tgMessageId });
@@ -117,13 +120,13 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
     const manner =
       kind === "sad"
         ? " That person is down and the bot has called a truce: only warm, sincere support is right, any teasing or bragging scores 0."
-        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one rough word (jinni, tentak, ahmoq, ${rough}) are wanted, not required; offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
+        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one rough word (jinni, tentak, ahmoq, ${rough}) are allowed, never required: the tone must not lower a score, a calm, short or even friendly line is as good as an angry one. Offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
     const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most.${manner}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
     const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? ""), history].join(" ");
     let feedback = "";
     for (let i = 0; i < LINE_TRIES; i++) {
       const { data, meta } = await aiBanter(LineOptions, talkMessages(before, `${question}${feedback}\n${OPTIONS_JSON}}]`), { temperature: feedback ? 0.6 : 0.3, maxTokens: 500, timeoutMs: 25_000 });
-      const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: clean });
+      const { text, why } = await bestLine(ctx, task, data.options.map((x) => x.text), { real, fits: clean, last: i === LINE_TRIES - 1 });
       if (text && (await deliver(groupId, ctx, text, "reply", tgMessageId, meta))) return;
       if (!text) await logInteraction(groupId, "reply", meta, null, `no sense: ${why}`);
       feedback = retryNote(why);
@@ -146,7 +149,7 @@ async function scoreLines(ctx: JudgeContext, task: string, lines: string[], mode
     [
       {
         role: "user",
-        content: `A bot in an Uzbek friends' group chat wants to post ONE of the lines below. Score each like a strict reader with no goodwill: never repair a line in your head. Plain, unfunny, disagreeing or cheeky lines are fine; lines that are unclear are not. This is casual spoken Uzbek: small letters, dropped pronouns and short forms are normal and no mistake.
+        content: `A bot in an Uzbek friends' group chat wants to post ONE of the lines below. Score each like a strict reader with no goodwill: never repair a line in your head. Plain, unfunny, disagreeing or cheeky lines are fine; lines that are unclear are not. This is casual spoken Uzbek: small letters, dropped pronouns and short forms are normal and no mistake. A word you are not sure about is no mistake either: call a word wrong only when you know the right form for certain.
 Members:\n${membersForPrompt(ctx.members)}
 Known facts:\n${ctx.memories.join("\n") || "(none)"}
 What people wrote last:\n${talk || "(nobody wrote)"}
@@ -172,11 +175,11 @@ Return JSON: {"lines":[{"gap":"","score":0}]} with exactly ${lines.length} items
 
 const LINE_TRIES = 2; // the first try is written calmly (cleanest Uzbek), the second looks further
 type Read = { gap: string; score: number };
-/** The line both readers understood best; null = none is good enough. (pure) */
-export function pickLine(reads: Read[][]): number | null {
+/** The line both readers understood best; null = none is good enough. On the last try one doubting reader is outvoted: a ready general line would fit the message even less. (pure) */
+export function pickLine(reads: Read[][], last = false): number | null {
   const lowest = (i: number) => Math.min(...reads.map((r) => r[i].score));
   const mean = (i: number) => reads.reduce((s, r) => s + r[i].score, 0) / reads.length;
-  const good = (reads[0] ?? []).map((_, i) => i).filter((i) => lowest(i) >= 6 && mean(i) >= 7);
+  const good = (reads[0] ?? []).map((_, i) => i).filter((i) => lowest(i) >= (last ? 5 : 6) && mean(i) >= (last ? 6.5 : 7));
   return good.sort((a, b) => mean(b) - mean(a) || lowest(b) - lowest(a))[0] ?? null;
 }
 
@@ -184,13 +187,13 @@ export function pickLine(reads: Read[][]): number | null {
  * The only way from drafts to the group: two different models read exactly the texts that could be posted, the clearest one wins.
  * When neither reader can be reached nothing is good enough.
  */
-export async function bestLine(ctx: JudgeContext, task: string, drafts: string[], o: { real: string; wording?: boolean; fits?: (text: string) => boolean }): Promise<{ text: string | null; why: string }> {
+export async function bestLine(ctx: JudgeContext, task: string, drafts: string[], o: { real: string; wording?: boolean; fits?: (text: string) => boolean; last?: boolean }): Promise<{ text: string | null; why: string }> {
   const lines = [...new Set(drafts.map((d) => humanize(d, ctx.recentJokes)))].filter((l) => l && !leaksExample(l, o.real, { wording: o.wording }) && (o.fits?.(l) ?? true));
   if (!lines.length) return { text: null, why: `yaroqli variant yo'q: ${drafts.join(" / ")}` };
   const second = [...(useGemini() ? [env().GEMINI_FAST_MODEL] : []), ...(useGroq() ? [env().GROQ_SPARE_MODEL] : [])];
   const readers = second.length ? [[], second] : [[]]; // [] = the main model
   const reads = (await Promise.allSettled(readers.map((m) => scoreLines(ctx, task, lines, m)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  const best = pickLine(reads);
+  const best = pickLine(reads, o.last);
   const why = lines.map((l, i) => `"${l.slice(0, 100)}" ${reads.map((r) => r[i].score).join("+") || "tekshirilmadi"} ${reads.find((r) => r[i].score < 7)?.[i].gap.slice(0, 80) ?? ""}`).join(" | ");
   return { text: best === null ? null : lines[best], why };
 }
