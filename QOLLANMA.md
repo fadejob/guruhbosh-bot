@@ -1,6 +1,6 @@
 # GURUHBOSH — foydalanish qo'llanmasi
 
-Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, video topadi, savol beradi va o'yin o'ynatadi. Yozishmalarni o'qib, guruhning ohangini o'rganib boradi.
+Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, latifa aytadi, video topadi, savol beradi va o'yin o'ynatadi. Yozishmalarni o'qib, guruhning ohangini o'rganib boradi.
 
 ## O'yinlar
 - Guruhda `/oyin` yozing va **O'yinlarni ochish** tugmasini bosing.
@@ -26,13 +26,17 @@ Guruhning hazilkash a'zosi: gaplashadi, tuzlaydi, video topadi, savol beradi va 
 Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 
 ## Bot bilan gaplashish
-- `@kuldir_bizni_bot` deb belgilang yoki xabariga **reply** qiling. Ohangni vaziyatga qarab o'zi tanlaydi: hazil, dalda, turtki yoki achchiq javob.
+- `@kuldir_bizni_bot` deb belgilang yoki xabariga **reply** qiling. Ohangni vaziyatga qarab o'zi tanlaydi: odatda hazil, haqoratga qattiq javob, xafa odamga dalda.
+- **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi.
+- **Tuzlash:** botni belgilab, "Azizni roast qil" yoki shunchaki "roast qil" deb yozing. Ism aytilmasa, kimni tuzlashni o'zi tanlaydi.
 - **Video:** botni belgilab, "video tashla futbol haqida" deb yozing.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
 ## O'zi nima qiladi
 - Har 10-60 daqiqada tasodifiy vaqtda gap tashlaydi: hazil, savol, chaqiruv yoki video (kuniga 3 tagacha).
-- Kuniga 3 marta qisqa matn tashlaydi va hammani belgilaydi. 30-120 daqiqadan keyin shu matndan test savoli beradi. Soat 21:30 da kim nima deganini e'lon qiladi va eng past ball olganni tuzlaydi.
+- Kuniga bitta latifa aytadi, 9:00 dan 18:00 gacha tasodifiy vaqtda.
+- Kuniga 3 ta mantiqiy savol beradi, har birida 4 variant va bitta urinish. Soat 21:30 da to'g'ri javoblarni va kim nima deganini e'lon qiladi, eng past ball olganni tuzlaydi.
+- Kuniga 2 marta kun duelini e'lon qiladi (11:00-12:30 va 18:45-20:00 oralig'ida): ikki a'zoni belgilaydi, soatini aytadi va maydon tugmasini beradi. Stolga faqat shu ikki kishi o'tiradi, qolganlar tomosha qiladi.
 - Xabariga 😂 yoki 👎 bossangiz, keyingi videolarni shunga qarab tanlaydi.
 - 23:00 dan 08:00 gacha o'zidan yozmaydi, chaqirsangiz javob beradi.
 

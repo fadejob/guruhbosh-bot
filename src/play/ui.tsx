@@ -190,6 +190,7 @@ export function useCanvas(draw: (c: CanvasRenderingContext2D, dt: number, w: num
     let h = 0;
     const fit = () => {
       const ratio = pixelRatio();
+      if (w === el.clientWidth && h === el.clientHeight) return; // setting the size would wipe the picture
       w = el.clientWidth;
       h = el.clientHeight;
       el.width = Math.round(w * ratio);

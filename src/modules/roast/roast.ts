@@ -2,6 +2,7 @@
 import { prisma } from "../../lib/infra";
 import { getSettings } from "../admin/settings";
 import { comicLine } from "../comedian/engine";
+import { jokeSamples, tellJoke } from "../comedian/jokes";
 import { sendHtml } from "../telegram/api";
 import { rateLimit } from "../moderation/moderation";
 
@@ -39,13 +40,17 @@ export async function roastUser(groupId: bigint, targetId: bigint, requestedBy: 
     return;
   }
   const self = targetId === requestedBy;
-  const ok = await comicLine(
+  // hand-written jokes always make sense, so most roasts come from them; the rest use the person's own words
+  const ready = () => tellJoke(groupId, { heroId: targetId, replyTo });
+  const ok = (Math.random() < 0.65 && (await ready())) || (await comicLine(
     groupId,
     "roast",
     `${self ? "Foydalanuvchi o'zini roast qilishni so'radi (rozilik bor)." : `{{u:${requestedBy}}} so'rovi bilan`} {{u:${targetId}}} ni roast qil. ${ROAST_RULES}
-Uning guruhdagi gaplari va xotiradagi faktlardan foydalan, bittasini tanla. 1-2 qisqa gap. U haqida hech narsa bilmasang, fakt to'qima: jimligidan yoki oxirgi gapidan hazil chiqar.`,
+Uning guruhdagi gaplari va xotiradagi faktlardan foydalan, bittasini tanla. 1-2 qisqa gap. U haqida hech narsa bilmasang, fakt to'qima: jimligidan yoki oxirgi gapidan hazil chiqar.
+Hazilni shunday latifalardek qur: oddiy boshlanish, kutilmagan, lekin mantiqli yakun (gapini ko'chirma):
+${jokeSamples(2)}`,
     { replyTo, maxTokens: 400 },
-  );
+  ).catch(() => false)) || (await ready());
   if (ok) await prisma.usageLog.create({ data: { groupId, userId: requestedBy, action: "roast", detail: { target: targetId.toString() } } });
   return ok;
 }

@@ -23,13 +23,13 @@ export function Blinds({ who }: { who: "mafia" | "detective" | "doctor" | "citiz
 export function Towers() {
   return (
     <svg className="towers" viewBox="0 0 200 130" preserveAspectRatio="xMidYMax slice" aria-hidden>
-      <path d="M8 86l44-22 44 22-44 22z" fill="#e3c08a" /><path d="M8 86v60h44v-38z" fill="#b98a50" /><path d="M96 86v60H52v-38z" fill="#8f6535" />
-      <path d="M20 86l32-16 32 16-32 16z" fill="none" stroke="#a47c46" strokeWidth="1.500" />
+      <path d="M8 104l44-22 44 22-44 22z" fill="#e3c08a" /><path d="M8 104v42h44v-20z" fill="#b98a50" /><path d="M96 104v42H52v-20z" fill="#8f6535" />
+      <path d="M20 104l32-16 32 16-32 16z" fill="none" stroke="#a47c46" strokeWidth="1.500" />
       <path d="M108 50l44-22 44 22-44 22z" fill="#cfd3d8" /><path d="M108 50v96h44V72z" fill="#98a0a9" /><path d="M196 50v96h-44V72z" fill="#747d88" />
       <path d="M120 50l32-16 32 16-32 16z" fill="none" stroke="#a3abb4" strokeWidth="1.500" />
       <ellipse cx="152" cy="50" rx="13" ry="6.500" fill="none" stroke="#c8102e" strokeWidth="5" />
-      <ellipse cx="54" cy="88" rx="20" ry="8" fill="#17181a" opacity=".3" />
-      <image href="/play/pawn.svg" x="33" y="22" width="40" height="67" />
+      <ellipse cx="54" cy="106" rx="17" ry="7" fill="#17181a" opacity=".3" />
+      <image href="/play/pawn.svg" x="36" y="52" width="33" height="55" />
     </svg>
   );
 }

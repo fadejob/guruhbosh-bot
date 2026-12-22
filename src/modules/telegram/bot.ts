@@ -22,11 +22,12 @@ export const HELP = `<b>GURUHBOSH</b> — guruhning hazilkash a'zosi 😎
 
 • Meni <b>@ bilan belgilang</b> yoki xabarimga <b>reply</b> qiling — gapingizni o'qib, javob beraman
 • <b>Video tashla futbol haqida</b> — meni belgilab yozing, kanaldan kulgilisini topaman
+• <b>Latifa ayt</b> yoki <b>Azizni roast qil</b> — meni belgilab yozing, qahramoni guruhdan bo'ladi
 • /roast @user — yoki birovning xabariga reply qilib /roast
 • /roastme — o'zingni roast qildir
 • /oyin — UNO, Mafiya, Shashka, Sakrash, Ping-pong. Yutgan ball yig'adi 🎮
 
-O'zim ham vaqti-vaqti bilan gap tashlab turaman. Kuniga 3 ta savol bor, natijasi kechqurun: eng past ball olgan tuzlanadi 😏`;
+O'zim ham vaqti-vaqti bilan gap tashlab turaman. Kuniga bitta latifa, 3 ta mantiqiy savol (natijasi kechqurun, eng past ball olgan tuzlanadi 😏) va ikkita kun dueli bor ⚔️`;
 
 const playButton = () => (env().PUBLIC_URL ? { text: "🎮 O'yinlar", web_app: { url: `${env().PUBLIC_URL}/play` } } : null);
 

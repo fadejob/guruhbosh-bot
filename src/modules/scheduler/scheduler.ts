@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): spontaneous messages, quiz texts, their questions, quiz results
+ *  - planned events (scheduled_events with done=false): spontaneous messages, the daily joke, duels, quiz questions and results
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,10 +8,10 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { localMidnight, nextAutoAt, quizDay } from "./plan";
+import { duelDay, jokeDay, localMidnight, nextAutoAt, quizDay } from "./plan";
 
-const PLANNED = ["auto", "quiz", "quiz_ask", "quiz_results"] as const;
-const KEEP_LATE = new Set(["quiz_ask", "quiz_results"]); // people already read the text or answered: these still matter after an outage
+const PLANNED = ["auto", "joke", "duel", "quiz", "quiz_results"] as const;
+const KEEP_LATE = new Set(["quiz_results"]); // people already answered: this still matters after an outage
 type Planned = (typeof PLANNED)[number];
 const TOO_LATE_MS = 60 * 60_000;
 
@@ -23,15 +23,20 @@ async function once(groupId: bigint, kind: string, windowMs: number): Promise<bo
   return true;
 }
 
-/** Make sure the group has a next spontaneous message and today's quiz plan. */
+/** Make sure the group has a next spontaneous message and today's joke, duels and quiz; each is planned once a day. */
 export async function ensurePlan(s: GroupSettings, now: Date) {
   const { groupId } = s;
   if (!(await prisma.scheduledEvent.findFirst({ where: { groupId, kind: "auto", done: false } })))
     await prisma.scheduledEvent.create({ data: { groupId, kind: "auto", runAt: nextAutoAt(now, s) } });
-  if (!s.gamesEnabled) return;
   const today = localMidnight(now, s.timezone);
-  if (await prisma.scheduledEvent.findFirst({ where: { groupId, kind: { in: ["quiz", "quiz_results"] }, runAt: { gte: today, lt: new Date(today.getTime() + 864e5) } } })) return;
-  await prisma.scheduledEvent.createMany({ data: quizDay(now, s.timezone).map((e) => ({ groupId, ...e })) });
+  const rows = await prisma.scheduledEvent.findMany({ where: { groupId, kind: { in: ["joke", "duel", "quiz", "quiz_results"] }, runAt: { gte: today, lt: new Date(today.getTime() + 864e5) } }, select: { kind: true } });
+  const has = new Set(rows.map((r) => r.kind));
+  const plan = [
+    ...(s.autoJokes && s.activityLevel > 0 && !has.has("joke") ? jokeDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && !has.has("duel") ? duelDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && !has.has("quiz") && !has.has("quiz_results") ? quizDay(now, s.timezone) : []),
+  ];
+  if (plan.length) await prisma.scheduledEvent.createMany({ data: plan.map((e) => ({ groupId, ...e })) });
 }
 
 /** Claim due events and hand them to the job runner. */

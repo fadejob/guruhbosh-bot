@@ -11,8 +11,10 @@ import { getSettings } from "../admin/settings";
 import { redact, rateLimit } from "../moderation/moderation";
 import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
-import { SUMMARIZE_EVERY } from "../context/memory";
+import { getMembers, SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
+import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../comedian/intents";
+import { teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
 import { linkImports } from "../history/history";
@@ -180,6 +182,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
       await enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
       return res;
     }
+    if (await jokeOrRoast(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
     await enqueueAi(
       { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
       { jobId: `reply-${groupId}-${m.message_id}`, priority: 1 },
@@ -209,6 +212,28 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   return res; // unaddressed chat is only remembered; spontaneous messages come from the scheduler
 }
 
+
+/** "@bot latifa ayt", "@bot Azizni roast qil": hand the request to its own job; false = an ordinary message. */
+async function jokeOrRoast(groupId: bigint, askedBy: bigint, m: TgMessage, text: string): Promise<boolean> {
+  const joke = isJokeRequest(text);
+  if (!joke && !isRoastRequest(text)) return false;
+  const tagged = m.entities?.flatMap((e) => (e.type === "text_mention" && !e.user.is_bot ? [e.user.id] : []))[0];
+  const from = m.reply_to_message?.from;
+  const replied = from && !from.is_bot ? BigInt(from.id) : undefined;
+  const base = { groupId: groupId.toString(), replyTo: m.message_id };
+  if (joke) {
+    const heroId = tagged ? BigInt(tagged) : (namedMember(text, await teasable(groupId))?.id ?? replied);
+    await enqueueAi({ type: "joke", ...base, request: text.trim(), heroId: heroId?.toString() }, { jobId: `joke-${groupId}-${m.message_id}` });
+    return true;
+  }
+  const members = await getMembers(groupId);
+  const t = tagged ? { who: "member" as const, id: BigInt(tagged) } : roastTarget(text, members, replied);
+  if (t.who === "unclear") return false;
+  const others = t.who === "anyone" ? (await teasable(groupId)).filter((p) => p.id !== askedBy) : [];
+  const targetId = t.who === "member" ? t.id : (others[Math.floor(Math.random() * others.length)]?.id ?? askedBy);
+  await enqueueAi({ type: "roast", ...base, targetId: targetId.toString(), requestedBy: askedBy.toString() }, { jobId: `roast-${groupId}-${m.message_id}` });
+  return true;
+}
 
 /** New members joined. */
 export async function ingestNewMembers(m: TgMessage, bot: { id: number }) {

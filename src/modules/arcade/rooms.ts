@@ -34,6 +34,8 @@ interface RoomState {
   round: number;
   game: { deadline: number; seats: Seat[] } | null;
   award: Record<string, number> | null;
+  /** an announced duel: only these two may sit down, and the table waits for them even when empty */
+  pair?: { id: string; name: string }[];
 }
 const stateOf = (r: GameRoom) => r.state as unknown as RoomState;
 const people = (seats: Seat[]) => seats.filter((s) => !s.bot);
@@ -103,7 +105,7 @@ function view(r: GameRoom, uid: string) {
     host: r.hostId.toString(),
     seats: st.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })),
     min: rules.min,
-    max: rules.max,
+    max: st.pair?.length ?? rules.max,
     bots: rules.bots,
     game: st.game ? rules.view(st.game, uid) : null,
     winners: st.game ? rules.winners(st.game) : null,
@@ -241,7 +243,8 @@ async function settle(r: GameRoom, st: RoomState, winners: string[]) {
 
 // ---- the message in the group ----
 const inBackground = (fn: () => Promise<unknown>) => after(() => fn().catch((e) => logger.warn({ e: (e as Error).message }, "invite message failed")));
-const roomButton = async (id: string, text: string) => ({ inline_keyboard: [[{ text, url: `https://t.me/${(await botInfo()).username}?startapp=r_${id}` }]] });
+export const roomUrl = async (id: string) => `https://t.me/${(await botInfo()).username}?startapp=r_${id}`;
+const roomButton = async (id: string, text: string) => ({ inline_keyboard: [[{ text, url: await roomUrl(id) }]] });
 
 async function postInvite(r: GameRoom, name: string) {
   if (!(await rateLimit(`invite:${r.groupId}:${r.hostId}`, 5, 900))) return;
@@ -272,10 +275,22 @@ export async function createRoom(me: Me, type: string): Promise<RoomView> {
   return view(remember(r), me.uid);
 }
 
+/** A table for two chosen people; the caller posts the announcement and then links it with `linkInvite`. */
+export async function createChallenge(groupId: bigint, type: "duel" | "checkers", pair: { id: string; name: string }[]): Promise<string> {
+  const state: RoomState = { seats: [], round: 0, game: null, award: null, pair };
+  const r = await prisma.gameRoom.create({
+    data: { id: randomBytes(8).toString("base64url"), groupId, type, hostId: BigInt(pair[0].id), state: state as unknown as Prisma.InputJsonValue },
+  });
+  return r.id;
+}
+export const linkInvite = (id: string, inviteMsgId: number) => prisma.gameRoom.update({ where: { id }, data: { inviteMsgId } });
+export const dropRoom = (id: string) => prisma.gameRoom.deleteMany({ where: { id } });
+
 export async function joinRoom(me: Me, id: string): Promise<RoomView> {
   const r = await mutate(id, (st, room) => {
     if (st.seats.some((s) => s.id === me.uid)) return false;
     if (room.status === "playing") return false; // watches until the round ends
+    if (st.pair && !st.pair.some((p) => p.id === me.uid)) throw new PlayError(`Bu duel ${st.pair.map((p) => p.name).join(" va ")} uchun. Boshlanganda tomosha qilasiz`);
     const max = RULES[room.type as RoomGame].max;
     if (st.seats.length >= max) {
       const bot = st.seats.findLastIndex((s) => s.bot);
@@ -283,6 +298,7 @@ export async function joinRoom(me: Me, id: string): Promise<RoomView> {
       st.seats.splice(bot, 1);
     }
     st.seats.push({ id: me.uid, name: me.name });
+    if (!st.seats.some((s) => s.id === room.hostId.toString())) return { hostId: BigInt(me.uid) }; // the announced host is not here yet
   }, me);
   return view(r, me.uid);
 }
@@ -300,7 +316,7 @@ export async function leaveRoom(me: Me, id: string): Promise<void> {
       }
     }
     const next = people(st.seats)[0];
-    return next ? (room.hostId === BigInt(me.uid) ? { hostId: BigInt(next.id) } : {}) : { status: "closed" };
+    return next ? (room.hostId === BigInt(me.uid) ? { hostId: BigInt(next.id) } : {}) : st.pair && room.status !== "playing" ? {} : { status: "closed" };
   }, me);
   if (r.status !== "closed" || stateOf(r).round) return;
   inBackground(async () => {
@@ -352,9 +368,9 @@ export async function openRooms(gid: string) {
     orderBy: { createdAt: "desc" },
     take: 6,
   });
-  return open.map((r) => {
+  return open.filter((r) => stateOf(r).seats.length).map((r) => {
     const seats = stateOf(r).seats;
-    return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })), max: RULES[r.type as RoomGame].max };
+    return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })), max: stateOf(r).pair?.length ?? RULES[r.type as RoomGame].max };
   });
 }
 

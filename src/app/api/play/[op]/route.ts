@@ -4,7 +4,7 @@ import { captureError } from "@/lib/infra";
 import { rateLimit } from "@/lib/kv";
 import { PlayError, openSession, readToken, startGroup, type Me } from "@/modules/arcade/auth";
 import { liveConfig } from "@/modules/arcade/live";
-import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, waitRoom } from "@/modules/arcade/rooms";
+import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, roomUrl, waitRoom } from "@/modules/arcade/rooms";
 import { GAMES, board, myStats, saveSolo } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
@@ -60,7 +60,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
       case "act":
         return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>));
       case "link":
-        return NextResponse.json({ url: `https://t.me/${(await botInfo()).username}?startapp=r_${id}` });
+        return NextResponse.json({ url: await roomUrl(id) });
       case "wait":
         return NextResponse.json(await waitRoom(id, me, Number(b.v) || 0, b.live === true, req.signal));
       case "solo":

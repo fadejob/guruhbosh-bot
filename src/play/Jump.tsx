@@ -29,8 +29,10 @@ interface Anim {
   land: number; // seconds since landing
   cam: { x: number; y: number };
   floats: { x: number; y: number; text: string; age: number }[];
+  quiet: number; // seconds without any motion: then the last picture simply stays
+  size: string;
 }
-const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [] });
+const freshAnim = (seed: number): Anim => ({ run: new Run(seed), charge: -1, t: -1, from: { x: 0, y: 0 }, how: "stay", gained: 0, fall: 0, land: 9, cam: { x: 0, y: 0 }, floats: [], quiet: 0, size: "" });
 
 /** The course grows up-right and up-left on an isometric plane. */
 const iso = (x: number, y: number) => ({ x: (x - y) * 0.866, y: -(x + y) * 0.5 });
@@ -141,6 +143,11 @@ function Field({ seed, live, onScore, onEnd }: { seed: number; live: boolean; on
     const ease = 1 - Math.exp(-dt * 5);
     s.cam.x += (aim.x - s.cam.x) * ease;
     s.cam.y += (aim.y - s.cam.y) * ease;
+    const moving = s.charge >= 0 || s.t >= 0 || s.land < 0.2 || (s.fall > 0 && s.fall < 1) || s.floats.length > 0 || Math.hypot(aim.x - s.cam.x, aim.y - s.cam.y) > 0.1;
+    const size = `${w}x${h}`;
+    s.quiet = moving || size !== s.size ? 0 : s.quiet + dt;
+    s.size = size;
+    if (s.quiet > 2) return; // two spare seconds also cover the pictures that are still loading
     const at = (x: number, y: number) => {
       const p = iso(x, y);
       return { x: w / 2 + (p.x - s.cam.x) * k, y: h * 0.6 + (p.y - s.cam.y) * k };

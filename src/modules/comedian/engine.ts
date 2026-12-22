@@ -4,7 +4,7 @@
  */
 import { prisma, logger } from "../../lib/infra";
 import { IDEA_FIRST, leaksExample, personaMessages } from "../ai/persona";
-import { aiBanter, aiStructured, ComedianDecision, SenseCheck, ShortText } from "../ai/schemas";
+import { aiBanter, aiStructured, ComedianDecision, Polished, SenseCheck, ShortText } from "../ai/schemas";
 import { aiAvailable } from "../ai/mistral";
 import { buildContext, contextPrompt, realPeopleText, type GroupContext } from "../context/memory";
 import { renderMentions, normalizeAiMentions, escapeHtml, displayName, membersForPrompt } from "../mentions/mentions";
@@ -96,18 +96,30 @@ export async function handleReply(groupId: bigint, tgMessageId: number, reason: 
     : "";
 
   try {
-    const ask = () => aiBanter(
+    const ask = (feedback = "") => aiBanter(
       ComedianDecision,
       personaMessages(
         contextPrompt(ctx),
-        `${repliedLine}${author}: ${spoken || trigger.text}\n\n[${IDEA_FIRST} ${emotionHint(spoken)}${clipList}
+        `${repliedLine}${author}: ${spoken || trigger.text}\n\n[${IDEA_FIRST} ${emotionHint(spoken)}${clipList}${feedback}
 JSON: {"idea":"","text":"","action":"text"}. Kamdan-kam hollarda: ${extras.join("; ")}.]`,
       ),
       { temperature: 0.7, maxTokens: 400, timeoutMs: 25_000 },
     );
     const real = `${realPeopleText(ctx)} ${author} ${repliedLine} ${spoken}`;
     let { data, meta } = await ask();
-    if (leaksExample(data.text, real)) ({ data, meta } = await ask());
+    // read the answer once more before sending; when the reader is unavailable the answer goes out as it is
+    const read = async (text: string) =>
+      leaksExample(text, real)
+        ? { ok: false, why: "namunadagi odam yoki voqea ishlatilgan" }
+        : makesSense(ctx, `Answer this message of ${author}: ${repliedLine}"${spoken}". If it asks for a fact, the line must contain the right answer.`, text).catch(() => ({ ok: true, why: "" }));
+    if (data.text) {
+      const [r, clean] = await Promise.all([read(data.text), polish(data.text, data.idea, spoken)]);
+      if (r.ok) data.text = clean;
+      else {
+        ({ data, meta } = await ask(`\nOldingi urinishing yaramadi: "${data.text.slice(0, 160)}" (${r.why}). Sodda, mantiqli va aynan shu gapga javob bo'ladigan boshqa gap yoz.`));
+        if (data.text) data.text = await polish(data.text, data.idea, spoken);
+      }
+    }
     if (leaksExample(data.text, real)) data.text = direct ? "qo'y endi, bunga gap topolmay qoldim 😅" : "";
     if (direct && data.action === "none") data.action = "text";
     if (data.action === "none" || (!data.text && data.action === "text")) {
@@ -179,13 +191,38 @@ The line ({{u:ID}} = that member is tagged): "${text}"
 "score":
 8-10 = a normal person gets it at first reading. General remarks, questions, teasing, irony and obvious exaggeration need no source in the chat.
 4-6 = you have to guess what is meant, an odd phrase, or two parts that have nothing to do with each other; also a question that does not fit what that person said.
-0-3 = nonsense; states the opposite of how ordinary things work; claims an event about a named person that is not above; or names somebody who is not a member.
+0-3 = nonsense; states the opposite of how ordinary things work; claims something about a person that is not above, or that another person said or did; or names somebody who is not a member.
 Return JSON: {"meaning":"","score":0}`,
       },
     ],
     { temperature: 0, maxTokens: 400 },
   );
   return { ok: data.score >= SENSE_MIN, why: data.meaning };
+}
+
+/** A language repair may not turn into another message: same people tagged, similar length (pure). */
+export function sameLine(before: string, after: string): boolean {
+  const tags = (s: string) => (s.match(/\{\{u:-?\d+\}\}/g) ?? []).sort().join();
+  return after.trim().length > 0 && tags(before) === tags(after) && after.length < before.length * 1.6 + 20 && after.length > before.length * 0.5;
+}
+
+/** Proofread a finished line against what it was meant to say; the model's Uzbek has made-up words now and then. Never fails: the draft is the fallback. */
+async function polish(text: string, idea: string | null | undefined, said: string): Promise<string> {
+  const { data } = await aiBanter(
+    Polished,
+    [
+      {
+        role: "user",
+        content: `You are a strict Uzbek proofreader from Tashkent. A friend writes in a group chat${said ? ` as an answer to "${said.slice(0, 300)}"` : ""}.
+${idea ? `What they want to say: ${idea}\n` : ""}Draft: "${text}"
+"errors": the words in the draft (at most 5, no comments) that are not real Uzbek words, have a wrong person or tense ending, or do not fit the wanted meaning.
+"text": the final message: natural, grammatical spoken Uzbek (Latin, small letters, "sen" and never "siz" to one person), as short as the draft, same wit. Keep every {{u:ID}} tag as it is. Use only common words you are sure about. If the draft has no errors, repeat it exactly.
+Return JSON: {"errors":"","text":""}`,
+      },
+    ],
+    { temperature: 0, maxTokens: 500, timeoutMs: 12_000 },
+  ).catch(() => ({ data: { text: "" } }));
+  return sameLine(text, data.text) ? data.text.trim() : text;
 }
 
 /** `strict` (nobody asked for the line): two separate readings must both understand it, otherwise silence is better. */
@@ -205,6 +242,7 @@ export async function comicLine(groupId: bigint, kind: string, task: string, opt
   const ctx = await buildContext(groupId);
   if (!aiAvailable()) return false;
   const unasked = kind.startsWith("auto_");
+  const strict = unasked || kind === "roast"; // a roast has a ready joke to fall back on
   const real = `${realPeopleText(ctx)} ${task}`;
   let feedback = "";
   for (let i = 0; i < LINE_TRIES; i++) {
@@ -216,8 +254,8 @@ export async function comicLine(groupId: bigint, kind: string, task: string, opt
     // when the check itself is unavailable, a requested line still goes out; an unasked one is not worth the risk
     const check = leaksExample(data.text, real, { wording: true })
       ? { ok: false, why: "namunadagi odam yoki voqea ishlatilgan" }
-      : await makesSense(ctx, task, data.text, unasked).catch(() => ({ ok: !unasked, why: "tekshirib bo'lmadi" }));
-    if (check.ok) return deliver(groupId, ctx, data.text, kind, opts.replyTo, meta);
+      : await makesSense(ctx, task, data.text, strict).catch(() => ({ ok: !unasked, why: "tekshirib bo'lmadi" }));
+    if (check.ok) return deliver(groupId, ctx, await polish(data.text, data.idea, ""), kind, opts.replyTo, meta);
     await logInteraction(groupId, kind, meta, data.text, `no sense: ${check.why}`);
     feedback = `\nOldingi urinishing yaramadi: "${data.text.slice(0, 160)}" (${check.why}). Butunlay boshqa, sodda va mantiqli gap yoz.`;
   }

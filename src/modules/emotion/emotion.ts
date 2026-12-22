@@ -35,13 +35,15 @@ export function treatment(text: string): Treatment {
   return null;
 }
 
+const QUESTION = /\b(?:qaysi|qancha|nechta|necha|nechchi\w*|kim|qachon|qayer\w*|nega|nimaga|qanday|qanaqa)\b|\bnima(?:ga)?\b.*\?/;
 /** One-line hint for the prompt; the AI still decides the final tone. */
 export function emotionHint(text: string): string {
   const t = treatment(text);
-  if (t === "insult") return "U senga qo'pollik qildi: jahling chiqsin, achchiq kesatib qaytar, bo'sh kelma. So'kinma.";
+  if (t === "insult") return "U senga qo'pollik qildi: jahling chiqsin, qattiq va kesib qaytar, bo'sh kelma, uzr ham so'rama. So'kinma.";
   const e = classify(text);
   if (e === "SAD") return "Yozgan odam xafa yoki charchaganga o'xshaydi: ustidan kulma, avval tushun, keyin qisqa dalda yoki motivatsiya ber.";
   if (e === "ANG") return "Yozgan odam asabiylashganga o'xshaydi: yonini ol yoki vaziyatni hazilga bur, o'zini battar qizdirma.";
+  if (QUESTION.test(fold(text))) return "Bu savol: avval aynan shu savolga to'g'ri va aniq javobni ayt, keyin xohlasang bir og'iz hazil qo'sh. Javobni bilmasang, bilmasligingni ayt.";
   if (e === "JOY") return "Yozgan odamning kayfiyati zo'r: unga qo'shil, ustidan do'stona kul.";
   return "";
 }

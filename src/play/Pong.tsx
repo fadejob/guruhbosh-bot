@@ -59,6 +59,7 @@ interface Scene {
   net: HTMLCanvasElement;
   red: HTMLCanvasElement;
   black: HTMLCanvasElement;
+  still: boolean; // the empty table is already on screen: a menu above it costs no frames
 }
 
 /** Everything that stands still, painted once per screen size. */
@@ -114,7 +115,7 @@ function buildScene(w: number, h: number): Scene {
     c.fillRect(l.x, l.y - top - 2, r.x - l.x, 3);
   });
   const size = half * 0.5;
-  return { w, h, half, at, back, net, red: sprite("/play/racket-red.svg", size, size * 1.6), black: sprite("/play/racket-black.svg", size, size * 1.6) };
+  return { still: false, w, h, half, at, back, net, red: sprite("/play/racket-red.svg", size, size * 1.6), black: sprite("/play/racket-black.svg", size, size * 1.6) };
 }
 
 export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
@@ -212,8 +213,10 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     let sc = scene.current;
     if (!sc || sc.w !== w || sc.h !== h) sc = scene.current = buildScene(w, h);
     const { at, half, back, net, red, black } = sc;
+    if (phase !== "play" && sc.still) return;
     c.drawImage(back, 0, 0, w, h);
-    if (phase !== "play") return;
+    sc.still = phase !== "play";
+    if (sc.still) return;
     const racket = (pic: HTMLCanvasElement, x: number, y: number, z: number, swing: number, lean: number) => {
       const p = at(x, y, z);
       const rw = half * 0.46 * p.k;

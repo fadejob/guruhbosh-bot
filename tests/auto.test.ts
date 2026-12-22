@@ -3,15 +3,21 @@ import { fold, stem, toCyrillic, wordMatches } from "../src/lib/uzbek";
 import { isFunnyClip, isVideoRequest, parseChannelHtml, queryWords, scoreVideo, type ChannelVideo } from "../src/modules/videos/search";
 import { TOPICS, detectTopics, topicById } from "../src/modules/videos/topics";
 import { pickTopic } from "../src/modules/videos/videos";
-import { ASK_MAX, ASK_MIN, askAt, AUTO_MAX, AUTO_MIN, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
+import { AUTO_MAX, AUTO_MIN, duelDay, duelStart, jokeDay, localMidnight, nextAutoAt, quizDay } from "../src/modules/scheduler/plan";
 import { pickAutoKind } from "../src/modules/scheduler/auto";
-import { quizTextHtml, resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
+import { resultsHtml, scoreboard, shuffleOptions, type ResultQuestion } from "../src/modules/quiz/quiz";
 import { classify, treatment } from "../src/modules/emotion/emotion";
 import { reactionScore, textFeedback } from "../src/modules/emotion/feedback";
 import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
 import { leaksExample } from "../src/modules/ai/persona";
-import texts from "../src/data/quiz-texts.json";
+import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
+import { isJokeRequest, isRoastRequest, namedMember, roastTarget } from "../src/modules/comedian/intents";
+import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
+import { sameLine } from "../src/modules/comedian/engine";
+import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
+import bank from "../src/data/logic.json";
+import jokes from "../src/data/jokes.json";
 
 const TZ = "Asia/Tashkent";
 const settings = { quietStart: null, quietEnd: null, timezone: TZ };
@@ -112,12 +118,22 @@ describe("scheduling", () => {
     expect(late.map((e) => e.runAt)).toEqual([tashkent("2026-12-22T14:00:00"), tashkent("2026-12-22T17:00:00"), tashkent("2026-12-22T21:30:00")]);
     expect(quizDay(tashkent("2026-12-22T20:30:00"), TZ)).toEqual([]);
   });
-  it("asks 30–120 minutes after the text and before the results", () => {
-    const at = (t: string, r: number) => (askAt(tashkent(t), TZ, () => r).getTime() - tashkent(t).getTime()) / 60000;
-    expect(at("2026-12-22T10:00:00", 0)).toBe(ASK_MIN);
-    expect(at("2026-12-22T10:00:00", 1)).toBe(ASK_MAX);
-    expect(at("2026-12-22T19:30:00", 1)).toBe(75);
-    expect(at("2026-12-22T21:20:00", 1)).toBe(ASK_MIN);
+  it("tells one joke between 9 and 18 and calls two duels", () => {
+    const night = tashkent("2026-12-22T00:05:00");
+    const hour = (d: Date) => (d.getTime() - tashkent("2026-12-22T00:00:00").getTime()) / 36e5;
+    for (let i = 0; i < 200; i++) {
+      const plan = jokeDay(night, TZ);
+      expect(plan).toHaveLength(1);
+      expect(hour(plan[0].runAt)).toBeGreaterThanOrEqual(9);
+      expect(hour(plan[0].runAt)).toBeLessThan(18);
+    }
+    expect(jokeDay(tashkent("2026-12-22T18:00:00"), TZ)).toEqual([]);
+    expect(duelDay(night, TZ)).toHaveLength(2);
+    expect(duelDay(tashkent("2026-12-22T14:00:00"), TZ)).toHaveLength(1);
+  });
+  it("starts a duel at a round time at least 30 minutes later", () => {
+    expect(duelStart(tashkent("2026-12-22T11:10:00"))).toEqual(tashkent("2026-12-22T12:00:00"));
+    expect(duelStart(tashkent("2026-12-22T19:30:00"))).toEqual(tashkent("2026-12-22T20:00:00"));
   });
   it("chooses allowed kinds only", () => {
     for (let i = 0; i < 300; i++) {
@@ -144,14 +160,99 @@ describe("quiz", () => {
     expect(html).toContain("2 &lt; 3?");
     expect(html).toContain("🥇 Ali: 2/2");
   });
-  it("tags every member under the text", () => {
-    const html = quizTextHtml("a < b", [{ id: 1n, username: "ali", firstName: "Ali" }, { id: 2n, username: null, firstName: "Vali" }]);
-    expect(html).toContain('@ali <a href="tg://user?id=2">Vali</a>');
-    expect(html).toContain("a &lt; b");
+  it("logic questions are complete and unique", () => {
+    expect(new Set(bank.map((q) => q.id)).size).toBe(bank.length);
+    for (const q of bank) expect(new Set(q.options).size, q.question).toBe(4);
+    for (let i = 0; i < 3000; i++) {
+      const p = makePuzzle();
+      expect(new Set(p.options).size, `${p.question} ${p.options}`).toBe(4);
+      expect(p.question.length).toBeLessThan(250);
+    }
   });
-  it("has enough unique source texts", () => {
-    expect(new Set(texts.map((t) => t.id)).size).toBe(texts.length);
-    expect(texts.length).toBeGreaterThan(500);
+  it("never repeats a question while a new one exists", () => {
+    const used = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      const p = nextPuzzle(used);
+      expect(used.has(p.id), p.id).toBe(false);
+      used.add(p.id);
+    }
+  });
+});
+
+describe("requests to the bot", () => {
+  const members = [
+    { id: 1n, username: "aziz_uz", firstName: "Aziz" },
+    { id: 2n, username: null, firstName: "Bekzod" },
+    { id: 3n, username: null, firstName: "Ali" },
+    { id: 4n, username: null, firstName: "Ali" },
+  ];
+  it("recognises a joke request", () => {
+    for (const t of ["latifa ayt", "bitta latifa aytib ber", "латифа айт", "latifa bormi", "latifa", "futbol haqida latifa ayt-chi"]) expect(isJokeRequest(t), t).toBe(true);
+    for (const t of ["latifang zo'r chiqdi", "latifa aytma", "ayt qani nima gap", "kecha aytgan latifang bemaza"]) expect(isJokeRequest(t), t).toBe(false);
+  });
+  it("recognises a roast request and its target", () => {
+    for (const t of ["roast qil", "Azizni roast qil", "Bekzodni tuzla", "meni roast qilib ber", "roast"]) expect(isRoastRequest(t), t).toBe(true);
+    for (const t of ["roast qilma", "tuzlangan bodring", "roast nima degani"]) expect(isRoastRequest(t), t).toBe(false);
+    expect(roastTarget("Azizni roast qil", members)).toEqual({ who: "member", id: 1n });
+    expect(roastTarget("aziz_uz roast qil", members)).toEqual({ who: "member", id: 1n });
+    expect(roastTarget("meni roast qil", members)).toEqual({ who: "self" });
+    expect(roastTarget("roast qil", members, 2n)).toEqual({ who: "member", id: 2n });
+    expect(roastTarget("roast qil", members)).toEqual({ who: "anyone" });
+    expect(roastTarget("Karimni roast qil", members)).toEqual({ who: "unclear" });
+  });
+  it("never guesses between two people with one name", () => {
+    expect(namedMember("Alini roast qil", members)).toBeNull();
+    expect(roastTarget("Alini roast qil", members)).toEqual({ who: "unclear" });
+  });
+});
+
+describe("jokes and duels", () => {
+  const ali = { id: 1n, username: "ali", firstName: "A<b" };
+  const vali = { id: 2n, username: null, firstName: "Vali" };
+  it("tags the hero once and escapes names", () => {
+    expect(jokeHtml("{A} keldi, {a} ketdi. {A} qaytdi, {B} kuldi", ali, vali)).toBe('@ali keldi, A&lt;b ketdi. A&lt;b qaytdi, <a href="tg://user?id=2">Vali</a> kuldi');
+  });
+  it("every joke is ready for any name", () => {
+    expect(new Set(jokes.map((j) => j.id)).size).toBe(jokes.length);
+    for (const j of jokes) {
+      expect(j.text, j.text).toContain("{A}");
+      expect(j.text, j.text).not.toMatch(/\{[AaBb]\}(?:[\p{L}'‘’]| (?:ga|ni|ning|dan|da) )/u);
+      expect(jokeHtml(j.text, ali, vali)).not.toMatch(/[{}]/);
+    }
+  });
+  it("finds jokes on a subject", () => {
+    expect(jokesAbout(jokeSubject("futbol haqida latifa ayt")).every((j) => /futbol/i.test(j.text))).toBe(true);
+    expect(jokesAbout(jokeSubject("futbol haqida latifa ayt")).length).toBeGreaterThan(0);
+    for (const t of ["latifa ayt", "bitta kulgili latifa aytib ber", "guruhbosh yana boshqa latifa tashla", "latifa bormi", "menga yangi latifa kerak"]) expect(jokeSubject(t), t).toEqual([]);
+    expect(jokesAbout([])).toEqual([]);
+  });
+  it("picks two different rivals and lets the last pair rest", () => {
+    const four = [1n, 2n, 3n, 4n].map((id) => ({ id }));
+    for (let i = 0; i < 100; i++) {
+      const p = pickPair(four, ["1", "2"])!;
+      expect(p.map((x) => x.id).sort()).toEqual([3n, 4n]);
+    }
+    expect(pickPair([{ id: 1n }], [])).toBeNull();
+    expect(pickPair([{ id: 1n }, { id: 2n }], ["1", "2"])).toHaveLength(2);
+  });
+  it("announces with both names, the time and the score", () => {
+    for (const c of CALLS) {
+      const html = duelHtml(c, "duel", [ali, vali], "12:30", [2, 1]);
+      expect(html).toContain("@ali");
+      expect(html).toContain("Vali</a>");
+      expect(html).toContain("12:30");
+      expect(html).toContain("A&lt;b 2, Vali 1");
+      expect(html).not.toMatch(/[{}]/);
+    }
+  });
+});
+
+describe("language repair", () => {
+  it("accepts only a repaired version of the same line", () => {
+    expect(sameLine("{{u:1}} yotib uyqla", "{{u:1}} yotib uxla")).toBe(true);
+    expect(sameLine("{{u:1}} yotib uyqla", "yotib uxla")).toBe(false);
+    expect(sameLine("yotib uyqla", "")).toBe(false);
+    expect(sameLine("yotib uyqla", "yotib uxla, ertaga esa hammasini boshidan boshlaymiz do'stim")).toBe(false);
   });
 });
 

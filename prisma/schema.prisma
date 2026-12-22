@@ -300,7 +300,7 @@ model XpEvent {
 model ScheduledEvent {
   id        BigInt   @id @default(autoincrement())
   groupId   BigInt
-  kind      String // auto | quiz | quiz_results (planned) · import_digest | summarize (dedupe marks)
+  kind      String // auto | joke | duel | quiz | quiz_results (planned) · import_digest | summarize (dedupe marks)
   runAt     DateTime
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -428,7 +428,7 @@ model SentVideo {
 model QuizQuestion {
   id          BigInt   @id @default(autoincrement())
   groupId     BigInt
-  sourceId    String // id in src/data/quiz-texts.json
+  sourceId    String // id in src/data/logic.json or of a generated puzzle
   body        String
   question    String
   options     String[]

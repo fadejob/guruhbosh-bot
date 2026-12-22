@@ -5,6 +5,7 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/infra";
 
 export const ComedianDecision = z.object({
+  idea: z.string().optional().nullable(), // what the line is meant to say; the proofreader compares against it
   action: z.enum(["none", "text", "meme", "voice", "video"]).default("text"), // missing = plain text; an unknown action is still rejected
   text: z.string().max(600).default(""),
   meme_idea: z.string().max(400).optional().nullable(),
@@ -14,10 +15,11 @@ export const ComedianDecision = z.object({
 });
 export type ComedianDecision = z.infer<typeof ComedianDecision>;
 
-export const ShortText = z.object({ text: z.string().min(1).max(800) });
+export const ShortText = z.object({ idea: z.string().optional().nullable(), text: z.string().min(1).max(800) });
 
 /** Second look at a line before it is posted: would the group understand it, is everything in it real? */
 export const SenseCheck = z.object({ meaning: z.string().default(""), score: z.coerce.number().min(0).max(10) });
+export const Polished = z.object({ errors: z.unknown(), text: z.string().max(900).default("") });
 
 export const MemePlan = z.object({
   skip: z.boolean().optional(),
@@ -27,16 +29,6 @@ export const MemePlan = z.object({
 });
 
 export const VideoPick = z.object({ index: z.coerce.number().int().min(1).max(5).nullable(), text: z.string().max(400).nullable().default("") });
-
-export const QuizPlan = z.object({
-  pick: z.coerce.number().int().min(0).max(8), // 0 = none of the sources is good enough
-  text: z.string().max(700).default(""),
-  question: z.string().max(250).default(""),
-  options: z.array(z.string().min(1).max(90)).max(4).default([]),
-  correct: z.coerce.number().int().min(1).max(4).default(1),
-  explanation: z.string().max(300).default(""),
-});
-export const QuizCheck = z.object({ answer: z.coerce.number().int().min(0).max(4) });
 
 export const MemoryExtraction = z.object({
   summary: z.string().max(1200),
@@ -96,7 +88,7 @@ export async function aiBanter<T extends z.ZodTypeAny>(schema: T, messages: Chat
   const model = env().GROQ_BANTER_MODEL;
   if (!useGroq() || model === env().GROQ_CHAT_MODEL) return aiStructured(schema, messages, opts);
   try {
-    return await aiStructured(schema, messages, { ...opts, model, maxTokens: Math.min(opts.maxTokens ?? 250, 250) });
+    return await aiStructured(schema, messages, { ...opts, model, maxTokens: Math.min(opts.maxTokens ?? 250, 500) });
   } catch (e) {
     logger.warn({ e: (e as Error).message, model }, "banter model failed, using the main model");
     return aiStructured(schema, messages, opts);

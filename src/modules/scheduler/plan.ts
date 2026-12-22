@@ -29,27 +29,30 @@ export function localMidnight(d: Date, timeZone: string): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000);
 }
 
-/** When the reading text goes out; its question follows 30–120 minutes later. */
-export const TEXT_WINDOWS: [number, number][] = [[9, 11], [13, 15], [17, 18.5]];
-export const RESULTS_AT = 21.5;
-export const ASK_MIN = 30;
-export const ASK_MAX = 120;
-const ANSWER_TIME = 45;
-
-/** When to ask about a text posted at `now`: 30–120 minutes later, leaving people time to answer before the results. */
-export function askAt(now: Date, timeZone: string, rand: () => number = Math.random): Date {
-  const results = localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN;
-  const latest = Math.max(ASK_MIN, Math.min(ASK_MAX, (results - now.getTime()) / MIN - ANSWER_TIME));
-  return new Date(now.getTime() + (ASK_MIN + rand() * (latest - ASK_MIN)) * MIN);
-}
-
-/** Three quiz texts at random minutes of their windows and the results in the evening; slots already past are skipped. */
-export function quizDay(now: Date, timeZone: string, rand: () => number = Math.random): { kind: "quiz" | "quiz_results"; runAt: Date }[] {
+/** One random moment of the window, or none when the window is over; the past part of a running window is not used. */
+function pickIn(now: Date, timeZone: string, [from, to]: [number, number], rand: () => number): Date[] {
   const day = localMidnight(now, timeZone).getTime();
-  const at = (h: number) => new Date(day + h * 60 * MIN);
-  const quizzes = TEXT_WINDOWS.flatMap(([a, b]) => {
-    const from = Math.max(a, (now.getTime() - day) / (60 * MIN));
-    return from < b ? [{ kind: "quiz" as const, runAt: at(from + rand() * (b - from)) }] : [];
-  });
-  return quizzes.length ? [...quizzes, { kind: "quiz_results", runAt: at(RESULTS_AT) }] : [];
+  const start = Math.max(from, (now.getTime() - day) / (60 * MIN));
+  return start < to ? [new Date(day + (start + rand() * (to - start)) * 60 * MIN)] : [];
 }
+
+/** Three logic questions a day and the results in the evening. */
+export const QUIZ_WINDOWS: [number, number][] = [[9, 11], [13, 15], [17, 18.5]];
+export const RESULTS_AT = 21.5;
+export function quizDay(now: Date, timeZone: string, rand: () => number = Math.random): { kind: "quiz" | "quiz_results"; runAt: Date }[] {
+  const quizzes = QUIZ_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "quiz" as const, runAt }));
+  return quizzes.length ? [...quizzes, { kind: "quiz_results", runAt: new Date(localMidnight(now, timeZone).getTime() + RESULTS_AT * 60 * MIN) }] : [];
+}
+
+/** One joke a day, any minute between 9:00 and 18:00. */
+export const JOKE_WINDOW: [number, number] = [9, 18];
+export const jokeDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  pickIn(now, timeZone, JOKE_WINDOW, rand).map((runAt) => ({ kind: "joke" as const, runAt }));
+
+/** Two duel announcements a day, around lunch and in the evening. */
+export const DUEL_WINDOWS: [number, number][] = [[11, 12.5], [18.75, 20]];
+export const duelDay = (now: Date, timeZone: string, rand: () => number = Math.random) =>
+  DUEL_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "duel" as const, runAt }));
+
+/** The duel starts at the next full or half hour that leaves people at least 30 minutes. */
+export const duelStart = (now: Date): Date => new Date(Math.ceil((now.getTime() + 30 * MIN) / (30 * MIN)) * 30 * MIN);

@@ -1,0 +1,651 @@
+[
+ {
+  "id": "l1",
+  "question": "Uchta qutida olma, nok va aralash meva bor, lekin uchala yozuv ham noto'g'ri yopishtirilgan. Kamida nechta mevani olib ko'rib, hammasini aniqlasa bo'ladi?",
+  "options": [
+   "1 ta",
+   "2 ta",
+   "3 ta",
+   "6 ta"
+  ],
+  "explanation": "\"Aralash\" deb yozilgan qutidan bitta meva olinadi: u aralash emas, shundan qolgani ham kelib chiqadi."
+ },
+ {
+  "id": "l2",
+  "question": "Ikki ota va ikki o'g'il 3 ta olmani teng bo'lib, har biri bittadan yedi. Bu qanday bo'ldi?",
+  "options": [
+   "Ular uch kishi: bobo, ota, o'g'il",
+   "Bittasi yemagan",
+   "Bitta olma kesilgan",
+   "Olma 4 ta edi"
+  ],
+  "explanation": "O'rtadagi odam ham ota, ham o'g'il."
+ },
+ {
+  "id": "l3",
+  "question": "Poygada ikkinchi bo'lib ketayotganni quvib o'tdingiz. Endi nechanchisiz?",
+  "options": [
+   "Ikkinchi",
+   "Birinchi",
+   "Uchinchi",
+   "Oldingi o'rningizda"
+  ],
+  "explanation": "Ikkinchining o'rnini oldingiz, birinchi hali oldinda."
+ },
+ {
+  "id": "l4",
+  "question": "Poygada eng oxirgi ketayotganni quvib o'tdingiz. Endi nechanchisiz?",
+  "options": [
+   "Bunday bo'lishi mumkin emas",
+   "Oxirgidan bitta oldin",
+   "Oxirgi",
+   "Birinchi"
+  ],
+  "explanation": "Oxirgi odamning orqasida hech kim yo'q, uni quvib o'tib bo'lmaydi."
+ },
+ {
+  "id": "l5",
+  "question": "Koptok va raketka birga 110 ming so'm. Raketka koptokdan 100 ming so'm qimmat. Koptok qancha?",
+  "options": [
+   "5 ming",
+   "10 ming",
+   "15 ming",
+   "1 ming"
+  ],
+  "explanation": "5 + 105 = 110, farqi roppa-rosa 100."
+ },
+ {
+  "id": "l6",
+  "question": "5 ta dastgoh 5 daqiqada 5 ta detal yasaydi. 100 ta dastgoh 100 ta detalni qancha vaqtda yasaydi?",
+  "options": [
+   "5 daqiqa",
+   "100 daqiqa",
+   "20 daqiqa",
+   "1 daqiqa"
+  ],
+  "explanation": "Bitta dastgoh bitta detalni 5 daqiqada yasaydi, hammasi baravar ishlaydi."
+ },
+ {
+  "id": "l7",
+  "question": "Ko'ldagi nilufar har kuni ikki baravar ko'payadi va 48-kuni ko'lni to'liq qoplaydi. Yarmini qaysi kuni qoplagan?",
+  "options": [
+   "47-kuni",
+   "24-kuni",
+   "46-kuni",
+   "36-kuni"
+  ],
+  "explanation": "Oxirgi kuni ikki baravar bo'lgan, demak bir kun oldin yarmi edi."
+ },
+ {
+  "id": "l8",
+  "question": "Shilliqqurt 10 metrli quduqdan chiqyapti: kunduzi 3 metr chiqadi, kechasi 2 metr tushadi. Nechanchi kuni chiqadi?",
+  "options": [
+   "8-kuni",
+   "10-kuni",
+   "9-kuni",
+   "7-kuni"
+  ],
+  "explanation": "7 kundan keyin 7 metrda bo'ladi, 8-kuni 3 metr yurib chiqib ketadi."
+ },
+ {
+  "id": "l9",
+  "question": "Bir kilogramm paxta og'irmi yoki bir kilogramm temir?",
+  "options": [
+   "Teng",
+   "Temir",
+   "Paxta",
+   "Ob-havoga bog'liq"
+  ],
+  "explanation": "Ikkalasi ham bir kilogramm."
+ },
+ {
+  "id": "l10",
+  "question": "Do'xtir 3 ta dori berib, har yarim soatda bittadan iching dedi. Dori qancha vaqtga yetadi?",
+  "options": [
+   "1 soat",
+   "1,5 soat",
+   "2 soat",
+   "3 soat"
+  ],
+  "explanation": "Birinchisi hozir, ikkinchisi 30, uchinchisi 60 daqiqadan keyin."
+ },
+ {
+  "id": "l11",
+  "question": "Yog'ochni 5 bo'lakka arralash kerak. Har bir kesishga 2 daqiqa ketadi. Hammasiga qancha vaqt ketadi?",
+  "options": [
+   "8 daqiqa",
+   "10 daqiqa",
+   "5 daqiqa",
+   "12 daqiqa"
+  ],
+  "explanation": "5 bo'lak uchun 4 marta kesiladi."
+ },
+ {
+  "id": "l12",
+  "question": "Soat 6 da devor soati 6 marta 30 soniyada bong uradi. 12 marta qancha vaqtda uradi?",
+  "options": [
+   "66 soniya",
+   "60 soniya",
+   "55 soniya",
+   "72 soniya"
+  ],
+  "explanation": "6 bong orasida 5 ta oraliq, har biri 6 soniya. 12 bongda 11 ta oraliq."
+ },
+ {
+  "id": "l13",
+  "question": "Birinchi qavatdan uchinchiga chiqishda 40 zina bor. Birinchidan oltinchiga nechta zina?",
+  "options": [
+   "100",
+   "80",
+   "120",
+   "240"
+  ],
+  "explanation": "Har qavat orasi 20 zina, beshta oraliq."
+ },
+ {
+  "id": "l14",
+  "question": "Qaysi oyda 28 kun bor?",
+  "options": [
+   "Hamma oyda",
+   "Faqat fevralda",
+   "Fevral va aprelda",
+   "Kabisa yilida hech qaysida"
+  ],
+  "explanation": "Har bir oyda kamida 28 kun bor."
+ },
+ {
+  "id": "l15",
+  "question": "Qorong'i xonada 10 ta qora va 10 ta oq paypoq bor. Aniq bir xil rangli juft chiqishi uchun kamida nechta olish kerak?",
+  "options": [
+   "3 ta",
+   "2 ta",
+   "11 ta",
+   "10 ta"
+  ],
+  "explanation": "Rang ikkita, uchinchi paypoq albatta biriga to'g'ri keladi."
+ },
+ {
+  "id": "l16",
+  "question": "Qorong'i xonada 10 ta qora va 10 ta oq paypoq bor. Aniq bir juft QORA paypoq chiqishi uchun kamida nechta olish kerak?",
+  "options": [
+   "12 ta",
+   "3 ta",
+   "11 ta",
+   "2 ta"
+  ],
+  "explanation": "Eng yomon holatda avval 10 ta oq chiqadi, keyin 2 ta qora."
+ },
+ {
+  "id": "l17",
+  "question": "Har akaning bitta singlisi bor. Oilada 4 o'g'il bo'lsa, jami nechta farzand?",
+  "options": [
+   "5 ta",
+   "8 ta",
+   "6 ta",
+   "4 ta"
+  ],
+  "explanation": "Singil hammasiga bitta."
+ },
+ {
+  "id": "l18",
+  "question": "Sardorning onasida uch farzand: Yanvar, Fevral va yana biri. Uchinchisining ismi nima?",
+  "options": [
+   "Sardor",
+   "Mart",
+   "Aprel",
+   "Bilib bo'lmaydi"
+  ],
+  "explanation": "Bu Sardorning onasi-ku."
+ },
+ {
+  "id": "l19",
+  "question": "Kechadan oldingi kun chorshanba bo'lsa, ertadan keyingi kun qaysi?",
+  "options": [
+   "Yakshanba",
+   "Shanba",
+   "Dushanba",
+   "Juma"
+  ],
+  "explanation": "Bugun juma, ertaga shanba, undan keyin yakshanba."
+ },
+ {
+  "id": "l20",
+  "question": "Ota 40 yoshda, o'g'il 10 yoshda. Necha yildan keyin ota o'g'ildan ikki baravar katta bo'ladi?",
+  "options": [
+   "20 yildan keyin",
+   "10 yildan keyin",
+   "30 yildan keyin",
+   "15 yildan keyin"
+  ],
+  "explanation": "60 va 30."
+ },
+ {
+  "id": "l21",
+  "question": "Akam 6 yoshda bo'lganida men undan ikki baravar kichik edim. Hozir akam 40 yoshda. Men nechchidaman?",
+  "options": [
+   "37 da",
+   "20 da",
+   "34 da",
+   "43 da"
+  ],
+  "explanation": "Farq 3 yil, u o'zgarmaydi."
+ },
+ {
+  "id": "l22",
+  "question": "2, 6, 12, 20, 30, ... Keyingi son?",
+  "options": [
+   "42",
+   "40",
+   "36",
+   "44"
+  ],
+  "explanation": "Farqlar 4, 6, 8, 10, demak keyingisi 12."
+ },
+ {
+  "id": "l23",
+  "question": "1, 1, 2, 3, 5, 8, 13, ... Keyingi son?",
+  "options": [
+   "21",
+   "18",
+   "20",
+   "26"
+  ],
+  "explanation": "Har son oldingi ikkitasining yig'indisi."
+ },
+ {
+  "id": "l24",
+  "question": "3, 4, 6, 9, 13, ... Keyingi son?",
+  "options": [
+   "18",
+   "17",
+   "19",
+   "16"
+  ],
+  "explanation": "Har safar bittaga ko'proq qo'shiladi: +1, +2, +3, +4, +5."
+ },
+ {
+  "id": "l25",
+  "question": "81, 27, 9, 3, ... Keyingi son?",
+  "options": [
+   "1",
+   "0",
+   "2",
+   "6"
+  ],
+  "explanation": "Har safar 3 ga bo'linadi."
+ },
+ {
+  "id": "l26",
+  "question": "2, 3, 5, 7, 11, 13, ... Keyingi son?",
+  "options": [
+   "17",
+   "15",
+   "19",
+   "16"
+  ],
+  "explanation": "Bular tub sonlar."
+ },
+ {
+  "id": "l27",
+  "question": "O'quvchi safda oldindan sanasa ham, orqadan sanasa ham 13-o'rinda turibdi. Safda nechta odam bor?",
+  "options": [
+   "25",
+   "26",
+   "24",
+   "27"
+  ],
+  "explanation": "Oldida 12, orqasida 12 va o'zi."
+ },
+ {
+  "id": "l28",
+  "question": "Bitta kemaga 2 kishi sig'adi. Haydovchisi yo'q, kimdir qaytarib kelishi kerak. 3 do'st daryodan kamida necha marta suzib o'tadi (borish va qaytish alohida)?",
+  "options": [
+   "3 marta",
+   "2 marta",
+   "4 marta",
+   "5 marta"
+  ],
+  "explanation": "Ikkitasi boradi, biri qaytadi, yana ikkitasi boradi."
+ },
+ {
+  "id": "l29",
+  "question": "Dehqonda bo'ri, echki va karam bor, qayiqqa bittasi sig'adi. Birinchi bo'lib nimani olib o'tadi?",
+  "options": [
+   "Echkini",
+   "Bo'rini",
+   "Karamni",
+   "Farqi yo'q"
+  ],
+  "explanation": "Bo'ri bilan karam birga qolsa, hech narsa bo'lmaydi."
+ },
+ {
+  "id": "l30",
+  "question": "8 ta tangadan bittasi yengil. Tosh qo'yilmaydigan tarozida kamida necha marta tortib aniq topiladi?",
+  "options": [
+   "2 marta",
+   "3 marta",
+   "4 marta",
+   "1 marta"
+  ],
+  "explanation": "3 ta bilan 3 tani tortamiz, keyin qolgan 2 yoki 3 tadan birini."
+ },
+ {
+  "id": "l31",
+  "question": "9 ta tangadan bittasi yengil. Pallali tarozida necha marta tortib aniq topiladi?",
+  "options": [
+   "2 marta",
+   "3 marta",
+   "4 marta",
+   "8 marta"
+  ],
+  "explanation": "Har tortish uch guruhdan birini qoldiradi: 9, 3, 1."
+ },
+ {
+  "id": "l32",
+  "question": "5 litr va 3 litrli ikki idish bor. Roppa-rosa 4 litr suv o'lchasa bo'ladimi?",
+  "options": [
+   "Ha, shu ikki idishning o'zi bilan",
+   "Yo'q",
+   "Faqat uchinchi idish bilan",
+   "Faqat tarozi bilan"
+  ],
+  "explanation": "5 dan 3 ga quyamiz, 2 qoladi. Uni 3 ga solamiz, 5 ni to'ldirib, 1 litr quysak, 4 qoladi."
+ },
+ {
+  "id": "l33",
+  "question": "Kim rostgo'yligini so'rashdi. Ali: \"Vali yolg'onchi\". Vali: \"Ikkimiz ham yolg'onchimiz\". Rostgo'y doim rost, yolg'onchi doim yolg'on gapiradi. Kim rostgo'y?",
+  "options": [
+   "Ali",
+   "Vali",
+   "Ikkalasi",
+   "Hech qaysisi"
+  ],
+  "explanation": "Vali rost gapirsa, o'ziga qarshi chiqadi. Demak u yolg'onchi, Ali esa rost aytdi."
+ },
+ {
+  "id": "l34",
+  "question": "Rostgo'y va yolg'onchi ikki qorovul. Bittasidan so'raysiz: \"Sherigingiz qaysi eshikni to'g'ri deydi?\" Keyin nima qilasiz?",
+  "options": [
+   "U aytganining aksini tanlaysiz",
+   "U aytganini tanlaysiz",
+   "Farqi yo'q",
+   "Yana so'raysiz"
+  ],
+  "explanation": "Ikkalasi ham bu savolga noto'g'ri eshikni ko'rsatadi."
+ },
+ {
+  "id": "l35",
+  "question": "Hamma mushuk uxlaydi. Momiq uxlayapti. Demak...",
+  "options": [
+   "Momiq mushukligi aniq emas",
+   "Momiq mushuk",
+   "Momiq mushuk emas",
+   "Uxlaganlar hammasi mushuk"
+  ],
+  "explanation": "Mushuklar uxlaydi, lekin uxlagan har kim mushuk emas."
+ },
+ {
+  "id": "l36",
+  "question": "Hech bir dangasa erta turmaydi. Botir har kuni erta turadi. Demak...",
+  "options": [
+   "Botir dangasa emas",
+   "Botir dangasa",
+   "Botir mehnatkash emas",
+   "Hech narsa aniq emas"
+  ],
+  "explanation": "Dangasa bo'lganida erta turmasdi."
+ },
+ {
+  "id": "l37",
+  "question": "Aziz Boburdan oldin, Sardor esa Azizdan oldin keldi. Kim eng oxirgi keldi?",
+  "options": [
+   "Bobur",
+   "Aziz",
+   "Sardor",
+   "Bilib bo'lmaydi"
+  ],
+  "explanation": "Tartib: Sardor, Aziz, Bobur."
+ },
+ {
+  "id": "l38",
+  "question": "Xonada 4 burchak, har burchakda mushuk, har mushuk 3 ta mushukni ko'ryapti. Xonada nechta mushuk bor?",
+  "options": [
+   "4 ta",
+   "12 ta",
+   "16 ta",
+   "7 ta"
+  ],
+  "explanation": "Har biri qolgan uchtasini ko'ryapti."
+ },
+ {
+  "id": "l39",
+  "question": "Daraxtda 10 ta qush bor edi. Ovchi bittasini otdi. Daraxtda nechta qoldi?",
+  "options": [
+   "Bitta ham qolmadi",
+   "9 ta",
+   "10 ta",
+   "1 ta"
+  ],
+  "explanation": "O'q ovozidan qolgani uchib ketadi."
+ },
+ {
+  "id": "l40",
+  "question": "Stolda 7 ta sham yonyapti edi, 2 tasi o'chdi. Ertalab nechta sham qoladi?",
+  "options": [
+   "2 ta",
+   "5 ta",
+   "7 ta",
+   "Bitta ham qolmaydi"
+  ],
+  "explanation": "Yongan 5 tasi erib tugaydi, o'chgan 2 tasi butun qoladi."
+ },
+ {
+  "id": "l41",
+  "question": "Yarim tunda yomg'ir yog'yapti. 72 soatdan keyin quyosh chiqib turishi mumkinmi?",
+  "options": [
+   "Yo'q, yana yarim tun bo'ladi",
+   "Ha, havo ochiq bo'lsa",
+   "Faqat yozda",
+   "Bilib bo'lmaydi"
+  ],
+  "explanation": "72 soat roppa-rosa uch kun."
+ },
+ {
+  "id": "l42",
+  "question": "Qorong'i uyda sham, chiroq va pechka bor, qo'lingizda bittagina gugurt. Avval nimani yoqasiz?",
+  "options": [
+   "Gugurtni",
+   "Shamni",
+   "Chiroqni",
+   "Pechkani"
+  ],
+  "explanation": "Gugurtsiz qolgani yonmaydi."
+ },
+ {
+  "id": "l43",
+  "question": "Avtobusda 7 yo'lovchi bor. Bekatda 3 tasi tushib, 5 tasi chiqdi, keyingisida 4 tasi tushib, 2 tasi chiqdi. Haydovchi bilan nechta odam bor?",
+  "options": [
+   "8 ta",
+   "7 ta",
+   "9 ta",
+   "6 ta"
+  ],
+  "explanation": "7 - 3 + 5 - 4 + 2 = 7 va haydovchi."
+ },
+ {
+  "id": "l44",
+  "question": "1 dan 100 gacha yozganda 9 raqami necha marta yoziladi?",
+  "options": [
+   "20 marta",
+   "10 marta",
+   "11 marta",
+   "19 marta"
+  ],
+  "explanation": "Birliklarda 10 marta, o'nliklarda 10 marta."
+ },
+ {
+  "id": "l45",
+  "question": "Sutka davomida soat va daqiqa millari necha marta ustma-ust tushadi?",
+  "options": [
+   "22 marta",
+   "24 marta",
+   "12 marta",
+   "23 marta"
+  ],
+  "explanation": "Har 12 soatda 11 marta."
+ },
+ {
+  "id": "l46",
+  "question": "Soat 3:15 da millar orasidagi burchak qancha?",
+  "options": [
+   "7,5 gradus",
+   "0 gradus",
+   "15 gradus",
+   "30 gradus"
+  ],
+  "explanation": "Soat mili 3 dan chorak yo'l o'tib qo'ygan."
+ },
+ {
+  "id": "l47",
+  "question": "6 kishi bir-biri bilan bir martadan qo'l berib ko'rishdi. Jami nechta qo'l berish bo'ldi?",
+  "options": [
+   "15",
+   "30",
+   "36",
+   "12"
+  ],
+  "explanation": "6 x 5 / 2."
+ },
+ {
+  "id": "l48",
+  "question": "10 kishilik turnir, yutqazgan chiqib ketadi. G'olib aniqlanguncha nechta o'yin bo'ladi?",
+  "options": [
+   "9 ta",
+   "10 ta",
+   "5 ta",
+   "45 ta"
+  ],
+  "explanation": "Har o'yinda bittasi chiqadi, to'qqiztasi chiqishi kerak."
+ },
+ {
+  "id": "l49",
+  "question": "Narx avval 20% oshdi, keyin 20% tushdi. Hozir narx qanday?",
+  "options": [
+   "Avvalgidan 4% arzon",
+   "O'zgarmagan",
+   "Avvalgidan 4% qimmat",
+   "Avvalgidan 20% arzon"
+  ],
+  "explanation": "100, 120, 96."
+ },
+ {
+  "id": "l50",
+  "question": "Mashina borishda 60, qaytishda 30 km/soat yurdi. O'rtacha tezligi qancha?",
+  "options": [
+   "40 km/soat",
+   "45 km/soat",
+   "50 km/soat",
+   "35 km/soat"
+  ],
+  "explanation": "Sekin yurganda ikki baravar ko'p vaqt ketadi: 120 km uchun 3 soat."
+ },
+ {
+  "id": "l51",
+  "question": "Ikki shahar orasi 300 km. Ikki mashina bir-biriga 70 va 80 km/soat bilan chiqdi. Necha soatda uchrashadi?",
+  "options": [
+   "2 soatda",
+   "3 soatda",
+   "4 soatda",
+   "1,5 soatda"
+  ],
+  "explanation": "Birgalikda soatiga 150 km yaqinlashadi."
+ },
+ {
+  "id": "l52",
+  "question": "Qaysi so'zni hamma \"noto'g'ri\" o'qiydi?",
+  "options": [
+   "Noto'g'ri",
+   "To'g'ri",
+   "Xato",
+   "Bunday so'z yo'q"
+  ],
+  "explanation": "Chunki so'zning o'zi \"noto'g'ri\"."
+ },
+ {
+  "id": "l53",
+  "question": "Qancha ko'p olsang, shuncha kattaradi. Bu nima?",
+  "options": [
+   "Chuqur",
+   "Pul",
+   "Tajriba",
+   "Ovqat"
+  ],
+  "explanation": "Yerdan qancha ko'p tuproq olinsa, chuqur shuncha kattaradi."
+ },
+ {
+  "id": "l54",
+  "question": "Seniki, lekin boshqalar ko'proq ishlatadi. Bu nima?",
+  "options": [
+   "Isming",
+   "Telefoning",
+   "Puling",
+   "Uying"
+  ],
+  "explanation": "Ismingizni o'zingizdan ko'ra boshqalar ko'proq aytadi."
+ },
+ {
+  "id": "l55",
+  "question": "Oldinga yurgan sari orqangda qoladigan narsa nima?",
+  "options": [
+   "Izlar",
+   "Soya",
+   "Vaqt",
+   "Shamol"
+  ],
+  "explanation": "Qancha qadam tashlasangiz, shuncha iz qoladi."
+ },
+ {
+  "id": "l56",
+  "question": "Qancha ko'p artsa, o'zi shuncha ho'l bo'ladi. Bu nima?",
+  "options": [
+   "Sochiq",
+   "Oyna",
+   "Pol",
+   "Qozon"
+  ],
+  "explanation": "Sochiq artgani sari o'zi ho'l bo'ladi."
+ },
+ {
+  "id": "l57",
+  "question": "Shaharlari bor, odami yo'q, daryolari bor, suvi yo'q. Bu nima?",
+  "options": [
+   "Xarita",
+   "Tush",
+   "Kino",
+   "Muzey"
+  ],
+  "explanation": "Xaritada hammasi chizilgan, xolos."
+ },
+ {
+  "id": "l58",
+  "question": "Roppa-rosa bir hafta oldin \"ertaga payshanba\" deyishgan edi. Bugun qaysi kun?",
+  "options": [
+   "Chorshanba",
+   "Payshanba",
+   "Juma",
+   "Seshanba"
+  ],
+  "explanation": "Bir hafta oldin ham xuddi shu kun edi, ertasi payshanba bo'lsa, u chorshanba."
+ },
+ {
+  "id": "l59",
+  "question": "Savatda 5 ta olma bor. 5 kishiga bittadan bo'lib berildi, lekin savatda bitta qoldi. Qanday qilib?",
+  "options": [
+   "Oxirgisi savati bilan oldi",
+   "Bittasiga yetmadi",
+   "Olma 6 ta edi",
+   "Bittasi olmadi"
+  ],
+  "explanation": "Beshinchi odam olmani savati bilan birga oldi."
+ }
+]

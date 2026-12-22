@@ -36,7 +36,7 @@ async function recordBotMessage(groupId: bigint, tgMessageId: number, text: stri
 export async function sendHtml(
   groupId: bigint,
   html: string,
-  opts: { replyTo?: number; plainForLog?: string; keyboard?: { text: string; data: string }[][] } = {},
+  opts: { replyTo?: number; plainForLog?: string; keyboard?: ({ text: string; data: string } | { text: string; url: string })[][] } = {},
 ) {
   try {
     const m = await tg().sendMessage(groupId.toString(), html, {
@@ -44,7 +44,7 @@ export async function sendHtml(
       link_preview_options: { is_disabled: true },
       ...(opts.replyTo ? { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } } : {}),
       ...(opts.keyboard
-        ? { reply_markup: { inline_keyboard: opts.keyboard.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) } }
+        ? { reply_markup: { inline_keyboard: opts.keyboard.map((row) => row.map((b) => ("url" in b ? b : { text: b.text, callback_data: b.data }))) } }
         : {}),
     });
     await recordBotMessage(groupId, m.message_id, opts.plainForLog ?? html.replace(/<[^>]+>/g, ""), "text", opts.replyTo);
