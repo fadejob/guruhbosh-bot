@@ -1,0 +1,3 @@
+3D modellar, teksturalar va yorug'lik (HDRI): Poly Haven, polyhaven.com, litsenziya CC0 (erkin, muallif ko'rsatish shart emas).
+Ishlatilganlari: chess_set, treasure_chest, brass_pot_01, brass_vase_03, Lantern_01, seadogs_compass, wine_barrel_01, boulder_01, namaqualand_boulder_02, ship_pinnace, ocean_buoy, lateral_sea_marker, street_lamp_01, covered_car, fire_hydrant, fir_sapling_medium, moon_rock_01/03/05, vintage_spacecraft_instrument; aerial_sand, white_sandstone_blocks_02, dark_wood, granite_tile, asphalt_02, slate_floor_02, snow_02, concrete_floor_01, moon_02, brown_leather; studio_small_08.
+Doska, tosh (zar), X, O va kataklar shu loyiha uchun three.js da yasalgan. *.json: kataklarning ekrandagi joyi.
