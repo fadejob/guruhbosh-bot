@@ -12,6 +12,7 @@ import { StationProvider, at, pic, type Station } from "./escape/kit";
 import { RECT, type Rect } from "./escape/rects";
 import { isMuted, setMuted, sound, speak, storm } from "./escape/sound";
 import { Cabinet, Panel } from "./escape/Workshop";
+import { Look, type LookHandle } from "./Look";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
 import { Back, Button, Plate, attempt, toast, useTint } from "./ui";
@@ -184,7 +185,7 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
         </header>
 
         <div className="esc-stage">
-          <Scene key={here} room={here} g={g} power={power} point={point} onSpot={(s) => (haptic.tap(), setPoint(null), held ? void use(held, s) : open(s))} onDropHint={!!held} />
+          <Scene key={here} room={here} g={g} power={power} point={point} onSpot={(s) => (haptic.tap(), setPoint(null), held ? void use(held, s) : open(s))} onBack={(r) => (r ? go(r) : (haptic.tap(), sound.wrong(), toast("Bu eshik ortingizdan qulflangan. Chiqish yo'li boshqaruv xonasida")))} onDropHint={!!held} />
           {news && !spot && <p className="esc-news" key={news.n}><b>{who(news.by)}</b> {news.text}</p>}
           {power && spot !== "orion" && (
             <button className="orion-call" onClick={() => open("orion")} aria-label={`ORION${unread ? `, ${unread} ta yangi xabar` : ""}`}>
@@ -223,70 +224,62 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
   );
 }
 
-/** The room as one wide picture; it is looked around by dragging. */
-function Scene({ room, g, power, point, onSpot, onDropHint }: { room: RoomId; g: EscapeView; power: boolean; point: SpotId | null; onSpot: (s: SpotId) => void; onDropHint: boolean }) {
-  const box = useRef<HTMLDivElement>(null);
+/** How every wide picture was taken, written by scripts/escape-art/pano.py: the cube of the room is drawn from the same point. */
+const VIEW: Record<RoomId, { hfov: number; pitch: number }> = {
+  archive: { hfov: 79.0922, pitch: -5.6035 },
+  workshop: { hfov: 79.0922, pitch: -4.4235 },
+  dome: { hfov: 88.4304, pitch: 8.423 },
+  control: { hfov: 79.0922, pitch: -4.3419 },
+};
+/** The door behind the player leads to where they came from; its middle and size in per cent of the wall behind. */
+const BACK: Record<RoomId, { to: RoomId | null; door: [number, number, number, number]; lamps: [number, number][] }> = {
+  archive: { to: null, door: [50, 63, 30, 52], lamps: [[21, 40], [79, 40]] },
+  workshop: { to: "archive", door: [50, 71, 34, 58], lamps: [[50, 21]] },
+  dome: { to: "workshop", door: [50, 61, 20, 42], lamps: [[30, 46], [70, 46]] },
+  control: { to: "workshop", door: [50, 70, 36, 60], lamps: [[50, 19]] },
+};
+
+/** The room all around the player; the front is the sharp wide picture with everything that can be touched. */
+function Scene({ room, g, power, point, onSpot, onBack, onDropHint }: { room: RoomId; g: EscapeView; power: boolean; point: SpotId | null; onSpot: (s: SpotId) => void; onBack: (r: RoomId | null) => void; onDropHint: boolean }) {
+  const look = useRef<LookHandle>(null);
   const [sharp, setSharp] = useState(false);
-  const [more, setMore] = useState([false, false]); // is there something to see further left, further right
-  const look = useCallback(() => {
-    const el = box.current!;
-    const next = [el.scrollLeft > 40, el.scrollWidth - el.clientWidth - el.scrollLeft > 40];
-    setMore((m) => (m[0] === next[0] && m[1] === next[1] ? m : next));
-  }, []);
-  useEffect(() => {
-    const el = box.current!;
-    el.scrollLeft = (el.scrollWidth - el.clientWidth) * FOCUS[room];
-    look();
-  }, [room, look]);
-  const pan = (k: number) => box.current!.scrollBy({ left: k * box.current!.clientWidth * 0.75, behavior: "smooth" });
   useEffect(() => {
     if (!point || SPOTS[point].room !== room) return;
-    const [x0, , x1] = HOT[room][point]!;
-    const el = box.current!;
-    el.scrollTo({ left: ((x0 + x1) / 2) * el.scrollWidth - el.clientWidth / 2, behavior: "smooth" });
+    const [x0, y0, x1, y1] = HOT[room][point]!;
+    look.current!.toPoint((x0 + x1) / 2, (y0 + y1) / 2);
   }, [point, room]);
-  // a finger scrolls by itself; a mouse needs help
-  const moved = useRef(false);
-  const mouse = (e: Press) => {
-    moved.current = false;
-    if (e.pointerType !== "mouse") return;
-    const el = box.current!;
-    const [x, left] = [e.clientX, el.scrollLeft];
-    const move = (m: PointerEvent) => {
-      moved.current ||= Math.abs(m.clientX - x) > 5;
-      el.scrollLeft = left - (m.clientX - x);
-    };
-    const up = () => {
-      removeEventListener("pointermove", move);
-      removeEventListener("pointerup", up);
-      setTimeout(() => (moved.current = false)); // after the click that ends the drag
-    };
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", up);
-  };
+  const back = BACK[room];
   return (
-    <>
-    <div className={`esc-scene ${room}`} ref={box} onPointerDown={mouse} onScroll={look}>
-      <div className="scene-in">
-        <img src={pic(`${room}-s`)} alt="" draggable={false} />
-        <img className={`sharp ${sharp ? "on" : ""}`} src={pic(room)} alt="" draggable={false} ref={(i) => void (i?.complete && i.naturalWidth && setSharp(true))} onLoad={() => setSharp(true)} />
-        <i className="shade" aria-hidden />
-        <Lights room={room} g={g} power={power} />
-        <Ambient room={room} power={power} />
-        {(Object.entries(HOT[room]) as [SpotId, Rect][]).map(([id, r]) => {
-          const here = g.seats.filter((s) => s.id !== me() && !s.gone && s.room === room && s.spot === id);
-          return (
-            <button key={id} className={`esc-spot ${id} ${point === id ? "point" : ""} ${onDropHint ? "dropping" : ""}`} data-drop={id} style={at(r)} onClick={() => moved.current || onSpot(id)} aria-label={SPOTS[id].name}>
-              <i />
-              {here.length > 0 && <span>{here.map((s) => <Plate key={s.id} id={s.id} name={s.name} size={26} />)}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-    {more[0] && <button className="pan left" onClick={() => pan(-1)} aria-label="Chapga qarash">‹</button>}
-    {more[1] && <button className="pan right" onClick={() => pan(1)} aria-label="O'ngga qarash">›</button>}
-    </>
+    <Look
+      handle={look}
+      className={`esc-scene ${room}`}
+      face={(f) => pic(`${room}-${f}`)}
+      {...VIEW[room]}
+      start={FOCUS[room]}
+      front={
+        <>
+          <img src={pic(`${room}-s`)} alt="" draggable={false} />
+          <img className={`sharp ${sharp ? "on" : ""}`} src={pic(room)} alt="" draggable={false} ref={(i) => void (i?.complete && i.naturalWidth && setSharp(true))} onLoad={() => setSharp(true)} />
+          <Lights room={room} g={g} power={power} />
+          <Ambient room={room} power={power} />
+          {(Object.entries(HOT[room]) as [SpotId, Rect][]).map(([id, r]) => {
+            const here = g.seats.filter((s) => s.id !== me() && !s.gone && s.room === room && s.spot === id);
+            return (
+              <button key={id} className={`esc-spot ${id} ${point === id ? "point" : ""} ${onDropHint ? "dropping" : ""}`} data-drop={id} style={at(r)} onClick={() => onSpot(id)} aria-label={SPOTS[id].name}>
+                <i />
+                {here.length > 0 && <span>{here.map((s) => <Plate key={s.id} id={s.id} name={s.name} size={26} />)}</span>}
+              </button>
+            );
+          })}
+        </>
+      }
+      behind={
+        <>
+          {back.lamps.map(([x, y], i) => <i key={i} className={`glow lamp ${i ? "late" : ""}`} style={{ left: `${x}%`, top: `${y}%`, width: "46%" }} />)}
+          <button className="back-door" style={{ left: `${back.door[0]}%`, top: `${back.door[1]}%`, width: `${back.door[2]}%`, height: `${back.door[3]}%` }} onClick={() => onBack(back.to)} aria-label={back.to ? `${ROOM_NAMES[back.to]}ga qaytish` : "Kirgan eshik"}><b>{back.to ? ROOM_NAMES[back.to] : "Kirish"}</b></button>
+        </>
+      }
+    />
   );
 }
 
