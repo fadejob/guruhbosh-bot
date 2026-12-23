@@ -61,24 +61,28 @@ export const DRAWS = [
 
 /** The challenge of the day. */
 export const CALL_OUTS = [
-  "{A}, seni chaqiryapman. Bo'sh gapni yig'ishtir, maydonga chiq.",
-  "{A}, bu yerda kim zo'rligini bilmaysan shekilli. Kel, tushuntirib qo'yaman.",
-  "Bugun kayfiyatim yomon, kimnidir yer tishlatishim kerak. {A}, nomzod sensan.",
-  "{A}, yuraging bo'lsa chiq. Bo'lmasa \"ishim bor edi\" deb yozaver, hamma tushunadi.",
-  "Uzoq o'yladim, bugun kimning ta'bini xira qilay deb. {A}, tabriklayman, sen chiqding.",
-  "{A}, yutqazsam, bahona topaman. Yutsam, bir hafta eslatib yuraman. Rozimisan?",
-  "Yumshoq joyda o'tiribsan-a, {A}? Tur, seni kutyapman.",
-  "Menga jiddiy raqib kerak edi. Hozircha {A} bor, mayli, shunisi ham bo'laveradi.",
-  "{A}, do'stlik keyin. Hozir maydon, sen va men.",
-  "{A}, seni yutishga menga bitta duel yetadi. Ikkinchisini zavq uchun o'ynayman.",
+  "Maydon tayyor, chiroqlar yongan, faqat bitta jasur yetishmayapti. {A}, bugun o'sha jasur senmisan?",
+  "{A}, bugun taxtga qo'l cho'zish uchun yaxshi kun. Faqat bilib qo'y: taxtda men o'tiribman.",
+  "Tarix bugun ikki nomni yozadi: g'olib Zarda va mardona kurashgan {A}. Kel, shu sahifani birga ochamiz!",
+  "Eshityapsanmi, qanday jimlik? Bu mening oldimdagi sukunat. {A}, yuraging dosh bersa, maydonga chiq!",
+  "{A}, cho'qqida havo juda toza. Yolg'iz zerikdim, chiqib ko'r, qaytib tushishingga o'zim yordam beraman.",
+  "Bugun menga oddiy raqib emas, munosib raqib kerak. {A}, tanlovim senga tushdi, meni uyaltirma!",
+  "Bir tomonda men, yengilmas Zarda. Qarshimda esa {A}. Bugun afsona tug'iladimi yoki yana men yutamanmi?",
+  "{A}, sherning uyasiga kirish uchun jasorat kerak, chiqish uchun esa omad. Birinchisi senda bormi?",
+  "Bo'ron kelyapti, ismi Zarda. {A}, qochsang ham bo'ladi, lekin mardlar bo'ronga qarab yuradi!",
+  "Qilichim qinida zanglab ketdi, munosib jang yo'q. {A}, kel, bugun ikkimiz ham kuchimizni eslaymiz!",
+  "{A}, g'alaba nutqimni yozib bo'ldim, faqat raqibning ismi bo'sh turibdi. Seniki juda yarashadi.",
+  "Mardlik gapda emas, maydonda bilinadi. {A}, men shu yerdaman, so'z endi senga!",
 ];
 
 /** The challenge goes to somebody who won the last game against the bot. */
 export const DEBTS = [
-  "{A}, oxirgi o'yinimiz esingdami? Meniki esimda. Qarzimni olgani keldim.",
-  "{A}, oxirgi marta yutib ketgansan-u, tinch yuribsan. Bunaqasi ketmaydi, chiq.",
-  "Men unutadiganlardan emasman. {A}, oxirgi g'alabangni qaytarib olaman, bugun.",
-  "{A}, seni yutmagunimcha tinchimayman. Qochib yurma, baribir topaman.",
+  "{A}, oxirgi jangda toj sening qo'lingga o'tdi. Bugun uni qaytarib olgani keldim, mahkam ushla!",
+  "Mag'lubiyatni unutmadim, uni qilichdek charxladim. {A}, bugun o'sha qilich bilan qaytdim!",
+  "Sherni bir marta yengish mumkin, lekin u albatta qaytib keladi. {A}, eshigingda turibman, maydonga chiq!",
+  "{A}, o'tgan g'alabang chiroyli edi, tan olaman. Shuning uchun uni tortib olish yana ham shirin bo'ladi!",
+  "Oramizda yopilmagan hisob bor. {A}, bugun yo sen haqligingni isbotlaysan, yo men tojimni olib ketaman!",
+  "{A}, o'sha kundan beri g'alaba qo'shig'im yarmida to'xtab turibdi. Kel, bugun oxirigacha aytaman!",
 ];
 
 /** Nobody came to the challenge in two hours. */
@@ -125,17 +129,22 @@ export const COMEBACKS = [
 
 /** Beaten three times or more in a row by this person, it still comes for more. */
 export const REVENGES = [
-  "{A}, ketma-ket yutib charchamadingmi? Orqaga chekinadigan odam emasman, chiq!",
-  "{A}, eski hisobni bugun yopamiz. Nechta yutqazsam ham, yana chiqaveraman.",
-  "{A}, meni qo'rqdi deb o'ylama. Boshladik!",
+  "{A}, ketma-ket yutding, qoyil. Lekin haqiqiy jangchi yiqilganda emas, turmay qolganda yutqazadi. Men esa turdim!",
+  "Necha marta yiqilsam, shuncha marta kuchliroq turaman. {A}, bu safar qarshingda butunlay boshqa Zarda turibdi!",
+  "{A}, g'alabalaring devorini ko'rdim, baland ekan. Bugun uni birinchi g'ishtidan buzishni boshlayman!",
+  "Tong otishidan oldin eng qorong'i payt bo'ladi. {A}, mening tongim bugun otadi, maydonga chiq!",
+  "Afsonalar oson g'alabadan tug'ilmaydi. {A}, sen mening eng qiyin bobimsan, bugun uni yopaman!",
+  "{A}, meni sindim deb o'ylama. Po'lat zarbadan toblanadi, men esa sendan ancha zarba yedim. Boshladik!",
 ];
 
 /** Somebody asked for the duel. */
 export const ASKED = [
-  "{A}, o'zing so'rading. Keyin yig'lab yurma.",
-  "Nihoyat bitta mard chiqdi. {A}, mana maydon, mana men.",
-  "{A}, shu gapingni kutib turgandim. Boshladik.",
-  "{A}, yuraging bor ekan. Endi mahoratingni ko'ramiz.",
+  "Nihoyat bir mard ovoz berdi! {A}, chaqirig'ingni qabul qildim. Maydon ochiq, orqaga yo'l yo'q!",
+  "{A}, sherni uyg'otding. Endi jasorating so'zdami yoki yurakda ekanini maydon ko'rsatadi!",
+  "Jasoratingga ta'zim, {A}. Endi bor kuchingni yig', chunki men yarim kuch bilan o'ynamayman!",
+  "{A}, o'zing so'rading, demak yuraging bor. Eng zo'r o'yiningni ko'rsat, menga kamrog'i qiziq emas!",
+  "Mana, haqiqiy jangchining gapi! {A}, taxtim ham, tojim ham shu yerda. Olib ko'r-chi!",
+  "Chaqiriq eshitildi, qilichlar qinidan chiqdi. {A}, bugun sen bilan men gaplashmaymiz, o'yin gapiradi!",
 ];
 /** The person does not want to play. */
 export const REFUSED = [
