@@ -15,6 +15,7 @@ const loadJump = () => import("./Jump");
 const loadPong = () => import("./Pong");
 const loadCheckers = () => import("./Checkers");
 const loadXo = () => import("./Xo");
+const loadDetective = () => import("./Detective");
 const loadZakovat = () => import("./Zakovat");
 const Room = dynamic(() => loadRoom().then((m) => m.Room), { ssr: false });
 const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
@@ -22,12 +23,13 @@ const Pong = dynamic(() => loadPong().then((m) => m.Pong), { ssr: false });
 const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr: false });
 const XoMenu = dynamic(() => loadXo().then((m) => m.XoMenu), { ssr: false });
 const XoAi = dynamic(() => loadXo().then((m) => m.XoAi), { ssr: false });
+const DetectiveMenu = dynamic(() => loadDetective().then((m) => m.DetectiveMenu), { ssr: false });
 const Zakovat = dynamic(() => loadZakovat().then((m) => m.Zakovat), { ssr: false });
 /** The real Zakovat: the server keeps the questions, the clock and the answers. */
 const zakovatSource = { load: () => api<ZkView>("zk"), spin: () => api<ZkView>("zk_spin"), answer: (choice: number) => api<ZkView>("zk_answer", { choice }) };
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number } | { at: "zakovat" };
-export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O" };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number } | { at: "zakovat" } | { at: "detective" } | { at: "imperiya" };
+export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", imperiya: "IMPERIYA" };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ at: "home" });
@@ -111,6 +113,8 @@ export function App() {
       {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
       {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode, level) => setScreen({ at: "xo_ai", mode, level })} />}
       {screen.at === "xo_ai" && <XoAi mode={screen.mode} level={screen.level} onExit={goHome} />}
+      {screen.at === "detective" && <DetectiveMenu onExit={goHome} onOpen={(id) => open("detective", id)} onRoom={(id) => setScreen({ at: "room", id })} />}
+      {screen.at === "imperiya" && <ImperiyaPreview onExit={goHome} />}
       {screen.at === "zakovat" && <Zakovat source={zakovatSource} onExit={goHome} />}
       {/* the menu stays in place behind a game, so coming back shows it at once instead of building it again */}
       <div style={{ display: screen.at === "home" ? "contents" : "none" }}>
@@ -144,14 +148,16 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
   const best = s?.stats.best ?? {};
   const locked = !!problem;
   const table = (type: string) => (locked ? () => toast(problem) : () => open(type));
-  const tiles: { id: string; sub: string; run: () => unknown }[] = [
+  const tiles: GameTile[] = [
     { id: "uno", sub: "2-8 kishi", run: table("uno") },
+    { id: "detective", sub: "4 ta ish, 2-5 kishi", run: () => go({ at: "detective" }) },
     { id: "trail", sub: "2-6 kishi", run: table("trail") },
     { id: "xo", sub: "2 kishi yoki yakka", run: () => go({ at: "xo" }) },
     { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
     { id: "checkers", sub: "2 kishi yoki yakka", run: () => go({ at: "checkers" }) },
     { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Yakka yoki duel", run: () => go({ at: "jump" }) },
     { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : `${BOT_NAME}ga qarshi`, run: () => go({ at: "pong" }) },
+    { id: "imperiya", sub: "Strategiya, iqtisodiyot", note: "O'z shahringni qur, iqtisodiyotingni rivojlantir va raqiblaringdan kuchliroq imperiya yarat.", status: "coming_soon", run: () => go({ at: "imperiya" }) },
   ];
   return (
     <main className="home">
@@ -213,7 +219,10 @@ function OpenRoom({ r, mine, onOpen }: { r: OpenTable; mine: boolean; onOpen: ()
   );
 }
 
-function Tile({ id, sub, run }: { id: string; sub: string; run: () => unknown }) {
+/** A game on the menu. One that is "coming_soon" only opens its preview: the server has no such game. */
+type GameTile = { id: string; sub: string; note?: string; status?: "coming_soon"; run: () => unknown };
+
+function Tile({ id, sub, note, status, run }: GameTile) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -231,6 +240,8 @@ function Tile({ id, sub, run }: { id: string; sub: string; run: () => unknown })
       <Art id={id} />
       <b>{NAMES[id]}</b>
       <span className="sub">{sub}</span>
+      {note && <span className="note">{note}</span>}
+      {status === "coming_soon" && <span className="soon">Tez kunda</span>}
     </button>
   );
 }
@@ -252,7 +263,27 @@ function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFri
   );
 }
 
-const BOARDS = ["all", "uno", "trail", "xo", "mafia", "checkers", "jump", "pong"];
+/** Imperiya is only announced: a cover and what it will be, with nothing to start. */
+function ImperiyaPreview({ onExit }: { onExit: () => void }) {
+  useTint("#0c1a14");
+  return (
+    <main className="setup empire">
+      <Back onBack={onExit} />
+      <div className="empire-cover"><Art id="imperiya" /></div>
+      <span className="soon">Tez kunda</span>
+      <h1>{NAMES.imperiya}</h1>
+      <p className="motto">Kichik shahardan buyuk imperiyagacha</p>
+      <p className="how">Har bir qaroring muhim. Shaharni rejalashtir, resurslaringni boshqar, iqtisodiyotingni rivojlantir va o'z imperiyangni yarat. Kelajakda boshqa o'yinchilar bilan ham kuch sinashishing mumkin.</p>
+      <ul>
+        <li><h2>Shahar qurish</h2><p>O'z hududingni rivojlantir.</p></li>
+        <li><h2>Iqtisodiyot</h2><p>Mablag' va resurslarni boshqar.</p></li>
+        <li><h2>Raqobat</h2><p>Boshqa imperiyalar bilan bellash.</p></li>
+      </ul>
+    </main>
+  );
+}
+
+const BOARDS = ["all", "uno", "detective", "trail", "xo", "mafia", "checkers", "jump", "pong"];
 const cache = new Map<string, BoardRow[]>();
 
 function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {

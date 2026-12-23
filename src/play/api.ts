@@ -150,6 +150,6 @@ export function useRoom(id: string, onGone: (message: string) => void) {
     };
   }, [channel, take]);
 
-  const act = useCallback(async (action: object) => take(await api<RoomView>("act", { room: id, action })), [id, take]);
+  const act = useCallback(async (action: object) => take("type" in action && action.type === "question" ? await api<RoomView>("question", { ...action, room: id }) : await api<RoomView>("act", { room: id, action })), [id, take]);
   return { room, act, offline };
 }

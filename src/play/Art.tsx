@@ -1,5 +1,6 @@
 /** Pictures of the games, shared by the menu, the lobbies and the results. */
 import type { ReactNode } from "react";
+import { CASES } from "@/modules/arcade/cases/covers";
 import { Fan } from "./Card";
 import { XoBoard } from "./Xo";
 
@@ -49,6 +50,8 @@ export function Art({ id }: { id: string }) {
   if (id === "mafia") return <Blinds who="mafia" />;
   if (id === "checkers") return <BoardArt />;
   if (id === "trail") return <img className="cover-pic" src="/play/trail/hero.webp" alt="" />;
+  if (id === "detective") return <img className="cover-pic" src={CASES["blue-compass"].cover} alt="" />;
+  if (id === "imperiya") return <img className="cover-pic" src="/play/imperiya/cover-f102bb4b1e.webp" alt="" />;
   if (id === "xo") return <XoBoard mode="klassik" moves={[4, 0, 2, 6, 3, 5]} />;
   if (id === "pong") return <Rackets single />;
   return <Towers />;

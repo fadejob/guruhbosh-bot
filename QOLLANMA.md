@@ -9,6 +9,7 @@
 | O'yin | Qanday o'ynaladi |
 |---|---|
 | **UNO** (2-8 kishi) | Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi. |
+| **Detektiv** (2-5 kishi) | To'rtta ish bor: «Yo'qolgan Moviy Kompas», «Yo'qolgan qo'lyozma», «Oxirgi poyezd», «Yopiq xonadagi sir». Ishga qarab 18-20 daqiqa, har kim mustaqil tergov qiladi. Voqea joyidagi izlarni toping, keyin gumondorlarga savolni o'zingiz yozing: AI har birining rolida javob beradi, topgan dalilingizni ko'rsatsangiz, yashirgan gapini aytadi. Savollar soni cheklangan, xato bog'lanish 2 ball oladi. Xulosani dalil bilan topshirasiz. Eng ko'p ball (100 dan) yig'gan yutadi, teng bo'lsa tezrog'i. Stolga 6 xonali kod bilan ham kirsa bo'ladi. Zarda o'ynamaydi. |
 | **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
 | **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan yoki stolda Zarda bilan ikki g'alabagacha, yakka esa 3 darajada. |
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
@@ -20,7 +21,7 @@
 | Natija | Ball |
 |---|---|
 | UNO g'alabasi | 20 dan 40 gacha, o'yinchi ko'p bo'lsa ko'proq |
-| Mafiya, Shashka yoki Xodilka g'alabasi | 25, durang 10 |
+| Mafiya, Shashka, Xodilka yoki Detektiv g'alabasi | 25, durang 10 |
 | Sakrash dueli g'alabasi | 20 |
 | X-O (do'st bilan) | g'alaba 15, durang 5, yutqazsa 2 |
 | Yutqazgan ham o'ynagani uchun | 5 |

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
+import { CASES, type CaseId } from "@/modules/arcade/cases/covers";
 import { MAP_IDS, GOAL } from "@/modules/arcade/rules/trail";
 import type { MapId } from "@/modules/arcade/rules/maps";
 import { BOT_NAME, withBots } from "@/modules/arcade/rules/types";
@@ -8,6 +9,7 @@ import { Art, BoardArt } from "./Art";
 import { CardFace, Fan } from "./Card";
 import { CheckersRoom } from "./Checkers";
 import { Icon } from "./icons";
+import { CaseResult, DetectiveTable, ReadyButton } from "./Detective";
 import { DuelRoom } from "./Jump";
 import { MafiaTable, ROLE } from "./Mafia";
 import { haptic, openTg, shareMessage } from "./tg";
@@ -23,18 +25,19 @@ export interface TableProps {
   exit: () => void;
   watching: boolean;
 }
-const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O" };
+const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv" };
 const RULES: Record<string, string> = {
   uno: "Rangi yoki belgisi mos kartani tashlang. Kartasi birinchi tugagan yutadi.",
   mafia: "Tunda mafiya ishlaydi, kunduzi hamma ovoz berib, uni topadi.",
   checkers: "Urish majburiy, damka uzoqqa yuradi. Har yurishga 1 daqiqa.",
   duel: "Hammaga bir xil yo'l, 60 soniya. Kim ko'p ball yig'sa, o'sha yutadi.",
   trail: "Tosh tashlang va marraga birinchi yeting. ? katagida nima qilishni o'zingiz tanlaysiz.",
+  detective: "Har kim mustaqil tergov qiladi: joyni ko'ring, so'roq qiling, dalillarni bog'lang. Eng aniq xulosa yutadi.",
   xo: "Ikki g'alabagacha, ko'pi bilan 5 ta taxta. Har yurishga 20 soniya.",
 };
 /** Two-player games wait for somebody to sit down (a friend or the bot); at the others the bots fill the seats by themselves. */
 const mayStart = (room: RoomView, seats: number) => seats >= room.min || (room.bots && room.max > 2 && room.type !== "duel");
-const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT };
+const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512" };
 
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
@@ -73,8 +76,10 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       {room.type === "duel" && <DuelRoom key={(room.game as { startAt: number }).startAt} {...props} />}
       {room.type === "trail" && <TrailTable {...props} />}
       {room.type === "xo" && <XoRoom {...props} />}
+      {room.type === "detective" && room.status === "playing" && <DetectiveTable {...props} />}
       {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> Internet uzildi, o'yin saqlangan</p>}
-      {room.status === "finished" && <Result room={room} act={act} exit={exit} />}
+      {room.status === "finished" && room.type === "detective" && <CaseResult {...props} />}
+      {room.status === "finished" && room.type !== "detective" && <Result room={room} act={act} exit={exit} />}
     </>
   );
 }
@@ -91,6 +96,7 @@ function invite(room: RoomView) {
 }
 
 function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void }) {
+  const seated = room.seats.some((s) => s.id === me());
   useTint(TINT[room.type]);
   const host = room.host === me();
   /** the number of computer players just tapped: shown at once, the server gets only the latest number */
@@ -125,6 +131,9 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
       }
     : undefined;
   const trail = room.type === "trail";
+  const story = room.type === "detective" ? CASES[option as CaseId] : null;
+  const isReady = (id: string) => id === room.host || !!room.ready?.includes(id);
+  const allReady = !room.ready || room.seats.every((s) => isReady(s.id));
   useEffect(() => {
     if (trail && option) new Image().src = `/play/trail/${option}.webp`; // the big picture is here before the game starts
   }, [trail, option]);
@@ -137,15 +146,17 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
   return (
     <main className={`setup lobby ${room.type}`}>
       <Back onBack={exit} />
-      <div className="lobby-art">{trail ? <img className="cover-pic" src={`/play/trail/${option}-s.webp`} alt="" /> : room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
+      <div className="lobby-art">{story ? <img className="cover-pic" src={story.cover} alt="" /> : trail ? <img className="cover-pic" src={`/play/trail/${option}-s.webp`} alt="" /> : room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
       <h1>{seats.length > 1 ? `Stolda ${seats.length} kishi` : TITLE[room.type]}</h1>
       {trail && <h2>{MAP[option as MapId].name}</h2>}
+      {story && <h2>{story.name}</h2>}
       <p className="how">{RULES[room.type]}</p>
+      {story && <p className="code">Xona kodi <b>{room.code}</b></p>}
       {trail && <Maps value={option} onPick={pick} />}
       {trail && <button className="role-link" onClick={() => setHelp(true)}>Kataklar nima qiladi?</button>}
       {room.type === "xo" && <Modes value={option} onPick={pick} />}
       <ul className="seats">
-        {seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={54} /><span>{s.id === me() ? "Siz" : s.name}</span></li>)}
+        {seats.map((s) => <li key={s.id}><Plate id={s.id} name={s.name} size={54} /><span>{s.id === me() ? "Siz" : s.name}</span>{room.ready && <small className={isReady(s.id) ? "ready" : ""}>{isReady(s.id) ? "Tayyor" : "Tayyor emas"}</small>}</li>)}
         {Array.from({ length: Math.max(0, free) }, (_, i) => <li key={`free${i}`}><button className="slot" onClick={() => void invite(room)} aria-label="Do'stni chaqirish"><Icon name="plus" size={20} /></button></li>)}
       </ul>
       <footer>
@@ -158,7 +169,9 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
           </div>
         )}
         {host ? (
-          <Button disabled={!enough} onClick={begin}>{enough ? "Boshlash" : "O'yinchi kutilmoqda"}</Button>
+          <Button disabled={!enough || !allReady} onClick={begin}>{!enough ? "O'yinchi kutilmoqda" : allReady ? "Boshlash" : "Hamma tayyor bo'lishi kerak"}</Button>
+        ) : room.ready && seated ? (
+          <ReadyButton room={room} act={act} />
         ) : (
           <p className="wait">{room.seats.find((s) => s.id === room.host)?.name} boshlashini kutyapmiz</p>
         )}

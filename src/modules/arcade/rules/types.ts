@@ -1,5 +1,5 @@
 /** Shared contracts of the room games. Rules are pure: no clock, no I/O, so phone and server run the same code. */
-export type RoomGame = "uno" | "mafia" | "checkers" | "duel" | "trail" | "xo";
+export type RoomGame = "uno" | "mafia" | "checkers" | "duel" | "trail" | "xo" | "detective";
 export type SoloGame = "jump" | "pong" | "checkers_ai" | "xo_ai";
 export type AnyGame = RoomGame | SoloGame;
 
@@ -23,6 +23,8 @@ export interface Rules<S extends { deadline: number }> {
   bots: boolean;
   /** what the host may choose before the start, such as the board; the first is the usual one */
   options?: string[];
+  /** the host may start only when everybody else at the table has said they are ready */
+  ready?: boolean;
   start(seats: Seat[], now: number, option?: string): S;
   /** Mutates the state it is given (the caller passes a copy). */
   act(s: S, uid: string, action: Record<string, unknown>, now: number): void;
@@ -32,6 +34,8 @@ export interface Rules<S extends { deadline: number }> {
   view(s: S, uid: string): unknown;
   /** null while the game goes on; an empty list means a draw. */
   winners(s: S): string[] | null;
+  /** The game's own score of one person, kept with the result. */
+  score?(s: S, uid: string): number;
 }
 
 export function shuffle<T>(list: T[]): T[] {

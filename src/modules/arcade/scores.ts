@@ -14,7 +14,7 @@ import { MODES, free, result } from "./rules/xo";
 
 /** Mark at the end of `runKey`: a duel of two members that the bot has announced. */
 export const HOSTED = ":d";
-export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai"];
+export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai", "detective"];
 const LEVEL_POINTS = [5, 10, 15];
 const DRAWN = 5; // a draw against the computer
 const TRIED = 2; // a game played to its end and lost
@@ -23,6 +23,7 @@ const TRIED = 2; // a game played to its end and lost
 export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
   if (people < 2) return won ? 15 : draw ? 5 : 3; // alone with computer players
   if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
+  if (type === "detective" && draw) return 0; // nobody solved anything
   if (draw) return 10;
   if (!won) return 5;
   if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));

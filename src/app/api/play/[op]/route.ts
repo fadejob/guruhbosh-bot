@@ -4,7 +4,7 @@ import { captureError, logger, prisma } from "@/lib/infra";
 import { rateLimit } from "@/lib/kv";
 import { PlayError, openSession, readToken, startGroup, type Me } from "@/modules/arcade/auth";
 import { liveConfig } from "@/modules/arcade/live";
-import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, roomUrl, waitRoom } from "@/modules/arcade/rooms";
+import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, questionSuspect, roomByCode, roomUrl, waitRoom } from "@/modules/arcade/rooms";
 import { GAMES, board, myStats, saveSolo } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
@@ -94,11 +94,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
         return NextResponse.json(await createRoom(me, String(b.type), b.option ? String(b.option) : undefined, b.rival === true));
       case "join":
         return NextResponse.json(await joinRoom(me, id));
+      case "code":
+        return NextResponse.json(await roomByCode(me, String(b.code)));
       case "leave":
         await leaveRoom(me, id);
         return NextResponse.json({ ok: true });
       case "act":
         return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>));
+      case "question":
+        return NextResponse.json(await questionSuspect(me, id, { who: String(b.who), text: typeof b.text === "string" ? b.text : "", show: b.show ? String(b.show) : undefined }));
       case "link":
         return NextResponse.json({ url: await roomUrl(id) });
       case "invite":

@@ -182,13 +182,13 @@ async function askGemini(model: string, body: object, timeoutMs: number): Promis
   throw new AiUnavailableError(`gemini ${model} ${last}`);
 }
 
-type ChatOpts = { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number };
+type ChatOpts = { model?: string; temperature?: number; maxTokens?: number; json?: boolean; timeoutMs?: number; /** no stand-in: this model or nothing */ only?: boolean };
 
 /** When a model's free quota is used up, the next one answers; each has its own daily limit. */
 export async function chat(messages: ChatMessage[], opts: ChatOpts = {}): Promise<ChatResult> {
   const first = opts.model ?? (useGroq() ? env().GROQ_CHAT_MODEL : env().MISTRAL_CHAT_MODEL);
   const spare = useGroq() && !messages.some((m) => Array.isArray(m.content)) ? [env().GROQ_CHAT_MODEL, env().GROQ_SPARE_MODEL, env().GROQ_BANTER_MODEL] : [];
-  if (isGemini(first)) return chatOnce(messages, opts); // the caller has its own second choice
+  if (isGemini(first) || opts.only) return chatOnce(messages, opts); // the caller has its own second choice
   let lastErr: unknown;
   let soonest = { model: first, ms: Infinity };
   for (const model of new Set([first, ...spare])) {
