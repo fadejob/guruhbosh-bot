@@ -39,13 +39,13 @@ Reyting web app ichida: bugungi va jami, har bir o'yin bo'yicha alohida.
 - Haqorat qilsangiz, ba'zan jahl bilan 4 daqiqaga araz qilib ketadi va gaplarga javob bermaydi, keyin o'zi qaytadi. Maqtasangiz, oldinroq qaytadi.
 - **Latifa:** botni belgilab, "latifa ayt" yoki "futbol haqida latifa ayt" deb yozing. Qahramoni guruhdagi odam bo'ladi. Latifa yoqmasa, unga "tushunmadim" yoki "manosiz" deb reply qiling: bot uni bu guruhda boshqa aytmaydi.
 - **Tuzlash:** botni belgilab, "Azizni roast qil" yoki shunchaki "roast qil" deb yozing. Ism aytilmasa, kimni tuzlashni o'zi tanlaydi.
-- **Video:** botni belgilab, "video tashla futbol haqida" deb yozing.
+- **Video:** botni belgilab, "video tashla futbol haqida" deb yozing. Mavzu topilmasa, guruhga yoqadigan boshqasini beradi. Latifa yoki videoga reply qilib "yana bitta" desangiz, yana beradi.
 - `/roast @user` yoki xabarga reply + `/roast` o'sha odamni tuzlaydi, `/roastme` o'zingizni.
 
 ## Raqiblik
 - **Duelga chaqiriq:** kuniga bir marta 11:00-12:30 oralig'ida bittangizni belgilab chaqiradi. O'yinlar navbat bilan almashadi: X-O, Sakrash dueli, Shashka, UNO, Ping-pong, Xodilka, Mafiya. Hamma o'yin ilovada: tugmani bossangiz, Zarda o'tirgan stol ochiladi. Ikki soatda kelmasangiz, "qochdi" deb yozadi. O'ynashni istamasangiz, **Istamayman** tugmasini bosing.
-- **O'zingiz chaqirsangiz:** "Zarda, shashkada duelga chiq" deb yozing. Ikki kishini chiqarish uchun: "Zarda, Aziz bilan Bobur duel qilsin". Bir odam soatiga 5 marta so'rashi mumkin.
-- **Qo'rqish:** kim uni 3 marta yutsa, o'sha odam bilan 2-3 kun duelga chiqmaydi va bahona topadi. Keyin qasos olgani o'zi qaytadi. Hammadan qo'rqib qolsa, ikki a'zoni bir-biriga chiqaradi.
+- **O'zingiz chaqirsangiz:** "Zarda, shashkada duelga chiq" deb yozing. Ikki kishini chiqarish uchun: "Zarda, Aziz bilan Bobur duel qilsin". Aynan aytgan o'yiningiz ochiladi: Detektiv, Escape Room va Mafiya uchun hamma kira oladigan stol, Ping-pong esa faqat Zardaga qarshi. Botni belgilamasdan "Aziz, shashka o'ynaymizmi?" yoki "kim UNO o'ynaydi?" desangiz ham stol ochadi. Raqib aytilmasa, Zardaning o'zi chiqadi.
+- **Chekinmaydi:** necha marta yutqazsa ham o'yindan bosh tortmaydi, qasos olish uchun yana chaqiradi.
 - **Hammasini kuzatadi:** siz do'stingiz bilan o'ynasangiz ham natijani biladi va gap tashlaydi. Har natijaga darhol yozadi, faqat ketma-ket tugagan o'yinlarda daqiqasiga bittadan ko'p emas. Tunda (23:00-08:00) jim turadi.
 - **Natijadan keyin:** yutsa, yutqazganni belgilab maqtanadi, yutqazsa bahona topadi. Tagidagi qasos tugmasi ilovada yangi stol ochadi.
 - **Hisob:** har bir odam bilan nechta yutgan va yutqazganini eslab yuradi. Ketma-ket ikki marta yutsangiz, Zarda qiyinroq o'ynaydi va bot sizni o'zi qidirib keladi.

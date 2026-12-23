@@ -3,6 +3,7 @@
  * the first time a warning in brackets goes under Zarda's answer, the second time the person is blocked from the bot for two days.
  * A blocked person gets no answer in the chat (mention, reply, command, button) and cannot play; the block ends by itself.
  * Mild words ("jinni", "tentak") are not swearing.
+ * Nobody is punished on the AI's word alone: it once took "hali so'kmadim-ku" for swearing. A swear word must really be in the message.
  */
 import { z } from "zod";
 import { kvDel, kvGet, kvSet } from "../../lib/kv";
@@ -23,6 +24,7 @@ const SWEAR = new RegExp(
       // Uzbek
       "sik(?:ay|aman|asan|asiz|ib|di|dim|dik|ding|ish|vor|ama|kan|tir|in|ing|sin|il|ilgan)\\w*",
       "sik",
+      "sk(?:aman|asan|ay|ib|iw)\\w*",
       "skey?",
       "qotoq\\w*",
       "qotaq\\w*",
@@ -67,7 +69,7 @@ const SWEAR = new RegExp(
     ")\\b",
 );
 
-/** Does the text contain strong swearing (pure)? The fallback when the AI cannot be asked. */
+/** Does the text contain strong swearing (pure)? */
 export function isAbusive(text: string): boolean {
   if (!text) return false;
   return SWEAR.test(fold(text).replace(/[^a-z0-9]+/g, " "));
@@ -80,9 +82,9 @@ export const WARN_SEC = 30 * 86_400;
 
 const Verdict = z.object({ abusive: z.preprocess((v) => v === true || v === "true", z.boolean()) });
 
-/** The AI's verdict on one message to the bot: strong swearing or a heavy insult? Its own call, so Zarda's answer is never touched. */
+/** Strong swearing in a message to the bot? The word list finds it, the AI only clears whoever quotes or asks about a word. Its own call, so Zarda's answer is never touched. */
 export async function judgeAbuse(text: string): Promise<boolean> {
-  if (!text.trim()) return false;
+  if (!isAbusive(text)) return false;
   try {
     const { data } = await aiStructured(
       Verdict,
@@ -101,7 +103,7 @@ Return JSON: {"abusive": true|false}`,
     return data.abusive;
   } catch (e) {
     logger.warn({ e: (e as Error).message }, "abuse verdict failed, word list used");
-    return isAbusive(text);
+    return true;
   }
 }
 

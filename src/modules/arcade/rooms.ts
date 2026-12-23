@@ -330,6 +330,11 @@ export async function createRivalTable(groupId: bigint, type: RoomGame, person: 
   const pair = RULES[type].min > 2 ? undefined : [person, { id: BOT_ID, name: BOT_NAME }];
   return newTable(groupId, type, person.id, { seats: [bot], round: 0, game: null, award: null, pair, called: true });
 }
+/** A table somebody has asked for in the chat: anybody of the group may sit down, the bot already has where it can play. */
+export const createOpenTable = (groupId: bigint, type: RoomGame, host: bigint): Promise<string> =>
+  newTable(groupId, type, host.toString(), { seats: RULES[type].bots ? [{ id: BOT_ID, name: BOT_NAME, bot: true, level: 1 }] : [], round: 0, game: null, award: null });
+export const takesBots = (type: RoomGame): boolean => !!RULES[type].bots;
+export const seatsOf = (type: RoomGame): string => `${RULES[type].min}-${RULES[type].max} kishi`;
 async function newTable(groupId: bigint, type: RoomGame, host: string, state: RoomState): Promise<string> {
   const r = await prisma.gameRoom.create({
     data: { id: randomBytes(8).toString("base64url"), groupId, type, hostId: BigInt(host), state: state as unknown as Prisma.InputJsonValue },

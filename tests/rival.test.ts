@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as lines from "../src/modules/rival/lines";
 import { accountOf, accountText, gamesText, tallyHtml } from "../src/modules/rival/record";
-import { fearEnds, isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
-import { ENOUGH, afraidOf, daresAgain } from "../src/modules/rival/fear";
+import { isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
 import { TAILS, roughEnough, roughIn } from "../src/modules/rival/rude";
-import { countsSelf, duelRequest, namedMembers } from "../src/modules/comedian/intents";
+import { callsOthers, countsSelf, duelRequest, namedMembers, planGame } from "../src/modules/comedian/intents";
 import { CONTEST, POLLS } from "../src/modules/polls/bank";
 import { leaders, optionsOf } from "../src/modules/polls/polls";
 import { rivals } from "../src/modules/arcade/rooms";
@@ -83,18 +82,7 @@ describe("tables with the bot", () => {
   });
 });
 
-describe("fear, eyes and rough words", () => {
-  it("hides for two to three days and comes out by day", () => {
-    const now = new Date("2026-12-22T21:00:00+05:00");
-    for (const r of [0, 0.1, 0.3, 0.5, 0.99]) {
-      const end = fearEnds(now, "Asia/Tashkent", () => r);
-      expect(end.getTime() - now.getTime()).toBeGreaterThanOrEqual(2 * 864e5);
-      expect(end.getTime() - now.getTime()).toBeLessThan(3.5 * 864e5);
-      expect(isNight(end, "Asia/Tashkent")).toBe(false);
-    }
-    const all = { "7": { until: 1000, from: "5" }, "8": { until: 10, from: "5", back: true } };
-    expect([ENOUGH, afraidOf(all, 7n, 999), afraidOf(all, 7n, 1000), daresAgain(all, 7n, 1000), daresAgain(all, 8n, 1000), daresAgain(all, 9n)]).toEqual([3, true, false, true, false, false]);
-  });
+describe("eyes and rough words", () => {
   it("retells the games of the day truly", () => {
     const row = (o: object) => ({ game: "checkers", won: false, score: 0, rival: null, runKey: "a:1", user: { firstName: "Ali" }, ...o });
     expect(gamesText([row({ won: true }), row({ user: { firstName: "Vali" } }), row({ runKey: "b", game: "xo_duel", rival: 1 }), row({ runKey: "c", game: "jump", score: 34 }), row({ runKey: "d", game: "uno" }), row({ runKey: "d", game: "uno", user: { firstName: "Vali" } })])).toBe(
@@ -120,12 +108,43 @@ describe("asked for a duel", () => {
     expect(g("x-o o'ynaymizmi")).toBe("xo");
     expect(g("menga chiq tennisda")).toBe("pong");
     expect(g("xodilka o'ynaymiz")).toBe("trail");
-    expect(duelRequest("Зарда, дуэлга чиқ") ?? duelRequest("Зарда дуелга чиқ")).toEqual({ game: undefined });
+    expect(duelRequest("Зарда, дуэлга чиқ") ?? duelRequest("Зарда дуелга чиқ")).toMatchObject({ game: undefined });
     for (const t of ["nega duelga chiqmading", "kim zo'r shashkada", "duelga chiqmayman", "bugun o'ynamaymiz", "duel qachon bo'ladi", "salom zarda"]) expect(duelRequest(t), t).toBeNull();
     const people = [{ id: 1n, username: null, firstName: "Aziz" }, { id: 2n, username: "bobur_1", firstName: "Bobur" }, { id: 3n, username: null, firstName: "Vali" }];
     expect(namedMembers("Aziz bilan Bobur duel qilsin", people).map((p) => p.id)).toEqual([1n, 2n]);
     expect(countsSelf("men bilan Azizni duel qil")).toBe(true);
     expect(countsSelf("Azizni duelga chaqir")).toBe(false);
+  });
+});
+
+describe("asked for a game", () => {
+  const g = (t: string) => duelRequest(t)?.game ?? (duelRequest(t) ? "any" : null);
+  it("opens exactly the game that was named", () => {
+    const want: Record<string, string> = {
+      "zarda uno och": "uno", "Zarda mafiya boshlaymiz": "mafia", "detektiv o'ynaymiz": "detective", "escape room ochib ber": "escape", "zarda shashka": "checkers", "x-o ber": "xo", "xodilka tashla": "trail",
+      "ping pong o'ynaymizmi": "pong", "sakrash duelini boshla": "duel", "Зарда, шашка ўйнаймизми": "checkers", "kim uno o'ynaydi?": "uno", "kim bor mafiyaga": "mafia", "uno o'ynamaymizmi": "uno", "o'yin ber": "any", "zarda o'yin och": "any",
+      "o'zing bilan shashka o'ynaymiz": "checkers", "men bilan x o o'yna": "xo", "kechqurun uno o'ynagim keldi": "uno",
+    };
+    expect(Object.fromEntries(Object.keys(want).map((t) => [t, g(t)]))).toEqual(want);
+  });
+  it("leaves ordinary talk alone", () => {
+    for (const t of ["uno qanday o'ynaladi", "kecha uno o'ynadik", "shashkada kim yutdi", "uno o'ynamayman", "futbol o'ynaymizmi", "mafiya qoidasini ayt", "oynani och", "uno kerak emas", "kim keldi", "o'yin zo'r bo'ldi", "Escape Room qachon chiqadi"]) expect([t, g(t)]).toEqual([t, null]);
+  });
+  it("hears people calling each other, but not every mention of a game", () => {
+    const hears = (t: string) => !!duelRequest(t) && callsOthers(t, duelRequest(t)!);
+    for (const t of ["Aziz, shashka o'ynaymizmi?", "kim uno o'ynaydi", "Aziz bilan Bobur duelga chiqsin", "kim o'yin o'ynaydi"]) expect([t, hears(t)]).toEqual([t, true]);
+    for (const t of ["uno ber", "o'ynaymizmi", "shashka kerak", "menga chiq", "o'yin tashla"]) expect([t, hears(t)]).toEqual([t, false]);
+  });
+  it("seats the right two, or the bot itself", () => {
+    const plan = (t: string, named: bigint[], direct = true) => planGame(duelRequest(t)!, { askedBy: 1n, named, self: countsSelf(t), direct });
+    expect(plan("Aziz bilan Bobur shashka o'ynasin", [2n, 3n])).toEqual({ kind: "pair", pair: [2n, 3n] });
+    expect(plan("Aziz, shashka o'ynaymizmi", [2n], false)).toEqual({ kind: "pair", pair: [1n, 2n] });
+    expect(plan("Azizni duelga chaqir", [2n])).toEqual({ kind: "bot", target: 2n });
+    expect(plan("shashka och", [])).toEqual({ kind: "bot", target: 1n });
+    expect(plan("Aziz, tennis o'ynaymizmi", [2n], false)).toEqual({ kind: "bot", target: 1n, alone: true });
+    expect(plan("kim uno o'ynaydi", [], false)).toEqual({ kind: "table", others: [] });
+    expect(plan("Aziz, mafiya o'ynaymiz", [2n], false)).toEqual({ kind: "table", others: [2n] });
+    expect(plan("detektiv och", [])).toEqual({ kind: "table", others: [] });
   });
 });
 

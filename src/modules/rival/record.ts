@@ -38,10 +38,10 @@ export const tallyHtml = (a: Account, name: string): string =>
   a.won + a.lost + a.drawn ? `📊 Hisob: men ${a.won}, ${name} ${a.lost}${a.drawn ? `, durang ${a.drawn}` : ""}` : "";
 
 /** The same account for the AI, so that it never has to invent a score (pure). */
-export function accountText(a: Account, name: string, afraid = false): string {
+export function accountText(a: Account, name: string): string {
   if (!a.last) return `${name} bilan hali birorta o'yin o'ynamagansan, hisob yo'q.`;
   const last = a.last.outcome > 0 ? "sen yutgansan" : a.last.outcome < 0 ? `${name} yutgan` : "durang bo'lgan";
-  return `${name} bilan haqiqiy hisob: sen ${a.won} marta yutgansan, u ${a.lost} marta, durang ${a.drawn}. Oxirgi o'yin ${GAME_NAMES[a.last.game] ?? a.last.game}: ${last}.${a.streak > 1 ? ` U seni ketma-ket ${a.streak} marta yutdi, alaming ichingda.` : ""}${afraid ? ` Hozir ${name} bilan o'ynashdan qo'rqyapsan va bir necha kun chiqmaysan, lekin qo'rqqaningni tan olmay, bahona topasan.` : ""}`;
+  return `${name} bilan haqiqiy hisob: sen ${a.won} marta yutgansan, u ${a.lost} marta, durang ${a.drawn}. Oxirgi o'yin ${GAME_NAMES[a.last.game] ?? a.last.game}: ${last}.${a.streak > 1 ? ` U seni ketma-ket ${a.streak} marta yutdi, alaming ichingda, lekin chekinmaysan.` : ""}`;
 }
 
 interface Played {

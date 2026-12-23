@@ -14,9 +14,9 @@ import { prisma } from "../src/lib/infra";
 import { actRoom, joinRoom, tableState } from "../src/modules/arcade/rooms";
 import { announceDuel } from "../src/modules/arcade/challenge";
 import { closePolls, onPollAnswer, postContest, postPoll } from "../src/modules/polls/polls";
-import { isAfraid } from "../src/modules/rival/fear";
-import { afterGame, callOut, closeCall, refuse, watched } from "../src/modules/rival/rival";
+import { afterGame, callOut, closeCall, openTable, refuse, watched } from "../src/modules/rival/rival";
 import { tg } from "../src/modules/telegram/api";
+import { ingestGroupMessage } from "../src/modules/telegram/ingest";
 
 const part = BigInt(process.env.PART ?? 0);
 const G = -999000010n - part;
@@ -25,6 +25,7 @@ const clean = async () => {
   await prisma.group.deleteMany({ where: { id: G } });
   await prisma.user.deleteMany({ where: { id: { in: [ali, vali] } } });
   await prisma.kv.deleteMany({ where: { key: { contains: `:${G}` } } });
+  await prisma.rateHit.deleteMany({ where: { key: { contains: `:${G}` } } });
 };
 
 describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () => {
@@ -62,6 +63,12 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () 
     await settled();
     expect(jobs.at(-1)).toMatchObject({ type: "rival_result", outcome: 1, called: true, game: "checkers" });
 
+    for (const [game, seats] of [["detective", 1], ["escape", 1], ["mafia", 2], ["uno", 2]] as const) {
+      expect(await openTable(G, { game, userId: ali, others: [vali], replyTo: 7 })).toBe(true);
+      expect(last().text).toContain("chorlayapti");
+      expect((await joinRoom({ ...me, uid: vali.toString(), name: "Vali" }, last().url!.split("r_")[1])).seats.length).toBe(seats);
+    }
+
     expect(await callOut(G)).toBe(true); // its own idea
     expect(await closeCall(G)).toBe(false); // too early
     const call = JSON.parse((await prisma.kv.findUnique({ where: { key: `rival:call:${G}` } }))!.value as string);
@@ -72,29 +79,42 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () 
     expect(sent.some((s) => s.method === "editMessageReplyMarkup")).toBe(true);
   });
 
-  it("hides from whoever has beaten it three times and lets two others play", { timeout: 60_000 }, async () => {
-    const beat = async (userId: bigint, n: number) => {
-      for (let i = 0; i < n; i++) {
-        await prisma.gameResult.create({ data: { groupId: G, userId, game: "pong", points: 5, won: true, solo: true, rival: -1, runKey: `t:${userId}:${i}` } });
-        await afterGame(G, { userId, game: "pong", outcome: -1, duel: true });
-      }
-    };
-    await beat(ali, 2);
-    expect(await isAfraid(G, ali)).toBe(false);
-    await prisma.gameResult.create({ data: { groupId: G, userId: ali, game: "pong", points: 5, won: true, solo: true, rival: -1, runKey: "t:last" } });
-    await afterGame(G, { userId: ali, game: "pong", outcome: -1, duel: true });
-    expect(await isAfraid(G, ali)).toBe(true);
-    expect(last().text).toContain("Ping-pong: Ali yutdi");
-    expect(await prisma.scheduledEvent.count({ where: { groupId: G, kind: "rival_duel", runAt: { gt: new Date(Date.now() + 2 * 864e5) } } })).toBe(1);
-    await callOut(G, { userId: ali, self: true, replyTo: 9 });
-    expect(last().text).toContain("😬");
-    await callOut(G, { game: "uno" });
-    expect(last().text).toContain("Vali"); // only the other one is left
-    await beat(vali, 3);
-    await callOut(G);
-    expect(last().text).toContain("⚔️ <b>Duel:");
+  it("never backs out, however often it loses", { timeout: 60_000 }, async () => {
+    for (let i = 0; i < 5; i++) {
+      await prisma.gameResult.create({ data: { groupId: G, userId: ali, game: "pong", points: 5, won: true, solo: true, rival: -1, runKey: `t:${ali}:${i}` } });
+      await afterGame(G, { userId: ali, game: "pong", outcome: -1, duel: true });
+      expect(last().text).toContain("Ping-pong: Ali yutdi");
+      expect(last().url).toBeTruthy(); // the next game is always offered
+    }
+    for (const self of [true, false]) {
+      await callOut(G, { userId: ali, game: "xo", self, replyTo: 9 });
+      expect(last().text).toContain("Duelga chaqiraman: X-O");
+    }
     expect(await announceDuel(G, { pair: [ali, vali], game: "xo" })).toBe(true);
     expect(last().text).toContain("Duel: X-O");
+  });
+
+  it("gives what the chat asks for", { timeout: 60_000 }, async () => {
+    await prisma.groupSettings.update({ where: { groupId: G }, data: { chatStart: 0, chatEnd: 1440, userPerMinute: 30, groupPerMinute: 60 } });
+    let n = 5000;
+    const say = async (text: string, reply?: object) => {
+      jobs.length = 0;
+      const chat = { id: Number(G), type: "supergroup", title: "test" };
+      await ingestGroupMessage({ message_id: ++n, date: 0, chat, from: { id: Number(ali), is_bot: false, first_name: "Ali" }, text, ...reply } as never, { id: 1, username: "bot" });
+      return jobs.filter((j) => j.type !== "summarize")[0] as Record<string, unknown> | undefined;
+    };
+    const [a, v] = [ali.toString(), vali.toString()];
+    expect(await say("Zarda, uno och")).toMatchObject({ type: "rival_duel", game: "uno", userId: a, self: true });
+    expect(await say("Zarda detektiv o'ynaymiz")).toMatchObject({ type: "table", game: "detective", userId: a });
+    expect(await say("Vali, shashka o'ynaymizmi?")).toMatchObject({ type: "duel", game: "checkers", pair: [a, v] });
+    expect(await say("x-o o'ynaymizmi", { reply_to_message: { message_id: 1, from: { id: Number(vali), is_bot: false } } })).toMatchObject({ type: "duel", game: "xo", pair: [a, v] });
+    expect(await say("kim uno o'ynaydi?")).toMatchObject({ type: "table", game: "uno" });
+    expect(await say("latifa ayt")).toMatchObject({ type: "joke" });
+    expect(await say("Zarda bitta video")).toMatchObject({ type: "video" });
+    expect(await say("Vali video tashla")).toBeUndefined();
+    expect(await say("kecha uno o'ynadik")).toBeUndefined();
+    await prisma.sentVideo.create({ data: { groupId: G, channel: "c", postId: 1, tgMessageId: 77, topics: [] } });
+    expect(await say("yana bitta", { reply_to_message: { message_id: 77, from: { id: 1, is_bot: true } } })).toMatchObject({ type: "video" });
   });
 
   it("watches, polls and holds a contest", { timeout: 60_000 }, async () => {

@@ -13,7 +13,6 @@ import { isOutputSafe, isRepeat, textHash, maskProfanity, humanize } from "../mo
 import { getSettings } from "../admin/settings";
 import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation, treatment } from "../emotion/emotion";
 import { SULKING, WALK_OUTS } from "../rival/lines";
-import { isAfraid } from "../rival/fear";
 import { account, accountText, latestGames } from "../rival/record";
 import { roughEnough, roughIn, rudeWord, rudeWords } from "../rival/rude";
 import { SULK_MIN, endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
@@ -119,13 +118,13 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   };
 
   try {
-    const [mine, afraid, played, words, rough] = await Promise.all([trigger.userId ? account(groupId, trigger.userId) : null, trigger.userId ? isAfraid(groupId, trigger.userId) : false, latestGames(groupId), rudeWords(), rudeWord()]);
-    const history = [mine && accountText(mine, author, afraid), played && `Guruhda oxirgi o'yinlar, yangisidan boshlab: ${played}.`].filter(Boolean).join(" ");
+    const [mine, played, words, rough] = await Promise.all([trigger.userId ? account(groupId, trigger.userId) : null, latestGames(groupId), rudeWords(), rudeWord()]);
+    const history = [mine && accountText(mine, author), played && `Guruhda oxirgi o'yinlar, yangisidan boshlab: ${played}.`].filter(Boolean).join(" ");
     const clean = (t: string) => !slipsIn(t).length && (kind === "sad" ? !roughIn(t, [...words.allowed, ...words.blocked]).length : roughEnough(t, words));
     const earlier = ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId);
     const now = new Date().toLocaleString("en-GB", { timeZone: "Asia/Tashkent", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const before = `Hozir: ${now}. Oxirgi xabarlar faqat gapni tushunish uchun, ularni o'zing eslatma:\n${formatTranscript(earlier) || "(yo'q)"}`;
-    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} Buni faqat gap o'yin, kuch yoki yutish haqida bo'lsa ishlat.` : ""}${kind === "sad" ? "" : ` Jahling chiqqan bo'lsa, bitta dag'al so'z ishlatsang bo'ladi, masalan "${rough}". Ikkitasi mumkin emas.`}`;
+    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} Buni faqat gap o'yin, kuch yoki yutish haqida bo'lsa ishlat. O'yindan hech qachon bosh tortma, "o'ynamayman" yoki "qo'rqaman" dema.` : ""}${kind === "sad" ? "" : ` Jahling chiqqan bo'lsa, bitta dag'al so'z ishlatsang bo'ladi, masalan "${rough}". Ikkitasi mumkin emas.`}`;
     const manner =
       kind === "sad"
         ? " That person is down and the bot has called a truce: only warm, sincere support is right, any teasing or bragging scores 0."

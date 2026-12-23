@@ -156,6 +156,13 @@ describe("strong swearing", () => {
   });
 });
 
+describe("the abuse verdict", () => {
+  it("never punishes a message without a swear word, whatever the AI thinks", async () => {
+    const { judgeAbuse } = await import("../src/modules/moderation/abuse");
+    for (const t of ["Хой менчи", "Хали сокмадимку 😂", "hali so'kmadim-ku", "nega so'kasan", "so'kinma", "jinnimisan", "ket bu yerdan"]) expect(await judgeAbuse(t), t).toBe(false);
+  });
+});
+
 describe("offence note under Zarda's answer", () => {
   it("is a separate bracketed line: a warning first, then the block", async () => {
     const { offenceNote } = await import("../src/modules/moderation/abuse");

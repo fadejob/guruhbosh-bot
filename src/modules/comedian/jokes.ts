@@ -17,6 +17,8 @@ const usedKey = (groupId: bigint) => `jokes:used:${groupId}`;
 const badKey = (groupId: bigint) => `jokes:bad:${groupId}`;
 const sentKey = (groupId: bigint, tgMessageId: number) => `jokes:sent:${groupId}:${tgMessageId}`;
 
+export const isJoke = async (groupId: bigint, tgMessageId: number) => !!(await kvGet(sentKey(groupId, tgMessageId)));
+
 /** Somebody disliked this message: when it was one of the ready jokes, this group never hears it again. */
 export async function retireJoke(groupId: bigint, tgMessageId: number) {
   const id = await kvGet(sentKey(groupId, tgMessageId));

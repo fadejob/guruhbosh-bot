@@ -11,7 +11,7 @@ import { humanize } from "../src/modules/moderation/moderation";
 import { pickStyle } from "../src/modules/context/memory";
 import { leaksExample } from "../src/modules/ai/persona";
 import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
-import { isJokeRequest, namedMember } from "../src/modules/comedian/intents";
+import { isJokeRequest, namedMember, onlyAsks, wantsMore } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
 import { pickLine } from "../src/modules/comedian/engine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
@@ -62,6 +62,8 @@ describe("video search", () => {
     expect(isVideoRequest("мушук ҳақида видео ташла")).toBe(true);
     expect(isVideoRequest("kecha video ko'rdim")).toBe(false);
     expect(isVideoRequest("nima gap")).toBe(false);
+    for (const t of ["video", "zarda bitta video", "kulgili video yubor", "video bormi", "videocha tashlab yubor", "видео ташла", "rolik tashla", "prikol tashla", "menga video kerak", "video ko'rsat"]) expect([t, isVideoRequest(t)]).toEqual([t, true]);
+    for (const t of ["video tashlama", "videoni kim tashladi", "video kerak emas", "bu videoni ko'rgan edim"]) expect([t, isVideoRequest(t)]).toEqual([t, false]);
   });
   it("keeps the subject and drops command words", () => {
     const words = queryWords("bitta zo'r video tashla kosmonavt haqida").map((w) => w.word);
@@ -223,8 +225,10 @@ describe("requests to the bot", () => {
     { id: 4n, username: null, firstName: "Ali" },
   ];
   it("recognises a joke request", () => {
-    for (const t of ["latifa ayt", "bitta latifa aytib ber", "латифа айт", "latifa bormi", "latifa", "futbol haqida latifa ayt-chi"]) expect(isJokeRequest(t), t).toBe(true);
-    for (const t of ["latifang zo'r chiqdi", "latifa aytma", "ayt qani nima gap", "kecha aytgan latifang bemaza"]) expect(isJokeRequest(t), t).toBe(false);
+    for (const t of ["yangi latifa", "latifa eshitgim keldi", "latifa tashlab yubor", "zarda bizga latifa", "latifa aytib berasanmi", "prikol ayt", "hazil qil", "latifa bo'lsin", "latifa ayt", "bitta latifa aytib ber", "латифа айт", "latifa bormi", "latifa", "futbol haqida latifa ayt-chi"]) expect(isJokeRequest(t), t).toBe(true);
+    expect(["latifa ayt", "video tashla", "Aziz video tashla", "latifa aytib kuldirdi u bizni"].map(onlyAsks)).toEqual([true, true, false, false]);
+    expect(["yana bitta", "yana", "yana nima deysan aka endi"].map(wantsMore)).toEqual([true, true, false]);
+    for (const t of ["latifa kerak emas", "latifang zo'r chiqdi", "latifa aytma", "ayt qani nima gap", "kecha aytgan latifang bemaza"]) expect(isJokeRequest(t), t).toBe(false);
   });
   it("never guesses between two people with one name", () => {
     expect(namedMember("Alini chaqir", members)).toBeNull();

@@ -55,7 +55,7 @@ export function duelHtml(call: string, game: DuelGame, pair: [MemberRef, MemberR
 }
 
 /** `pair` = the two somebody has asked for: their table is open at once. Without it two people are chosen for the duel of the day. */
-export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?: string } = {}): Promise<boolean> {
+export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?: string; replyTo?: number } = {}): Promise<boolean> {
   const [settings, people, last, lastCall] = await Promise.all([getSettings(groupId), teasable(groupId), kvGet(`duel:pair:${groupId}`), kvGet(`duel:call:${groupId}`)]);
   const wanted = o.pair?.flatMap((id) => people.filter((p) => p.id === id));
   const pair = !settings.gamesEnabled ? null : !wanted ? pickPair(people, last?.split(",") ?? []) : wanted.length === 2 ? (wanted as [MemberRef, MemberRef]) : null;
@@ -72,7 +72,7 @@ export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?:
 
   const room = await createChallenge(groupId, game, pair.map((p) => ({ id: p.id.toString(), name: displayName(p) })));
   try {
-    const m = await sendHtml(groupId, duelHtml(CALLS[call], game, pair, at, wins), { keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(room) }]] });
+    const m = await sendHtml(groupId, duelHtml(CALLS[call], game, pair, at, wins), { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(room) }]] });
     await linkInvite(room, m.message_id);
   } catch (e) {
     await dropRoom(room); // nobody was called, so nobody will come

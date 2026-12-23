@@ -27,14 +27,15 @@ export type AiJob =
   | { type: "zakovat_open"; groupId: string }
   | { type: "zakovat_results"; groupId: string }
   | { type: "joke"; groupId: string; heroId?: string; request?: string; replyTo?: number; admin?: boolean }
-  | { type: "duel"; groupId: string; pair?: [string, string]; game?: string }
+  | { type: "duel"; groupId: string; pair?: [string, string]; game?: string; replyTo?: number }
+  | { type: "table"; groupId: string; game: string; userId: string; others: string[]; replyTo: number }
   | { type: "duel_start"; groupId: string }
   | { type: "quiz_results"; groupId: string }
   | { type: "weekly"; groupId: string }
   | { type: "cheer"; groupId: string }
   | { type: "offer"; groupId: string }
   | { type: "rival_result"; groupId: string; userId: string; game: string; outcome: 1 | 0 | -1; called?: boolean }
-  | { type: "rival_duel"; groupId: string; userId?: string; game?: string; replyTo?: number; self?: boolean }
+  | { type: "rival_duel"; groupId: string; userId?: string; game?: string; replyTo?: number; self?: boolean; alone?: boolean }
   | { type: "watched"; groupId: string; game: string; winners: string[]; losers: string[]; score?: number }
   | { type: "poll"; groupId: string }
   | { type: "contest"; groupId: string }

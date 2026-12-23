@@ -6,14 +6,13 @@ import { prisma, logger } from "../../lib/infra";
 import { kvDel, kvGet, kvSet, kvSetNx, rateLimit } from "../../lib/kv";
 import { getSettings } from "../admin/settings";
 import { startGroup } from "../arcade/auth";
-import { GAMES, announceDuel } from "../arcade/challenge";
-import { createRivalTable, dropRoom, linkInvite, roomUrl, tableState } from "../arcade/rooms";
+import { createOpenTable, createRivalTable, dropRoom, linkInvite, roomUrl, seatsOf, tableState, takesBots } from "../arcade/rooms";
+import { GAMES } from "../arcade/challenge";
 import type { RoomGame } from "../arcade/rules/types";
 import { teasable } from "../comedian/jokes";
 import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mentions/mentions";
 import { botInfo, sendHtml, tg } from "../telegram/api";
-import { afraidOf, daresAgain, fears, frighten, isAfraid, markBack } from "./fear";
-import { AFRAIDS, AFRAID_LOST, ASKED, BOASTS, CALL_OUTS, COMEBACKS, DEBTS, DRAWS, EXCUSES, FEARS, NOT_YOURS, NO_SHOWS, PROVOKES, RAGES, RECORDS, REFUSED, REVENGES, SULKS, TOO_LATE, WATCHED, WATCHED_DRAWS, fill } from "./lines";
+import { ASKED, BOASTS, CALL_OUTS, COMEBACKS, DEBTS, DRAWS, EXCUSES, NOT_YOURS, NO_SHOWS, PROVOKES, RAGES, RECORDS, REFUSED, REVENGES, TOO_LATE, WATCHED, WATCHED_DRAWS, fill } from "./lines";
 import { GAME_NAMES, account, tallyHtml, type Account, type Outcome } from "./record";
 import { spice } from "./rude";
 
@@ -90,33 +89,21 @@ export async function afterGame(groupId: bigint, f: Finished): Promise<boolean> 
   const { gamesEnabled, timezone } = await getSettings(groupId);
   if (!gamesEnabled) return false;
   if ((await openCall(groupId))?.userId === f.userId.toString()) await kvDel(callKey(groupId)); // they did come
-  const wasAfraid = await isAfraid(groupId, f.userId);
-  const until = fearEnds(new Date(), timezone);
-  const beaten = f.outcome < 0 ? await frighten(groupId, f.userId, until) : 0;
-  if (beaten) await prisma.scheduledEvent.create({ data: { groupId, kind: "rival_duel", runAt: new Date(until.getTime() + 5 * 60_000) } }); // then it wants its revenge
   const person = (await teasable(groupId)).find((p) => p.id === f.userId);
   if (!person || (!f.duel && isNight(new Date(), timezone))) return false;
   // many short games in a row must not flood the chat; the account still counts every one of them
-  if (!f.duel && !beaten && !((await rateLimit(`rival:${groupId}:${f.userId}`, 1, 60)) && (await rateLimit(`rival:${groupId}`, 80, 86400)))) return false;
+  if (!f.duel && !((await rateLimit(`rival:${groupId}:${f.userId}`, 1, 60)) && (await rateLimit(`rival:${groupId}`, 80, 86400)))) return false;
 
   const a = await account(groupId, f.userId);
-  const scared = f.outcome < 0 && (wasAfraid || beaten > 0);
-  const raging = f.outcome < 0 && !scared && a.streak >= 2;
-  const left = f.outcome < 0 && !scared && !raging && (await startSulk(groupId, 0.25));
-  const [kind, lines] = beaten ? ["fear", FEARS] : scared ? ["afraidlost", AFRAID_LOST] : left ? ["sulk", SULKS] : raging ? ["rage", RAGES] : f.outcome > 0 ? ["boast", BOASTS] : f.outcome < 0 ? ["excuse", EXCUSES] : ["draw", DRAWS];
+  const raging = f.outcome < 0 && a.streak >= 2; // however often it loses, it never backs out of a game
+  const [kind, lines] = raging ? ["rage", RAGES] : f.outcome > 0 ? ["boast", BOASTS] : f.outcome < 0 ? ["excuse", EXCUSES] : ["draw", DRAWS];
   const said = await line(groupId, kind as string, lines as string[]);
-  await sendHtml(groupId, verdictHtml(f, raging || kind === "excuse" ? await spice(said, 0.5) : said, person, a, beaten || a.streak), {
-    keyboard: left || scared ? undefined : [[{ text: f.outcome > 0 ? "Qasos olaman" : "Qabul qilaman, yana!", url: (await arena(groupId, f.game, person, a.streak >= 2 ? 2 : 1)).url }]],
+  await sendHtml(groupId, verdictHtml(f, raging || kind === "excuse" ? await spice(said, 0.5) : said, person, a), {
+    keyboard: [[{ text: f.outcome > 0 ? "Qasos olaman" : "Qabul qilaman, yana!", url: (await arena(groupId, f.game, person, a.streak >= 2 ? 2 : 1)).url }]],
   });
   // beaten twice in a row, the bot comes for this person by itself, once a day
   if (raging && !isNight(new Date(Date.now() + 3 * 3600_000), timezone) && (await kvSetNx(`rival:hunt:${groupId}`, f.userId.toString(), 20 * 3600))) await later(groupId, "rival_duel", 45 + Math.random() * 45);
   return true;
-}
-
-/** The bot hides for two to three days and comes out by day (pure). */
-export function fearEnds(now: Date, timeZone: string, rand: () => number = Math.random): Date {
-  const end = new Date(now.getTime() + (2 + rand()) * 864e5);
-  return isNight(end, timeZone) ? new Date(end.getTime() + 10 * 3600_000) : end;
 }
 
 /** People have played without the bot, or somebody has set a record alone. The heading is the engine's result, the line is the bot's opinion. */
@@ -175,38 +162,32 @@ export interface Wish {
   replyTo?: number;
   /** this person has asked for it themself */
   self?: boolean;
+  /** two people wanted a game that is only played against the bot */
+  alone?: boolean;
 }
 
-/** The bot calls somebody out to one of all the games. It keeps away from whoever it is afraid of; when that is everybody, two members play each other. */
+/** The bot calls somebody out to one of all the games. */
 export async function callOut(groupId: bigint, o: Wish = {}): Promise<boolean> {
   const { gamesEnabled } = await getSettings(groupId);
   const people = gamesEnabled ? await teasable(groupId) : [];
-  const [scary, hunted, last, latest] = await Promise.all([
-    fears(groupId),
+  const [hunted, last, latest] = await Promise.all([
     kvGet(`rival:hunt:${groupId}`),
     kvGet(`rival:last:${groupId}`),
     prisma.gameResult.findMany({ where: { groupId, rival: { not: null } }, distinct: ["userId"], orderBy: [{ userId: "asc" }, { id: "desc" }], select: { userId: true, rival: true } }),
   ]);
   const wanted = o.userId ? people.find((p) => p.id === o.userId) : null;
   if (o.userId && !wanted) return false;
-  if (wanted && afraidOf(scary, wanted.id)) {
-    await sendHtml(groupId, `😬 ${fill(escapeHtml(await line(groupId, "afraid", AFRAIDS)), mentionHtml(wanted))}`, { replyTo: o.replyTo });
-    return true;
-  }
-  const brave = people.filter((p) => !afraidOf(scary, p.id));
-  if (!brave.length) return people.length > 1 && announceDuel(groupId, { pair: people.slice(0, 2).map((p) => p.id) });
-  const person = wanted ?? brave.find((p) => daresAgain(scary, p.id)) ?? pickTarget(brave, hunted, last, latest.filter((r) => r.rival === -1).map((r) => r.userId));
+  const person = wanted ?? pickTarget(people, hunted, last, latest.filter((r) => r.rival === -1).map((r) => r.userId));
   if (!person) return false;
 
   const a = await account(groupId, person.id);
-  const back = daresAgain(scary, person.id);
-  const [kind, lines] = o.self ? ["asked", ASKED] : back ? ["revenge", REVENGES] : a.last?.outcome === -1 ? ["debt", DEBTS] : ["call", CALL_OUTS];
+  const [kind, lines] = o.self ? ["asked", ASKED] : a.streak >= 3 ? ["revenge", REVENGES] : a.last?.outcome === -1 ? ["debt", DEBTS] : ["call", CALL_OUTS];
   const intro = fill(escapeHtml(await line(groupId, kind as string, lines as string[])), mentionHtml(person));
   const game = CALL_GAMES.find((g) => g === o.game) ?? (await nextOf(`rival:game:${groupId}`, CALL_GAMES));
   const tally = tallyHtml(a, escapeHtml(displayName(person)));
-  const level = back || a.streak >= 2 ? 2 : 1;
+  const level = a.streak >= 2 ? 2 : 1;
   const { url, room } = await arena(groupId, game, person, level);
-  const html = `😈 <b>Duelga chaqiraman: ${GAME_NAMES[game]}</b>\n\n${intro}\n\nQoida: ${RULE_OF[game] ?? GAMES[game as keyof typeof GAMES].rule}${o.replyTo ? "" : " Ikki soat kutaman."}${tally ? `\n${tally}` : ""}`;
+  const html = `😈 <b>Duelga chaqiraman: ${GAME_NAMES[game]}</b>\n\n${intro}\n\n${o.alone ? `${GAME_NAMES[game]} faqat menga qarshi o'ynaladi, shuning uchun o'zim chiqaman. ` : ""}Qoida: ${RULE_OF[game] ?? GAMES[game as keyof typeof GAMES].rule}${o.replyTo ? "" : " Ikki soat kutaman."}${tally ? `\n${tally}` : ""}`;
   let msg: number;
   try {
     msg = (await sendHtml(groupId, html, { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqaman", url }, noThanks(person.id)]] })).message_id;
@@ -215,7 +196,6 @@ export async function callOut(groupId: bigint, o: Wish = {}): Promise<boolean> {
     if (room) await dropRoom(room); // nobody was called, so nobody will come
     throw e;
   }
-  if (back) await markBack(groupId, person.id);
   logger.info({ groupId: groupId.toString(), game, asked: !!wanted }, "rival called somebody out");
   if (wanted) return true; // they have asked for it: nobody has to be waited for
   await kvSet(callKey(groupId), JSON.stringify({ userId: person.id.toString(), game, msg, room, at: Date.now() } satisfies OpenCall), 6 * 3600);
@@ -224,6 +204,30 @@ export async function callOut(groupId: bigint, o: Wish = {}): Promise<boolean> {
   await later(groupId, "rival_wait", WAIT_MIN);
   return true;
 }
+
+/** "Detektiv o'ynaymiz", "kim UNO o'ynaydi?": a table for whoever wants, with the asker's name on it. */
+export async function openTable(groupId: bigint, o: { game: string; userId: bigint; others: bigint[]; replyTo: number }): Promise<boolean> {
+  if (!(await getSettings(groupId)).gamesEnabled) return false;
+  const type = o.game as RoomGame;
+  const people = await teasable(groupId);
+  const [host, ...others] = [o.userId, ...o.others].map((id) => people.find((p) => p.id === id));
+  const who = host ? mentionHtml(host) : "Kimdir";
+  const called = others.flatMap((p) => (p ? [mentionHtml(p)] : [])).join(", ");
+  const room = await createOpenTable(groupId, type, o.userId);
+  try {
+    const html = `🎮 <b>${GAME_NAMES[type]}</b> (${seatsOf(type)})\n\n${called ? `${called}, seni ${who} o'yinga chorlayapti!` : `${who} o'ynamoqchi, kim qo'shiladi?`}${takesBots(type) ? " Men allaqachon stoldaman." : ""}`;
+    const m = await sendHtml(groupId, html, { replyTo: o.replyTo, keyboard: [[{ text: "Stolga o'tirish", url: await roomUrl(room) }]] });
+    await linkInvite(room, m.message_id);
+  } catch (e) {
+    await dropRoom(room);
+    throw e;
+  }
+  return true;
+}
+
+/** A game was asked for but no table could be made: at least the door to all of them. */
+export const offerApp = async (groupId: bigint, replyTo: number) =>
+  sendHtml(groupId, "🎮 O'yinlar shu yerda, tanlab boshlayver.", { replyTo, keyboard: [[await appButton(groupId, "O'yinlarni ochish")]] });
 
 /** Two hours later: say so when nobody came. No result is written, because there was no game. */
 export async function closeCall(groupId: bigint): Promise<boolean> {

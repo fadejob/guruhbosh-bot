@@ -110,12 +110,6 @@ export const WALK_OUTS = [
   "bo'ldi, asabimni buzding. ketdim, menga yozma",
   "sen bilan gaplashib o'tirgan men ahmoq. ketdim",
 ];
-/** Beaten, the bot refuses to go on. */
-export const SULKS = [
-  "Bo'ldi, o'ynamayman! {A}, bu yerda hamma menga qarshi. Ketdim.",
-  "{A}, shu ham o'yin bo'ldimi? Ketdim, orqamdan yozma ham.",
-  "Yetar! G'irromlar bilan vaqt o'tkazmayman. {A}, xursand bo'laver, men yo'qman.",
-];
 /** Somebody writes to it while it is away. */
 export const SULKING = [
   "gaplashmayapman. uzr so'rasang yoki maqtasang, o'ylab ko'raman",
@@ -129,32 +123,11 @@ export const COMEBACKS = [
   "Qaytdim. Men yo'g'imda hech kim o'zini chempion deb e'lon qilmadimi? Juda yaxshi.",
 ];
 
-/** Beaten {n} times by one person, the bot is afraid of them and says so in its own way. */
-export const FEARS = [
-  "{A}, {n} marta yutding. Qo'rqdim deb o'ylama, shunchaki ikki-uch kun boshqa ishlarim bor.",
-  "Bo'ldi, {A} bilan ikki-uch kun o'ynamayman. Bu qochish emas, bu taktika.",
-  "{A}, {n} ta mag'lubiyat yetarli. Bir-ikki kun ko'zimga ko'rinma, mashq qilaman.",
-  "{n} marta... {A}, sen odam emassan shekilli. Ikki-uch kun menga yaqinlashma.",
-];
-/** The person it is afraid of asks for a game. */
-export const AFRAIDS = [
-  "{A}, bugun bo'lmaydi, tishim og'riyapti. Tishim yo'qligini eslatma.",
-  "{A}, sen bilan hozir chiqmayman. Qo'rqqanimdan emas, seni ayayapman.",
-  "Yo'q. {A}, avval boshqalarni yutib kel, keyin o'ylab ko'raman.",
-  "{A}, navbatga yozil. Navbat ikki-uch kunlik, faqat sen uchun.",
-  "{A}, bugun yulduzlar noto'g'ri turibdi. Boshqa odam bo'lsa, hozir chiqardim.",
-];
-/** It still lost to that person in a game of the app. */
-export const AFRAID_LOST = [
-  "{A}, men sen bilan o'ynamayman degandim-ku! Bu hisobga kirsa ham, ko'nglimga kirmaydi.",
-  "Yana sen, {A}? Meni o'z holimga qo'y, dam olyapman.",
-  "{A}, yashirinib o'tirgan odamni topib yutish mardlik emas.",
-];
-/** The fear is over. */
+/** Beaten three times or more in a row by this person, it still comes for more. */
 export const REVENGES = [
-  "{A}, qaytdim. Yashirindi deyishyapti, yolg'on, mashq qildim. Endi chiq!",
-  "Dam oldim, kuch yig'dim. {A}, eski hisobni bugun yopamiz.",
-  "{A}, bir necha kun tinch yurding, yetadi. Qo'rqmayapman, qo'rqmayapman. Boshladik!",
+  "{A}, ketma-ket yutib charchamadingmi? Orqaga chekinadigan odam emasman, chiq!",
+  "{A}, eski hisobni bugun yopamiz. Nechta yutqazsam ham, yana chiqaveraman.",
+  "{A}, meni qo'rqdi deb o'ylama. Boshladik!",
 ];
 
 /** Somebody asked for the duel. */

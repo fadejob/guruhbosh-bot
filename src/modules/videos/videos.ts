@@ -37,7 +37,7 @@ async function captionFor(ctx: GroupContext, thing: string, clips: ChannelVideo[
     personaMessages(
       `Guruh a'zolari:\n${membersForPrompt(ctx.members)}${thing ? `\n\nGuruhdan bitta narsa (videoga mos kelsagina ishlat, mos kelmasa tilga olma):\n${thing}` : ""}`,
       `Guruhda senga yozishdi: "${query.slice(0, 300)}"\nQidiruv shu videolarni topdi (izohi bo'yicha):\n${clips.map((v, i) => `${i + 1}. ${v.text.slice(0, 160)}`).join("\n")}
-Eng mosini tanla (hech biri mos bo'lmasa yoki uyatli bo'lsa index null) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni shu bitta narsaga o'xshatsin; u mos kelmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima, izohda aytilmagan narsani videoda bor deb yozma. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
+Eng mosini tanla; to'liq mosi bo'lmasa ham eng yaqinini tanla (index null faqat hammasi uyatli yoki haqoratli bo'lsa) va ostiga bitta qisqa gap yoz. U videodagi vaziyatni shu bitta narsaga o'xshatsin; u mos kelmasa, hammaga tanish hayotiy holatga (masalan: "dushanba ertalab hamma shunaqa"). Yo'q odam va voqeani to'qima, izohda aytilmagan narsani videoda bor deb yozma. "Mana video", "kulgili video" kabi quruq gap yozma, asl izohni ko'chirma.
 JSON qaytar: {"index":1,"idea":"the caption idea in plain English, max 12 words","text":"o'sha gap jonli o'zbekchada"}`,
     ),
     { temperature: 0.3, maxTokens: 250 },
@@ -55,13 +55,18 @@ export async function sendVideoFor(groupId: bigint, query: string, replyTo?: num
     prisma.sentVideo.findMany({ where: { groupId }, orderBy: { createdAt: "desc" }, take: 500, select: { channel: true, postId: true, topics: true, score: true } }),
   ]);
   await typing(groupId, "upload_video");
-  let topics = detectTopics(query);
-  let words = queryWords(query, topics);
-  if (!words.length) {
-    topics = [topicById.get(pickTopic(history.slice(0, 120)))!];
-    words = queryWords("", topics);
+  // first what was asked for; when the channels have nothing on it, something this group likes: a request never ends with empty hands
+  const sent = new Set(history.map(videoKey));
+  const asked = detectTopics(query);
+  const taste = topicById.get(pickTopic(history.slice(0, 120)))!;
+  const tries = [{ topics: asked, words: queryWords(query, asked) }, ...[taste, topicById.get("prikol")!, topicById.get("dost")!].map((t) => ({ topics: [t], words: queryWords("", [t]) }))].filter((t) => t.words.length);
+  let topics = asked;
+  let clips: ChannelVideo[] = [];
+  for (const t of tries) {
+    clips = await searchVideos(t.words, sent);
+    topics = t.topics;
+    if (clips.length) break;
   }
-  const clips = await searchVideos(words, new Set(history.map(videoKey)));
   if (!clips.length) return false;
 
   let order = clips;
@@ -70,15 +75,15 @@ export async function sendVideoFor(groupId: bigint, query: string, replyTo?: num
     const thing = oneThing(ctx);
     const pick = await captionFor(ctx, thing, clips, query);
     // the model sometimes refuses a perfectly fitting clip: one about the very topic somebody asked for still goes out
-    const asked = new Set(detectTopics(query).map((t) => t.id));
+    const about = new Set(topics.map((t) => t.id));
     const chosen = clips[(pick.index ?? 0) - 1] as ChannelVideo | undefined;
-    const clip = chosen ?? clips.find((v) => detectTopics(v.text).some((t) => asked.has(t.id)));
+    const clip = chosen ?? clips.find((v) => detectTopics(v.text).some((t) => about.has(t.id)));
     if (!clip) return false;
     order = [clip, ...clips.filter((v) => v !== clip)];
-    const about = clip.text;
+    const told = clip.text;
     // the AI never sees the clip itself: when the channel does not say what happens in it, its own words stay
-    if (chosen && pick.text && tellsWhat(about)) {
-      const { text } = await bestLine({ ...ctx, memories: thing ? [thing] : [] }, `videoning ostiga yozuv. Videoning asl izohi: "${about.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, [pick.text], { real: `${realPeopleText(ctx)} ${about}`, wording: true });
+    if (chosen && pick.text && tellsWhat(told)) {
+      const { text } = await bestLine({ ...ctx, memories: thing ? [thing] : [] }, `videoning ostiga yozuv. Videoning asl izohi: "${told.slice(0, 200)}". "Shu", "bu" so'zlari videodagi holatni bildiradi`, [pick.text], { real: `${realPeopleText(ctx)} ${told}`, wording: true });
       if (text) caption = maskProfanity(normalizeAiMentions(text, ctx.members));
     }
   } catch (e) {

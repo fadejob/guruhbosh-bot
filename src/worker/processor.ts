@@ -19,7 +19,7 @@ import { announceResults, postQuiz } from "../modules/quiz/quiz";
 import { postZakovatText } from "../modules/zakovat/texts";
 import { postZakovatBanter } from "../modules/zakovat/banter";
 import { announceOpen, announceZakovat, prepareGame } from "../modules/zakovat/game";
-import { afterGame, callOut, closeCall, comeBack, provoke, watched } from "../modules/rival/rival";
+import { afterGame, callOut, closeCall, comeBack, offerApp, openTable, provoke, watched } from "../modules/rival/rival";
 import { closePolls, postContest, postPoll } from "../modules/polls/polls";
 import { digestImported } from "../modules/history/history";
 import { chatAwake } from "../modules/admin/limits";
@@ -36,6 +36,16 @@ async function orApology(groupId: bigint, replyTo: number | undefined, fn: () =>
     logger.warn({ e: (e as Error).message, groupId: groupId.toString() }, "requested AI job failed");
   }
   if (replyTo) await sendHtml(groupId, AI_BUSY, { replyTo }).catch(() => undefined);
+}
+
+/** Whoever asked for a game gets at least the button to all of them. */
+async function orGames(groupId: bigint, replyTo: number | undefined, fn: () => Promise<boolean>) {
+  const done = await fn().catch((e) => {
+    logger.warn({ e: (e as Error).message, groupId: groupId.toString() }, "requested game failed");
+    if (!replyTo) throw e;
+    return false;
+  });
+  if (!done && replyTo) await offerApp(groupId, replyTo);
 }
 
 export async function processAiJob(job: Job<AiJob>) {
@@ -127,13 +137,15 @@ export async function runAiJob(d: AiJob) {
       case "joke":
         return orApology(groupId, d.replyTo, () => tellJoke(groupId, { heroId: d.heroId ? BigInt(d.heroId) : undefined, request: d.request, replyTo: d.replyTo }));
       case "duel":
-        return announceDuel(groupId, { pair: d.pair?.map(BigInt), game: d.game });
+        return orGames(groupId, d.replyTo, () => announceDuel(groupId, { pair: d.pair?.map(BigInt), game: d.game, replyTo: d.replyTo }));
+      case "table":
+        return orGames(groupId, d.replyTo, () => openTable(groupId, { game: d.game, userId: BigInt(d.userId), others: d.others.map(BigInt), replyTo: d.replyTo }));
       case "duel_start":
         return callDuel(groupId);
       case "rival_result":
         return afterGame(groupId, { userId: BigInt(d.userId), game: d.game, outcome: d.outcome, duel: d.called });
       case "rival_duel":
-        return callOut(groupId, { userId: d.userId ? BigInt(d.userId) : undefined, game: d.game, replyTo: d.replyTo, self: d.self });
+        return orGames(groupId, d.replyTo, () => callOut(groupId, { userId: d.userId ? BigInt(d.userId) : undefined, game: d.game, replyTo: d.replyTo, self: d.self, alone: d.alone }));
       case "watched":
         return watched(groupId, d);
       case "poll":

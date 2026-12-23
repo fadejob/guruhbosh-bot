@@ -7,7 +7,7 @@ import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
 import { prisma, logger } from "../../lib/infra";
 import { kvIncr, rateLimit } from "../../lib/kv";
 import { enqueueAi, type AiJob } from "../../queue/queues";
-import { mayAnswer } from "../admin/limits";
+import { awake, mayAnswer } from "../admin/limits";
 import { isBlocked } from "../moderation/abuse";
 import { getSettings } from "../admin/settings";
 import { redact } from "../moderation/moderation";
@@ -15,8 +15,8 @@ import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
 import { SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
-import { countsSelf, duelRequest, isJokeRequest, namedMember, namedMembers } from "../comedian/intents";
-import { retireJoke, teasable } from "../comedian/jokes";
+import { callsOthers, countsSelf, duelRequest, isJokeRequest, namedMember, namedMembers, onlyAsks, planGame, wantsMore } from "../comedian/intents";
+import { isJoke, retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
 import { linkImports } from "../history/history";
@@ -189,17 +189,31 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
   if (direct) {
     if (!(await mayAnswer(groupId, user.id, m.message_id))) return res;
     await reactMood(groupId, treatment(text));
-    if (isVideoRequest(text)) {
-      await enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
+    const plain = text.replace(new RegExp(`@${bot.username}`, "gi"), " ");
+    const more = res.replyToBot && wantsMore(plain) ? await kindOf(groupId, m.reply_to_message!.message_id) : null; // "yana bitta"
+    if (more === "video" || isVideoRequest(plain)) {
+      await videoAsked(groupId, m, plain);
       return res;
     }
-    if (await jokeAsked(groupId, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
-    if (await duelAsked(groupId, user.id, m, text.replace(new RegExp(`@${bot.username}`, "gi"), " "))) return res;
+    if (await jokeAsked(groupId, m, plain, more === "joke")) return res;
+    if (await gameAsked(groupId, user.id, m, plain, true)) return res;
     await enqueueAi(
       { type: "reply", groupId: groupId.toString(), tgMessageId: m.message_id, reason: res.mentionedBot ? "mention" : "reply_to_bot" },
       { jobId: `reply-${groupId}-${m.message_id}`, priority: 1 },
     );
     return res;
+  }
+
+  // not said to the bot, but clearly meant for it: "latifa ayt", or people calling each other to one of its games
+  if (m.text && text.length < 120) {
+    const toPerson = m.reply_to_message?.from && !m.reply_to_message.from.is_bot;
+    const joke = !toPerson && onlyAsks(text) && isJokeRequest(text);
+    const video = !toPerson && !joke && onlyAsks(text) && isVideoRequest(text);
+    if (joke || video) {
+      if (await mayAnswer(groupId, user.id, m.message_id)) await (joke ? jokeAsked(groupId, m, text) : videoAsked(groupId, m, text));
+      return res;
+    }
+    if (await gameAsked(groupId, user.id, m, text, false)) return res;
   }
 
   // media handling (voice → transcription, photo → description) is done in the worker
@@ -225,9 +239,18 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
 }
 
 
+const videoAsked = (groupId: bigint, m: TgMessage, text: string) =>
+  enqueueAi({ type: "video", groupId: groupId.toString(), query: text, replyTo: m.message_id }, { jobId: `video-${groupId}-${m.message_id}` });
+
+/** What the bot's message was, for "yana bitta" under it. */
+async function kindOf(groupId: bigint, tgMessageId: number): Promise<"joke" | "video" | null> {
+  if (await isJoke(groupId, tgMessageId)) return "joke";
+  return (await prisma.sentVideo.findFirst({ where: { groupId, tgMessageId }, select: { id: true } })) ? "video" : null;
+}
+
 /** "@bot latifa ayt": hand the request to its own job; false = an ordinary message. */
-async function jokeAsked(groupId: bigint, m: TgMessage, text: string): Promise<boolean> {
-  if (!isJokeRequest(text)) return false;
+async function jokeAsked(groupId: bigint, m: TgMessage, text: string, sure = false): Promise<boolean> {
+  if (!sure && !isJokeRequest(text)) return false;
   const tagged = m.entities?.flatMap((e) => (e.type === "text_mention" && !e.user.is_bot ? [e.user.id] : []))[0];
   const from = m.reply_to_message?.from;
   const replied = from && !from.is_bot ? BigInt(from.id) : undefined;
@@ -236,23 +259,27 @@ async function jokeAsked(groupId: bigint, m: TgMessage, text: string): Promise<b
   return true;
 }
 
-/** "Zarda, shashkada duelga chiq", "Aziz bilan Bobur duel qilsin": open that game; false = an ordinary message. */
-async function duelAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: string): Promise<boolean> {
+/** "Zarda, uno och", "Aziz bilan Bobur duel qilsin", "Aziz, shashka o'ynaymizmi": open exactly that game; false = an ordinary message. */
+async function gameAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: string, direct: boolean): Promise<boolean> {
   const wish = duelRequest(text);
-  if (!wish || !(await getSettings(groupId)).gamesEnabled) return false;
+  if (!wish || (!direct && !callsOthers(text, wish))) return false;
+  const settings = await getSettings(groupId);
+  if (!settings.gamesEnabled || (!direct && !awake(settings))) return false;
   const people = await teasable(groupId);
   const tagged = new Set(m.entities?.flatMap((e) => (e.type === "text_mention" ? [BigInt(e.user.id)] : [])));
   const named = [...new Set([...people.filter((p) => tagged.has(p.id)), ...namedMembers(text, people)].map((p) => p.id))];
   const from = m.reply_to_message?.from;
-  if (!named.length && from && !from.is_bot) named.push(BigInt(from.id));
-  const others = named.filter((id) => id !== askedBy);
-  const pair = others.length > 1 ? others.slice(0, 2) : others.length && (named.includes(askedBy) || countsSelf(text)) ? [askedBy, others[0]] : null;
-  const target = others[0] ?? askedBy;
-  if ((pair ?? [target]).some((id) => !people.some((p) => p.id === id))) return false; // wants to be left alone, or is no member
-  if (!(await rateLimit(`rival:ask:${groupId}:${askedBy}`, 5, 3600))) return false;
-  const job: AiJob = pair
-    ? { type: "duel", groupId: groupId.toString(), pair: [pair[0].toString(), pair[1].toString()], game: wish.game }
-    : { type: "rival_duel", groupId: groupId.toString(), userId: target.toString(), game: wish.game, replyTo: m.message_id, self: target === askedBy };
+  if (!named.length && !wish.open && from && !from.is_bot && people.some((p) => p.id === BigInt(from.id))) named.push(BigInt(from.id)); // whoever wants to be left alone is not called
+  // among themselves people may talk about games all evening: a few tables an hour are enough then
+  if (!(await rateLimit(`rival:ask:${groupId}:${askedBy}${direct ? "" : ":others"}`, direct ? 20 : 4, 3600))) return false;
+  const plan = planGame(wish, { askedBy, named, self: countsSelf(text), direct });
+  const base = { groupId: groupId.toString(), replyTo: m.message_id };
+  const job: AiJob =
+    plan.kind === "table"
+      ? { type: "table", ...base, game: wish.game!, userId: askedBy.toString(), others: plan.others.map(String) }
+      : plan.kind === "pair"
+        ? { type: "duel", ...base, pair: [plan.pair[0].toString(), plan.pair[1].toString()], game: wish.game }
+        : { type: "rival_duel", ...base, userId: plan.target.toString(), game: wish.game, self: plan.target === askedBy, alone: plan.alone };
   await enqueueAi(job, { jobId: `duel-${groupId}-${m.message_id}` });
   return true;
 }

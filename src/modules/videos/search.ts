@@ -22,13 +22,16 @@ export interface QueryWord {
 const COMMAND = /^(video|vidyo|vide|kulgi|tashla|top|yubor|jonat|qidir|ber|kor?sat|xaqida|xaqda|mavzu|boyicha|togrisida|bitta|biror|bir|narsa|manga|menga|bizga|guruxga|iltimos|zor|yana|shu|bot|kuldir|guruxbosh|endi|xozir|bugun|kecha|ertaga|uchun|bilan|lekin|nima|qanaqa|qanday|kerak|bolgan|bolsa|boldi|edi|ekan|xam|meni|seni|sani|mani|bizni|sizlar|xamma|juda|faqat|kim|qani|deb|dedi|yoki|agar)$/;
 /** Everyday verb forms ("ketdim", "kelyapti") match half the channel and say nothing about the topic. */
 const COMMON_VERB = /^(kel|ket|bor|qil|qol|bol|qoti?b|tur|yur|ayt|kor|ol|ber|chiq|yegim|xech|xar)\w*(yap|vot|dim|ding|dik|di|gim|gan|miz|man|san|may|ib|b|ti|ch)\w*$|^xech$/;
-const ASK_VIDEO = /\bvid(eo|yo|e)\w*/;
-const ASK_VERB = /\b(tashla|top|yubor|jonat|qidir|ber|korsat|ot|bormi|kerak|quy|qoy)\w*/;
+const ASK_VIDEO = /\b(?:vid(?:eo|yo|io|e|os)|rolik|klip)\w*/;
+const ASK_VERB = /\b(tashla|top|yubor|jonat|qidir|ber|korsat|ot|bormi|kerak|quy|qoy|qani|bolsin)\w*/;
+const NO_VIDEO = /\b(?:tashlama|yuborma|berma|kerakmas|ochir|korgan|kordi|kordim|korib|tashladi|tashladim|tashlagan|yubordi|yubordim|yuborgan|nega|nimaga|kim|kimning)\b|\bkerak\s+emas/;
+const JUST_VIDEO = /^(?:\W*(?:zarda\w*|bot|bitta|bita|yana|yangi|kulgili|zor|boshqa|menga|bizga|iltimos)\W+)*(?:video|vidyo|vidio|rolik|klip)(?:cha|chi)?(?:\W+(?:zarda|iltimos|plz))?\W*$/;
 
 /** "video tashla futbol haqida" → true. */
 export function isVideoRequest(text: string): boolean {
   const f = fold(text);
-  return ASK_VIDEO.test(f) && ASK_VERB.test(f);
+  if (NO_VIDEO.test(f)) return false;
+  return (ASK_VIDEO.test(f) && ASK_VERB.test(f)) || JUST_VIDEO.test(f) || (/\bprikol/.test(f) && /\b(?:tashla|yubor|jonat|korsat)\w*/.test(f));
 }
 
 /** Search words of a message: its own meaningful words first, then the captions' words for each detected topic. */
