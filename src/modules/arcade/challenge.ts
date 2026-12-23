@@ -22,20 +22,16 @@ export const GAMES: Record<DuelGame, { title: string; rule: string }> = {
 
 /** Ready lines for when the AI does not answer. {A} and {B} are the two rivals; no ending may touch them. */
 export const CALLS = [
-  "{A} va {B}: bu ikki qarama-qarshilik haqida nima deysiz? Bugun qattiq jang bo'ladimi yoki birinchi daqiqadayoq hammasi hal bo'ladimi?",
-  "Bugun {A} raqibining telpagini uchiradimi yoki {B} o'zi telpaksiz qaytaradimi? Telpaklarni mahkam ushlang.",
-  "Bir burchakda {A}, ikkinchi burchakda {B}. O'rtada esa faqat haqiqat. Guruh, kimga ishonasiz?",
-  "{A} ertalabdan jim. {B} ham jim. Bunaqa jimlik faqat bo'rondan oldin bo'ladi.",
-  "Tarix bugunni eslab qoladi: {A} maydonga chiqyapti, qarshisida {B}. Biri qahramon bo'ladi, ikkinchisi \"internet yomon edi\" deydi.",
-  "Do'stlik do'stlik bilan, lekin bugun {A} va {B} o'rtasida yarim yo'l yo'q. Kim yutsa, bir hafta burni ko'tarilib yuradi.",
-  "Tog' tog' bilan uchrashmaydi, {A} va {B} esa bugun uchrashadi. Qaysi biri tog', qaysi biri tosh ekan, ko'ramiz.",
-  "{A}, seni kutishyapti. {B}, senga ham joy tayyor. Ikkovingizdan bittasi bugun yaxshi uxlaydi.",
-  "Savol oddiy: kim zo'r, {A} yoki {B}? Gap bilan emas, maydonda javob beramiz.",
-  "Bugungi jang afishasi: {A} qarshi {B}. Choy damlang, pista oling, natijani shu yerda kutamiz.",
-  "G'alaba jasurni sevadi. {A} jasurmi, {B} jasurmi, bugun bilib olamiz. Qochgan odam ertagacha eslanadi.",
-  "{A} \"men tayyorman\" deydi deb umid qilamiz. {B} \"men undan ham tayyorman\" desin. Qolganini maydon aytadi.",
-  "Katta gaplar tugadi, endi katta o'yin. {A} va {B}, barmoqlarni qizitib oling, butun guruh qarab turibdi.",
-  "Bu ikki pahlavondan bittasi bugun yutqazadi, va u kimligini hozircha o'zi ham bilmaydi: {A} yoki {B}?",
+  "Bugun markaziy qarshilikni ko'ramiz! Bir tomonda {A}, bir tomonda {B}, o'rtada esa bitta g'alaba. Yuragingizga ishoning va oxirigacha kurashing!",
+  "Taxt bitta, da'vogar ikkita. {A} uni olgani keldi, {B} esa hech kimga bermoqchi emas. Mardlar, so'z sizlarga!",
+  "Bugun maydonda qon to'kiladimi yoki aql g'olib keladimi? {A} va {B}, javob faqat sizning qo'lingizda. Dadil bo'ling!",
+  "Bo'ron oldidan havo shunday tinch bo'ladi. {A} tayyor, {B} ham tayyor. Bir lahzadan keyin bu sukunat yoriladi!",
+  "Ikki sher bitta maydonga sig'maydi. Bugun {A} ham, {B} ham orqaga yo'l yo'qligini biladi. Olg'a, kuchlilar!",
+  "Tarix qo'rqqanlarni eslamaydi. Bugun u ikki nomni yozib qo'yadi: {A} va {B}. Qaysi biri birinchi satrda turadi?",
+  "Olov va po'lat to'qnashadigan kun keldi. {A}, ichingdagi olovni yoq! {B}, irodangni po'latdek tut! G'alaba shunga loyiq.",
+  "Maydonga chiqishning o'zi jasorat. {A} va {B} shu qadamni qo'ydi, endi mahorat gapiradi. Eng zo'r o'yiningizni ko'rsating!",
+  "Chiroqlar yondi, nafaslar ichga yutildi. Maydonga {A} chiqadi, qarshisida {B} turibdi. Bugun ulug' jang bo'ladi!",
+  "Cho'qqida faqat bitta odamga joy bor. {A} ham, {B} ham o'sha yerga qarab turibdi. Kim oxirgi qadamgacha chidaydi?",
 ];
 
 /** Two different people; the pair of the last duel rests when others are available (pure). */
@@ -71,7 +67,7 @@ export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?:
   const start = duelStart(new Date());
   const at = wanted ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(start);
 
-  const text = (await writeCall(groupId, { ...GAMES[game], now: !!wanted, wins })) ?? CALLS[call];
+  const text = (await writeCall(groupId, { kind: "pair", ...GAMES[game] })) ?? CALLS[call];
   const room = await createChallenge(groupId, game, pair.map((p) => ({ id: p.id.toString(), name: displayName(p) })));
   try {
     const m = await sendHtml(groupId, duelHtml(text, game, pair, at, wins), { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(room) }]] });

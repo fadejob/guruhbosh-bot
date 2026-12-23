@@ -1,42 +1,67 @@
-/** The words that call two people out to a duel: written by the AI for this very duel; the ready lines (CALLS) only stand in when it does not answer. */
+/** The words that call people out to a duel, written by the AI for this very game; the ready lines only stand in when it does not answer. */
 import { env } from "../../lib/env";
 import { logger } from "../../lib/infra";
 import { kvGet, kvSet } from "../../lib/kv";
 import { foldedWords, stem } from "../../lib/uzbek";
 import { chatJson, useGemini, type ChatMessage } from "../ai/mistral";
-import { roughIn, rudeWords } from "../rival/rude";
+import { roughEnough, rudeWords } from "../rival/rude";
 
+/** pair = two members, the bot is the host; the others are the bot's own challenge to one person and why it comes. */
+export type CallKind = "pair" | "call" | "asked" | "debt" | "revenge";
+export interface CallFor {
+  kind: CallKind;
+  title: string;
+  rule: string;
+}
 const KEEP = 12;
+
 /** One of these a time, so that two calls in a row do not even begin alike. */
-export const ANGLES = [
-  "sport sharhlovchisi jang oldidan gapirayotgandek", "eski dostondagi pahlavonlar uchrashuvidek", "ob-havo ma'lumoti o'qilayotgandek", "sud majlisi ochilayotgandek", "to'y boshlovchisi mehmonlarni sahnaga chorlayotgandek",
-  "bozorda savdo qizigandek", "hakam ikkalasini qattiq ogohlantirayotgandek: girromlik o'tmaydi", "maktab doskasiga ikki o'quvchi chaqirilgandek", "kechki yangiliklarda shoshilinch xabar berilayotgandek", "mahalla choyxonasida gurung bo'layotgandek",
-  "ikkovi ham jim yurganidan shubhalangandek", "guruhdan kimga ishonishini so'rab, bahsni qizitayotgandek",
+export const PAIR_ANGLES = [
+  "yilning markaziy jangi e'lon qilinyapti, savol bilan guruhni qizdir", "qadimiy doston: ikki pahlavon maydonga chiqyapti", "final oldidan raqiblarga ilhom beruvchi murabbiy nutqi", "bo'ron oldidagi sukunat, taranglik asta kuchayadi", "tarix yozilayotgan kun, bugungi nom eslab qolinadi",
+  "ikki teng kuch: olov va po'lat to'qnashuvi", "taxt bitta, da'vogar ikkita", "jasorat haqida: maydonga chiqqanning o'zi mard", "stadion chiroqlari yonyapti, jarchi raqiblarni birma-bir chaqiryapti", "ikki sher bitta maydonda, hech biri yo'l bermaydi",
+];
+export const OWN_ANGLES = [
+  "o'ziga haddan tashqari ishongan chempiondek", "sovuqqon va qisqa, har so'zi og'ir", "teatrdagidek jahl bilan", "raqibni kinoyali maqtab, keyin maydonga chorlab", "qadimgi sarkarda elchi yuborgandek",
+  "uzoq kutib sabri tugagandek", "raqibning mardligiga savol tashlab", "g'alabasini oldindan nishonlayotgandek",
 ];
 
 /** How a good call sounds; the wording is refused if it comes back (see writeCall). */
-const SHOTS: [ask: string, text: string][] = [
-  ["O'yin: Shashka. Ohang: sud majlisi ochilayotgandek.", "Sud boshlandi: {A} damkani o'ziniki deyapti, {B} esa hujjat so'rayapti. Hukmni taxta o'qiydi."],
-  ["O'yin: X-O. Ohang: mahalla choyxonasida gurung bo'layotgandek.", "To'qqizta katakka ikki kishi sig'may qoldi. {A}, choyni qo'yib tur, {B} o'rtadagi katakka allaqachon ko'z tikib o'tiribdi."],
-  ["O'yin: UNO. Ohang: kechki yangiliklarda shoshilinch xabar berilayotgandek.", "Shoshilinch xabar: {A} qo'lidagi kartalarni yashiryapti, {B} esa to'rttalik kartani silab o'tiribdi. Do'stlik vaqtincha to'xtatildi."],
+const PAIR_SHOTS: [ask: string, text: string][] = [
+  ["O'yin: Shashka. Ohang: taxt bitta, da'vogar ikkita.", "Bugun markaziy qarshilikni ko'ramiz! Taxt bitta, da'vogar esa ikkita: {A} toj uchun keldi, {B} uni hech kimga bermoqchi emas. Damkalar uchadi, asablar taranglashadi. Mardlar, taxta sizniki!"],
+  ["O'yin: X-O. Ohang: bo'ron oldidagi sukunat.", "Eshityapsizmi, qanday jimlik? Bo'ron oldidan shunday bo'ladi. Bir tomonda {A}, bir tomonda {B}, o'rtada to'qqizta katak va bitta haqiqat. Bugun taxtada qon to'kiladimi yoki aql g'olib keladimi? Yuragingizga ishoning, olg'a!"],
 ];
+const OWN_SHOTS: [ask: string, text: string][] = [
+  ["O'yin: Shashka. Sabab: o'zing chaqiryapsan. Ohang: sovuqqon va qisqa.", "{A}, taxtani terib qo'ydim, oq donalar senga. Bu mendan oxirgi yaxshilik."],
+  ["O'yin: UNO. Sabab: u oxirgi o'yinda seni yutgan. Ohang: teatrdagidek jahl bilan.", "O'sha kundan beri kartalarga qarasam, faqat sening tirjayganingni ko'raman. {A}, bugun o'sha kulgini qaytarib olaman, kartangni ol!"],
+];
+const WHY: Record<Exclude<CallKind, "pair">, string> = {
+  call: "o'zing uni tanlab, chaqiryapsan",
+  asked: "u o'zi sendan duel so'radi, sen qabul qilyapsan",
+  debt: "u oxirgi o'yinda seni yutgan, sen qarzingni olgani kelyapsan",
+  revenge: "u seni ketma-ket bir necha marta yutgan, sen baribir chekinmaysan",
+};
 
-export function callPrompt(o: { title: string; rule: string; now: boolean; wins: [number, number]; angle: string; recent: string[] }): ChatMessage[] {
-  const score = o.wins[0] + o.wins[1] ? `Shu paytgacha g'alabalar: {A} ${o.wins[0]}, {B} ${o.wins[1]}.` : "";
+const COMMON = `Jonli, to'g'ri va tushunarli o'zbekcha, lotin yozuvi. Har gapi tugal va mantiqli bo'lsin, so'zma-so'z tarjimaga o'xshamasin.
+Qoidani takrorlama: u matn ostida bor. Bilmagan narsangni to'qima: soat, natija, odamning ishi yoki fe'li haqida gapirma. Raqamni son bilan yozma. Tashqi ko'rinish, millat, din, sog'liq, oila va pul haqida gap yo'q, haqorat va tahdid yo'q. Emoji, sarlavha va qo'shtirnoq yo'q.
+Faqat JSON: {"text":"..."}`;
+const PAIR_SYSTEM = `Sen ZARDA: Telegram'dagi do'stlar guruhida katta janglarni e'lon qiladigan jarchisan. Ikki a'zoni duelga chorlaysan, o'zing o'ynamaysan.
+Matn tantanali, go'zal va ruhlantiruvchi: o'qigan odamning eti jimirlasin, raqiblarning esa o'ynagisi kelsin. 3-4 ta qisqa, ohangdor gap, hammasi 330 belgidan oshmasin. Katta kirish, keskin savol yoki qarama-qarshilik, oxirida ikkalasini ruhlantiradigan bitta kuchli gap.
+Dramatik ibora mumkin ("bugun taxtada qon to'kiladimi"), lekin u o'yin haqidagi ko'chma ma'no bo'lsin. Shu o'yinning bitta narsasini (katak, damka, karta, zar, sakrash) go'zal tasvirga aylantir. Masxara va mayda hazil emas, ulug'vorlik.
+Raqiblar ismi o'rniga aynan {A} va {B} yoz: har biri bir marta, qo'shimchasiz ({A}ning, {B}ga kabi yozma). Ikkalasiga teng hurmat, kim yutishini aytma. Guruhni tomoshaga chaqirma: maydonga faqat shu ikkovi kiradi.
+${COMMON}`;
+const OWN_SYSTEM = `Sen ZARDA: Telegram'dagi do'stlar guruhining asabiy, maqtanchoq va yengilmasman deb yuradigan raqibisan. Bir a'zoni o'zingga qarshi duelga chaqirasan.
+1-3 ta qisqa gap, 220 belgidan oshmasin. O'qigan odam kulib yuborsin va "hozir ko'rsatib qo'yaman" deb tugmani bossin. O'zingga ortiqcha ishonganing kulgili bo'lsin. Shu o'yinning bitta narsasini (katak, damka, karta, zar, to'p) ishlat.
+Raqib ismi o'rniga aynan {A} yoz: bir marta, qo'shimchasiz ({A}ning, {A}ga kabi yozma), "sen" deb gapir.
+${COMMON}`;
+
+export function callPrompt(o: CallFor & { angle: string; recent: string[] }): ChatMessage[] {
+  const pair = o.kind === "pair";
   return [
-    {
-      role: "system",
-      content: `Sen ZARDA: Telegram'dagi do'stlar guruhining maqtanchoq, qiziqqon boshlovchisisan. Ikki a'zoni duelga chorlaydigan e'lon yozasan. Bu duelda o'zing o'ynamaysan, hakamsan.
-Jonli, to'g'ri va tushunarli o'zbekcha, lotin yozuvi. 1-2 ta qisqa gap, hammasi 200 belgidan oshmasin. O'qigan odam kulsin va o'yinni ko'rgisi kelsin.
-Raqiblar ismi o'rniga aynan {A} va {B} yoz: har biri bir marta, qo'shimchasiz ({A}ning, {B}ga kabi yozma) va gapda ega yoki murojaat bo'lib tursin.
-Ikkalasiga teng munosabatda bo'l, kim yutishini aytma. Shu o'yinning o'ziga xos bitta narsasiga (katak, damka, karta, zar) kulgili o'xshatish qur, qoidani esa takrorlama: u e'lon ostida bor. Boshqa odamlar, tomosha va "qolganlar" haqida yozma, "maydonga marhamat", "jang boshlanadi" kabi siyqa gap ham kerak emas.
-Bilmagan narsangni to'qima: soat, natija, ularning ishi yoki fe'li haqida gapirma. Raqam yozma. Tashqi ko'rinish, millat, din, sog'liq, oila va pul haqida hazil yo'q, haqorat yo'q. Emoji, sarlavha va qo'shtirnoq yo'q.
-Faqat JSON: {"text":"..."}`,
-    },
-    ...SHOTS.flatMap(([ask, text]): ChatMessage[] => [{ role: "user", content: ask }, { role: "assistant", content: JSON.stringify({ text }) }]),
+    { role: "system", content: pair ? PAIR_SYSTEM : OWN_SYSTEM },
+    ...(pair ? PAIR_SHOTS : OWN_SHOTS).flatMap(([ask, text]): ChatMessage[] => [{ role: "user", content: ask }, { role: "assistant", content: JSON.stringify({ text }) }]),
     {
       role: "user",
-      content: `O'yin: ${o.title}. ${o.rule}\n${o.now ? "Maydon hozir ochiq." : "Duel bugun, soati alohida yoziladi."} ${score}\nOhang: ${o.angle}.${o.recent.length ? `\nBular yaqinda aytilgan, na gapini, na o'xshatishini takrorla:\n${o.recent.map((x) => `- ${x}`).join("\n")}` : ""}`,
+      content: `O'yin: ${o.title}. ${o.rule}\n${o.kind === "pair" ? "" : `Sabab: ${WHY[o.kind]}. `}Ohang: ${o.angle}.${o.recent.length ? `\nBular yaqinda aytilgan, na gapini, na o'xshatishini takrorla:\n${o.recent.map((x) => `- ${x}`).join("\n")}` : ""}`,
     },
   ];
 }
@@ -53,36 +78,57 @@ export function saidBefore(text: string, recent: string[]): boolean {
 }
 
 /** The AI's line, or null when it cannot be posted as it is (pure). */
-export function readCall(raw: unknown, recent: string[]): string | null {
+export function readCall(raw: unknown, recent: string[], kind: CallKind = "pair"): string | null {
   const said = (raw as { text?: unknown } | null)?.text;
   const text = typeof said === "string" ? said.trim().replace(/\s+/g, " ") : "";
-  if (text.length < 40 || text.length > 280) return null;
-  if (text.split("{A}").length !== 2 || text.split("{B}").length !== 2) return null;
+  const count = (who: string) => text.split(who).length - 1;
+  if (text.length < 40 || text.length > (kind === "pair" ? 420 : 280)) return null;
+  if (count("{A}") !== 1 || count("{B}") !== (kind === "pair" ? 1 : 0)) return null;
   if (/\{[AB]\}(?:['‘’ʻʼ\p{L}-]|\s+(?:ga|ni|ning|da|dan)(?![\p{L}'‘’ʻʼ]))/u.test(text)) return null; // an ending would break the mention
   if (/[{}<>@\d]|https?:|t\.me/.test(text.replace(/\{[AB]\}/g, ""))) return null;
   return saidBefore(text, recent) ? null : text;
 }
 
-/** A new line for this duel; null = nobody could write one. */
-export async function writeCall(groupId: bigint, o: { title: string; rule: string; now: boolean; wins: [number, number] }): Promise<string | null> {
-  const key = `duel:said:${groupId}`;
-  const recent = ((await kvGet(key)) ?? "").split("\n").filter(Boolean);
-  const words = await rudeWords();
-  // Groq is left out on purpose: its Uzbek is worse than the ready lines
-  const models = useGemini() ? [{ model: env().GEMINI_CHAT_MODEL, timeoutMs: 14_000 }, { model: env().GEMINI_FAST_MODEL, timeoutMs: 8_000 }] : [];
-  for (const m of models) {
-    const messages = callPrompt({ ...o, angle: ANGLES[Math.floor(Math.random() * ANGLES.length)], recent });
-    try {
-      const { data } = await chatJson(messages, { ...m, only: true, temperature: 1, maxTokens: 1200 });
-      const text = readCall(data, [...recent, ...SHOTS.map(([, t]) => t)]);
-      if (text && !roughIn(text, [...words.allowed, ...words.blocked]).length) {
-        await kvSet(key, [text, ...recent].slice(0, KEEP).join("\n"), 60 * 86400);
-        return text;
-      }
-      logger.info({ model: m.model }, "duel call not usable");
-    } catch (e) {
-      logger.warn({ e: (e as Error).message, model: m.model }, "duel call not written");
-    }
+/** The group waits no longer than this for the AI; then a ready line goes out. */
+export const WAIT_MS = 10_000;
+const SPARE_AFTER_MS = 5_000;
+
+/** The best writer's line if it comes in time; the quick one starts when the first fails or is slow, and stands in at the end. Both return null instead of failing. */
+export async function inTime(best: () => Promise<string | null>, quick: () => Promise<string | null>, wait = WAIT_MS, spareAfter = SPARE_AFTER_MS): Promise<string | null> {
+  const timers: NodeJS.Timeout[] = [];
+  const after = (ms: number) => new Promise<null>((r) => void timers.push(setTimeout(() => r(null), ms)));
+  let second: string | null = null;
+  const first = best();
+  const spare = Promise.race([first, after(spareAfter)]).then(async (t) => t ?? (second = await quick()));
+  const end = after(wait);
+  try {
+    return (await Promise.race([first, end])) ?? (await Promise.race([spare, end])) ?? second;
+  } finally {
+    timers.forEach(clearTimeout);
   }
-  return null;
+}
+
+/** A new line for this duel; null = nobody could write one in time. */
+export async function writeCall(groupId: bigint, o: CallFor): Promise<string | null> {
+  if (!useGemini()) return null; // Groq is left out on purpose: its Uzbek is worse than the ready lines
+  const pair = o.kind === "pair";
+  const key = `${pair ? "duel" : "rival"}:said:${groupId}`;
+  const [said, words] = await Promise.all([kvGet(key), rudeWords()]);
+  const recent = (said ?? "").split("\n").filter(Boolean);
+  const angles = pair ? PAIR_ANGLES : OWN_ANGLES;
+  const messages = callPrompt({ ...o, angle: angles[Math.floor(Math.random() * angles.length)], recent });
+  const by = (model: string) => async () => {
+    try {
+      const { data } = await chatJson(messages, { model, timeoutMs: WAIT_MS, only: true, temperature: 1, maxTokens: 1500 });
+      const text = readCall(data, [...recent, ...(pair ? PAIR_SHOTS : OWN_SHOTS).map(([, t]) => t)], o.kind);
+      if (text && roughEnough(text, pair ? { allowed: [], blocked: [...words.allowed, ...words.blocked] } : words)) return text;
+      logger.info({ model, kind: o.kind }, "duel call not usable");
+    } catch (e) {
+      logger.warn({ e: (e as Error).message, model }, "duel call not written");
+    }
+    return null;
+  };
+  const text = await inTime(by(env().GEMINI_CHAT_MODEL), by(env().GEMINI_FAST_MODEL));
+  if (text) await kvSet(key, [text, ...recent].slice(0, KEEP).join("\n"), 60 * 86400);
+  return text;
 }

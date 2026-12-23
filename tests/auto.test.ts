@@ -14,7 +14,7 @@ import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
 import { isJokeRequest, namedMember, onlyAsks, wantsMore } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
 import { pickLine } from "../src/modules/comedian/engine";
-import { readCall } from "../src/modules/arcade/callLine";
+import { inTime, readCall } from "../src/modules/arcade/callLine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
 import { addUp, standingsHtml, weeklyHtml } from "../src/modules/arcade/points";
 import { CHEERS, OFFERS } from "../src/modules/arcade/presenter";
@@ -297,6 +297,25 @@ describe("a duel call written by the AI", () => {
     expect(readCall(null, [])).toBeNull();
     expect(readCall({ text: good }, [good])).toBeNull();
     expect(readCall({ text: good }, CALLS)).toBe(good);
+    const own = "{A}, taxtani artib qo'ydim, donalar ham joyida. Bitta kamchilik: sen hali kelmading.";
+    expect(readCall({ text: own }, [], "call")).toBe(own);
+    expect([readCall({ text: own }, []), readCall({ text: good }, [], "debt")]).toEqual([null, null]); // one name for one, two for two
+  });
+});
+
+describe("waiting for the AI's duel call", () => {
+  const say = (text: string | null, ms: number) => () => new Promise<string | null>((r) => setTimeout(() => r(text), ms));
+  it("takes the best line that comes in time and never waits longer", async () => {
+    let asked = 0;
+    const quick = (text: string | null, ms: number) => () => (asked++, say(text, ms)());
+    expect(await inTime(say("best", 10), quick("quick", 5), 300, 100)).toBe("best");
+    expect(asked).toBe(0); // the quick one is not even asked
+    expect(await inTime(say("best", 150), quick("quick", 5), 400, 50)).toBe("best"); // slower, but better
+    expect(await inTime(say(null, 5), quick("quick", 5), 300, 100)).toBe("quick");
+    const start = Date.now();
+    expect(await inTime(say("best", 2000), quick("quick", 5), 200, 50)).toBe("quick");
+    expect(await inTime(say("best", 2000), quick("quick", 2000), 200, 50)).toBeNull();
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 });
 

@@ -7,6 +7,7 @@ import { kvDel, kvGet, kvSet, kvSetNx, rateLimit } from "../../lib/kv";
 import { getSettings } from "../admin/settings";
 import { startGroup } from "../arcade/auth";
 import { createOpenTable, createRivalTable, dropRoom, linkInvite, roomUrl, seatsOf, tableState, takesBots } from "../arcade/rooms";
+import { writeCall, type CallKind } from "../arcade/callLine";
 import { GAMES } from "../arcade/challenge";
 import type { RoomGame } from "../arcade/rules/types";
 import { teasable } from "../comedian/jokes";
@@ -181,13 +182,15 @@ export async function callOut(groupId: bigint, o: Wish = {}): Promise<boolean> {
   if (!person) return false;
 
   const a = await account(groupId, person.id);
-  const [kind, lines] = o.self ? ["asked", ASKED] : a.streak >= 3 ? ["revenge", REVENGES] : a.last?.outcome === -1 ? ["debt", DEBTS] : ["call", CALL_OUTS];
-  const intro = fill(escapeHtml(await line(groupId, kind as string, lines as string[])), mentionHtml(person));
+  const [kind, lines]: [Exclude<CallKind, "pair">, string[]] = o.self ? ["asked", ASKED] : a.streak >= 3 ? ["revenge", REVENGES] : a.last?.outcome === -1 ? ["debt", DEBTS] : ["call", CALL_OUTS];
   const game = CALL_GAMES.find((g) => g === o.game) ?? (await nextOf(`rival:game:${groupId}`, CALL_GAMES));
+  const rule = RULE_OF[game] ?? GAMES[game as keyof typeof GAMES].rule;
+  const said = (await writeCall(groupId, { kind, title: GAME_NAMES[game], rule })) ?? (await line(groupId, kind, lines));
+  const intro = fill(escapeHtml(said), mentionHtml(person));
   const tally = tallyHtml(a, escapeHtml(displayName(person)));
   const level = a.streak >= 2 ? 2 : 1;
   const { url, room } = await arena(groupId, game, person, level);
-  const html = `😈 <b>Duelga chaqiraman: ${GAME_NAMES[game]}</b>\n\n${intro}\n\n${o.alone ? `${GAME_NAMES[game]} faqat menga qarshi o'ynaladi, shuning uchun o'zim chiqaman. ` : ""}Qoida: ${RULE_OF[game] ?? GAMES[game as keyof typeof GAMES].rule}${o.replyTo ? "" : " Ikki soat kutaman."}${tally ? `\n${tally}` : ""}`;
+  const html = `😈 <b>Duelga chaqiraman: ${GAME_NAMES[game]}</b>\n\n${intro}\n\n${o.alone ? `${GAME_NAMES[game]} faqat menga qarshi o'ynaladi, shuning uchun o'zim chiqaman. ` : ""}Qoida: ${rule}${o.replyTo ? "" : " Ikki soat kutaman."}${tally ? `\n${tally}` : ""}`;
   let msg: number;
   try {
     msg = (await sendHtml(groupId, html, { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqaman", url }, noThanks(person.id)]] })).message_id;
