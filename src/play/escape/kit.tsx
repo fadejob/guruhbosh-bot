@@ -9,7 +9,7 @@ import { sound } from "./sound";
 
 const PIC = "/play/escape/qutb-7/";
 /** Phones keep pictures for a week: raise this (also in escape.css and Art.tsx) whenever they are drawn again. */
-const ART = 2;
+const ART = 3;
 export const pic = (name: string) => `${PIC}${name}${name.includes(".") ? "" : ".webp"}?v=${ART}`;
 
 /** What every close-up needs from the table. */
