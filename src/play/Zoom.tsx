@@ -1,10 +1,12 @@
 /** A picture that can be looked at closely: two fingers, a double tap or the button; one finger moves around by plain scrolling. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { haptic } from "./tg";
 
 const MAX = 3.5;
 
-export function Zoom({ src, alt, className, children }: { src: string; alt: string; className: string; children?: ReactNode }) {
+/** `under` draws the same window of the picture itself, on a canvas below; the still picture hides once it says it is ready. */
+export function Zoom({ src, alt, className, children, under }: { src: string; alt: string; className: string; children?: ReactNode; under?: (box: RefObject<HTMLDivElement | null>, ready: () => void) => ReactNode }) {
+  const [live, setLive] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [z, setZ] = useState(1);
   const now = useRef(1);
@@ -60,7 +62,8 @@ export function Zoom({ src, alt, className, children }: { src: string; alt: stri
     zoomTo(now.current >= MAX ? 1 : now.current * 1.6, el.clientWidth / 2, el.clientHeight / 2);
   };
   return (
-    <div className={`zoom ${className}`}>
+    <div className={`zoom ${className} ${live ? "live" : ""}`}>
+      {under?.(box, () => setLive(true))}
       <div className="zoom-box" ref={box}>
         <div style={{ height: `${z * 100}%` }}>
           <img src={src} alt={alt} draggable={false} onClick={tap} />

@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CASES, CASE_IDS, type CaseId } from "@/modules/arcade/cases/covers";
 import type { DetectiveView, MyCase } from "@/modules/arcade/rules/detective";
+import { Alive } from "./Alive";
 import { api, clockSkew, me, type RoomView } from "./api";
 import { Interview } from "./Interview";
 import type { Act, TableProps } from "./Room";
@@ -141,11 +142,11 @@ function Desk({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Act
       <div className={`case-body ${suspect && tab === "people" ? "talking" : ""}`} key={`${tab}${who ?? ""}`}>
         {tab === "scene" && (
           <>
-            <Zoom className="scene" src={mine.scene} alt="Voqea joyi">
+            <Zoom className="scene" src={mine.scene} alt="Voqea joyi" under={(box, ready) => <Alive id={g.case} box={box} dir={mine.scene.slice(0, mine.scene.lastIndexOf("/"))} lit={mine.sceneDone} onReady={ready} />}>
               {mine.spots.map((s, i) => <button key={s.id} className={`trace ${s.seen ? "seen" : ""}`} style={{ left: `${s.x}%`, top: `${s.y}%` }} aria-label={mine.evidence.find((e) => e.id === s.id)?.title ?? `${i + 1}-iz`} onClick={() => void inspect(s.id)} />)}
             </Zoom>
             <h2>{mine.sceneDone ? "Joy tekshirildi" : "Izlarni qidiring"}</h2>
-            <p className="dim">{mine.sceneDone ? "Endi to'rt gumondor bilan gaplashing. Savolni o'zingiz yozasiz, topgan dalilingizni yuziga solishingiz ham mumkin." : `Rasmni suring, ikki barmoq bilan yaqinlashtiring va yiltiragan joylarni bosing: ${mine.spots.filter((s) => s.seen).length}/${mine.spots.length} iz topildi.`}</p>
+            <p className="dim">{mine.sceneDone ? "Endi to'rt gumondor bilan gaplashing. Savolni o'zingiz yozasiz, topgan dalilingizni yuziga solishingiz ham mumkin." : `Fonar barmog'ingizga ergashadi. Atrofni yoriting, rasmni suring, yaqinlashtiring va yiltiragan joylarni bosing: ${mine.spots.filter((s) => s.seen).length}/${mine.spots.length} iz topildi.`}</p>
             {mine.sceneDone && !mine.answers && <Button onClick={() => go("people")}>Gumondorlarni so'roq qilish</Button>}
             <h3>Ish tarixi</h3>
             {mine.intro.text.map((t) => <p key={t} className="dim">{t}</p>)}
