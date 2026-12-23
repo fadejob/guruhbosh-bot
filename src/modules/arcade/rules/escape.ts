@@ -4,11 +4,12 @@
  */
 import { DEVICES, GRID, HINT_COST, ITEMS, MAP_SIZE, PART_IDS, PARTS, PIECE_IDS, RINGS, ROOM_NAMES, SKY, SPOTS, TABLE, TEMPLATE, type DeviceId, type ItemId, type PartId, type PieceId, type RoomId, type SpotId, type StageId } from "../escape/covers";
 import { DIRECTOR, HIDDEN_RULE, HINTS, ORION } from "../escape/story";
-import { RuleError, shuffle, type Rules, type Seat } from "./types";
+import { RuleError, pickOne, shuffle, type Rules, type Seat } from "./types";
 
 const MIN = 60_000;
 export const RECOVERY_MS = 40 * MIN;
 const HOLD_MS = 6_000;
+const BOT_MS = 30_000;
 const LOG = 10;
 const CHAT = 40;
 
@@ -23,7 +24,10 @@ export interface EscapeState {
   part: PartId;
   seats: Seat[];
   startAt: number;
+  /** when somebody has to look at the game next: a computer teammate's turn or the end */
   deadline: number;
+  /** the clock everybody sees; games begun before computer players came have only `deadline` */
+  endsAt?: number;
   /** the ranked time is over; the team may still finish */
   recovery: boolean;
   doneAt: number | null;
@@ -47,10 +51,13 @@ export interface EscapeState {
   thinking: number;
   count: number;
   votes: string[];
+  /** how far the team was when the computer teammates last looked up */
+  pace?: number;
 }
 
 const has = (s: EscapeState, f: Flag) => s.flags.includes(f);
 const real = (s: EscapeState) => s.seats.filter((x) => (x.missed ?? 0) < 99);
+export const endOf = (s: EscapeState) => s.endsAt ?? s.deadline;
 export const stageOf = (s: EscapeState): StageId => (!has(s, "orrery") || !s.taken.includes("key") ? "archive" : !has(s, "power") ? "workshop" : !has(s, "freq") ? "dome" : !has(s, "signal") ? "control" : "exit");
 export const roomsOf = (s: EscapeState): RoomId[] => ["archive", ...(s.taken.includes("key") ? (["workshop"] as const) : []), ...(has(s, "power") ? (["dome"] as const) : []), ...(has(s, "freq") ? (["control"] as const) : [])];
 
@@ -196,6 +203,58 @@ export function giveHint(s: EscapeState, uid: string): { level: number; text: st
   return { level: n + 1, ...HINTS[stage][n] };
 }
 
+// ---- computer teammates ----
+/** The first two cables of a working net; the rest is for the people. */
+const START_NET = [{ id: 0, x: 1, y: 2, r: 0 }, { id: 1, x: 2, y: 2, r: 0 }];
+type Step = [SpotId, Record<string, unknown>];
+/**
+ * What a computer teammate could do now. It searches, carries things and makes a start on a puzzle, but the
+ * thinking stays with the people: it never finishes the map, the rings, the net, the sky, the signal or the door.
+ */
+export function chores(s: EscapeState): Step[] {
+  const out: Step[] = [];
+  const got = (i: ItemId) => s.taken.includes(i);
+  const take = (id: ItemId, spot: SpotId) => !got(id) && out.push([spot, { type: "take", id }]);
+  take("lens", "desk");
+  if (!has(s, "folder")) out.push(["desk", { type: "move", id: "folder" }]);
+  else take("map_a", "desk");
+  if (!has(s, "globe")) out.push(["globe", { type: "globe", lon: GLOBE_STAR }]);
+  else take("map_b", "globe");
+  if (!has(s, "frame")) out.push(["wall", { type: "move", id: "frame" }]);
+  else take("map_c", "wall");
+  if (PIECE_IDS.every(got) && s.pieces.every((p) => !p.set)) out.push(["desk", { type: "piece", id: "map_a", ...home("map_a"), r: 0, end: true }]);
+  if (has(s, "map") && !has(s, "orrery") && s.rings.every((n, i) => topSign(i, n) !== RING_SIGNS[i])) out.push(["orrery", { type: "ring", i: 0, n: [0, 1, 2, 3, 4, 5, 6, 7].find((n) => topSign(0, n) === RING_SIGNS[0]), end: true }]);
+  if (has(s, "orrery")) {
+    take("key", "orrery");
+    take("blueprint", "orrery");
+  }
+  if (got("key") && !has(s, "cabinet")) out.push(["cabinet", { type: "use", item: "key", on: "cabinet" }]);
+  if (has(s, "cabinet")) take("cables", "cabinet");
+  const laid = s.cables.filter((c) => c.x >= 0).length;
+  if (got("cables") && !has(s, "power") && laid < START_NET.length && s.cables[laid].x < 0) out.push(["panel", { type: "cable", ...START_NET[laid] }]);
+  if (has(s, "power") && !has(s, "freq") && !has(s, "template")) out.push(["telescope", { type: "use", item: "map", on: "telescope" }]);
+  if (has(s, "signal") && !has(s, "key_in")) out.push(["exit", { type: "use", item: "key", on: "exit" }]);
+  return out;
+}
+/** One of them does something, but only when the team has been still since the last look; otherwise it just walks about. */
+function botsHelp(s: EscapeState, now: number) {
+  const bots = s.seats.filter((x) => x.bot);
+  if (!bots.length) return void (s.deadline = endOf(s));
+  const { id } = pickOne(bots);
+  const still = s.pace === s.count;
+  const step = still ? chores(s)[0] : undefined;
+  const rooms = roomsOf(s);
+  const spot = step?.[0] ?? pickOne((Object.keys(SPOTS) as SpotId[]).filter((x) => SPOTS[x].room === rooms.at(-1)));
+  try {
+    escape.act(s, id, { type: "look", spot }, now);
+    if (step) escape.act(s, id, step[1], now);
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e; // a person is holding that very thing
+  }
+  s.pace = s.count;
+  s.deadline = Math.min(endOf(s), now + BOT_MS / (1 + (bots.length - 1) * 0.4) + Math.random() * 15_000);
+}
+
 function finish(s: EscapeState, now: number) {
   s.doneAt = now;
   s.over = true;
@@ -205,9 +264,9 @@ function viewOf(s: EscapeState, uid: string) {
   const stage = stageOf(s);
   return {
     part: s.part,
-    seats: s.seats.map((x) => ({ id: x.id, name: x.name, gone: (x.missed ?? 0) >= 99, ...(s.at[x.id] ?? { room: "archive" as const, spot: null }) })),
+    seats: s.seats.map((x) => ({ id: x.id, name: x.name, bot: !!x.bot, gone: (x.missed ?? 0) >= 99, ...(s.at[x.id] ?? { room: "archive" as const, spot: null }) })),
     startAt: s.startAt,
-    deadline: s.over ? 0 : s.deadline,
+    deadline: s.over ? 0 : endOf(s),
     recovery: s.recovery,
     doneAt: s.doneAt,
     over: s.over,
@@ -241,7 +300,7 @@ export type EscapeView = ReturnType<typeof viewOf>;
 export const escape: Rules<EscapeState> = {
   min: 2,
   max: 5,
-  bots: false,
+  bots: true,
   ready: true,
   options: [...PART_IDS],
   start(seats, now, option) {
@@ -251,11 +310,13 @@ export const escape: Rules<EscapeState> = {
     });
     const scatter = shuffle([{ x: 520, y: 1720 }, { x: 1120, y: 1800 }, { x: 1690, y: 1720 }]);
     const part = PART_IDS.find((p) => p === option) ?? PART_IDS[0];
+    const endsAt = now + PARTS[part].minutes * MIN;
     return {
       part,
       seats,
       startAt: now,
-      deadline: now + PARTS[part].minutes * MIN,
+      deadline: seats.some((x) => x.bot) ? now + BOT_MS * 1.5 : endsAt, // the people look round first
+      endsAt,
       recovery: false,
       doneAt: null,
       over: false,
@@ -276,6 +337,7 @@ export const escape: Rules<EscapeState> = {
       thinking: 0,
       count: 0,
       votes: [],
+      pace: 0,
     };
   },
 
@@ -283,7 +345,7 @@ export const escape: Rules<EscapeState> = {
     const seat = s.seats.find((x) => x.id === uid);
     if (!seat) throw new RuleError("Siz bu jamoada emassiz");
     if (s.over) throw new RuleError("O'yin tugagan");
-    if (now > s.deadline) escape.tick(s, now);
+    if (now > endOf(s)) escape.tick(s, now);
     if (s.over) throw new RuleError("O'yin tugagan");
     seat.missed = 0; // whoever comes back is on the team again
     const me = (s.at[uid] ??= { room: "archive", spot: null });
@@ -493,7 +555,7 @@ export const escape: Rules<EscapeState> = {
       case "vote": {
         if (!s.recovery) throw new RuleError("Hali vaqt bor");
         s.votes = [...s.votes.filter((x) => x !== uid), ...(a.on === true ? [uid] : [])];
-        const team = real(s);
+        const team = real(s).filter((x) => !x.bot);
         if (team.filter((x) => s.votes.includes(x.id)).length * 2 > team.length) s.over = true; // somebody may have closed the app
         return;
       }
@@ -504,9 +566,11 @@ export const escape: Rules<EscapeState> = {
 
   tick(s, now) {
     if (s.over) return;
+    if (now < endOf(s)) return botsHelp(s, now);
     if (s.recovery) return void (s.over = true);
     s.recovery = true;
-    s.deadline = now + RECOVERY_MS;
+    s.endsAt = now + RECOVERY_MS;
+    s.deadline = s.seats.some((x) => x.bot) ? now + BOT_MS : s.endsAt;
     if (has(s, "power")) say(s, "orion", ORION.late);
   },
 

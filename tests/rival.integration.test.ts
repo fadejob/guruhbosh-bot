@@ -63,7 +63,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("the rival's day (db)", () 
     await settled();
     expect(jobs.at(-1)).toMatchObject({ type: "rival_result", outcome: 1, called: true, game: "checkers" });
 
-    for (const [game, seats] of [["detective", 1], ["escape", 1], ["mafia", 2], ["uno", 2]] as const) {
+    for (const [game, seats] of [["detective", 2], ["escape", 2], ["mafia", 2], ["uno", 2]] as const) {
       expect(await openTable(G, { game, userId: ali, others: [vali], replyTo: 7 })).toBe(true);
       expect(last().text).toContain("chorlayapti");
       expect((await joinRoom({ ...me, uid: vali.toString(), name: "Vali" }, last().url!.split("r_")[1])).seats.length).toBe(seats);

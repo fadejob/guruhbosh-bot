@@ -14,6 +14,7 @@ import { makePuzzle, nextPuzzle } from "../src/modules/quiz/puzzles";
 import { isJokeRequest, namedMember, onlyAsks, wantsMore } from "../src/modules/comedian/intents";
 import { jokeHtml, jokesAbout, jokeSubject } from "../src/modules/comedian/jokes";
 import { pickLine } from "../src/modules/comedian/engine";
+import { readCall } from "../src/modules/arcade/callLine";
 import { CALLS, duelHtml, pickPair } from "../src/modules/arcade/challenge";
 import { addUp, standingsHtml, weeklyHtml } from "../src/modules/arcade/points";
 import { CHEERS, OFFERS } from "../src/modules/arcade/presenter";
@@ -284,6 +285,18 @@ describe("jokes and duels", () => {
       expect(html).toContain("A&lt;b 2, Vali 1");
       expect(html).not.toMatch(/[{}]/);
     }
+  });
+});
+
+describe("a duel call written by the AI", () => {
+  const good = "Doska tayyor, hakam uyg'oq: {A} kataklarni egallamoqchi, {B} esa bunga yo'l qo'ymoqchi emas.";
+  it("is posted only when both are named, nothing is made up and it is new", () => {
+    expect(readCall({ text: good }, [])).toBe(good);
+    const bad = [good.replace("{B}", "u"), good.replace("{A} ", "{A}ning "), `${good} Soat 18:00 da.`, `${good} <b>qani</b>`, "{A} va {B}", `${good} {A} qani?`, "x".repeat(400)];
+    for (const text of bad) expect([text, readCall({ text }, [])]).toEqual([text, null]);
+    expect(readCall(null, [])).toBeNull();
+    expect(readCall({ text: good }, [good])).toBeNull();
+    expect(readCall({ text: good }, CALLS)).toBe(good);
   });
 });
 

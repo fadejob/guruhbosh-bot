@@ -8,7 +8,7 @@ import { logger } from "../../../lib/infra";
 import { fold } from "../../../lib/uzbek";
 import { chatJson, useGemini, useGroq, type ChatMessage } from "../../ai/mistral";
 import { RuleError } from "../rules/types";
-import { roomsOf, say, stageOf, type EscapeState } from "../rules/escape";
+import { endOf, roomsOf, say, stageOf, type EscapeState } from "../rules/escape";
 import { HINT_COST, ITEMS, ROOM_NAMES, SPOTS, type SpotId, type StageId } from "./covers";
 import { DIRECTOR, HIDDEN_RULE, HINTS, LORE, TASK } from "./story";
 
@@ -61,7 +61,7 @@ export function openAsk(s: EscapeState, uid: string, raw: string, now: number): 
     text,
     stage,
     room: ROOM_NAMES[s.at[uid]?.room ?? "archive"],
-    minutes: Math.max(0, Math.ceil((s.deadline - now) / 60_000)),
+    minutes: Math.max(0, Math.ceil((endOf(s) - now) / 60_000)),
     recovery: s.recovery,
     done: DONE.filter(([f]) => s.flags.includes(f as never)).map(([, t]) => t),
     items: s.items.map((i) => ITEMS[i].name),

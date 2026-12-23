@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const home = async (me: Me) => {
-  const [rooms, stats, zakovat, levels] = await Promise.all([openRooms(me.gid), myStats(me), zkBrief(me).catch(() => null), soloLevels(me)]);
+  const [rooms, stats, zakovat, levels] = await Promise.all([openRooms(me.gid, me.uid), myStats(me), zkBrief(me).catch(() => null), soloLevels(me)]);
   return { rooms, stats, zakovat, levels };
 };
 
@@ -87,7 +87,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
       case "home":
         return NextResponse.json(await home(me));
       case "rooms":
-        return NextResponse.json({ rooms: await openRooms(me.gid) });
+        return NextResponse.json({ rooms: await openRooms(me.gid, me.uid) });
       case "board":
         return NextResponse.json({ rows: await board(me.gid, b.game === "all" || GAMES.includes(b.game) ? b.game : "all", String(b.period)) });
       case "create":

@@ -43,7 +43,7 @@ interface RoomState {
   award: Record<string, number> | null;
   /** the board or mode the host chose */
   option?: string;
-  /** an announced duel: only these two may sit down, and the table waits for them even when empty */
+  /** an announced duel: only these two may come in, not even to watch, and the table waits for them even when empty */
   pair?: { id: string; name: string }[];
   /** the bot has called this game itself and sits at the table */
   called?: boolean;
@@ -126,7 +126,7 @@ function view(r: GameRoom, uid: string) {
     game: st.game ? rules.view(st.game, uid) : null,
     winners: st.game ? rules.winners(st.game) : null,
     award: st.award,
-    ready: rules.ready ? (st.ready ?? []) : null,
+    ready: rules.ready ? [...(st.ready ?? []), ...st.seats.filter((s) => s.bot).map((s) => s.id)] : null,
     code: codeOf(r.id),
     channel: st.seats.some((s) => s.id === uid) ? liveChannel(r.id, uid) : null,
     now: Date.now(),
@@ -137,6 +137,8 @@ export type RoomView = ReturnType<typeof view>;
 /** The row, if this person may see it. */
 function allowed(r: GameRoom | null, me?: Me): GameRoom {
   if (!r || (me && (r.groupId !== BigInt(me.gid) || r.status === "closed"))) throw new PlayError("Bu o'yin yopilgan", 404);
+  const { pair } = stateOf(r);
+  if (me && pair && !pair.some((p) => p.id === me.uid)) throw new PlayError(`Bu duel faqat ${pair.map((p) => p.name).join(" va ")} uchun. Chaqirilmagan odam kira olmaydi`, 403);
   return r;
 }
 async function load(id: string, me?: Me): Promise<GameRoom> {
@@ -251,7 +253,7 @@ export function rivals(seats: Seat[], winners: string[]): Record<string, Outcome
 async function settle(r: GameRoom, st: RoomState, winners: string[]) {
   const award = st.award!;
   const ids = Object.keys(award);
-  const against = rivals(st.game!.seats, winners);
+  const against = r.type === "escape" ? {} : rivals(st.game!.seats, winners); // in there the bot is a teammate
   const hosted = !!st.pair && !st.called && st.round === 1;
   await prisma.gameResult
     .createMany({
@@ -362,7 +364,6 @@ export async function joinRoom(me: Me, id: string): Promise<RoomView> {
   const r = await mutate(id, (st, room) => {
     if (st.seats.some((s) => s.id === me.uid)) return false;
     if (room.status === "playing") return false; // watches until the round ends
-    if (st.pair && !st.pair.some((p) => p.id === me.uid)) throw new PlayError(`Bu duel ${st.pair.map((p) => p.name).join(" va ")} uchun. Boshlanganda tomosha qilasiz`);
     const max = st.pair?.length ?? RULES[room.type as RoomGame].max;
     if (st.seats.length >= max) {
       const bot = st.seats.findLastIndex((s) => s.bot);
@@ -419,7 +420,7 @@ export async function actRoom(me: Me, id: string, action: Record<string, unknown
       }
       if (action.type === "bots") return;
       if (st.seats.length < rules.min) throw new PlayError("Yana o'yinchi kerak");
-      if (rules.ready && st.seats.some((s) => s.id !== me.uid && !st.ready?.includes(s.id))) throw new PlayError("Hamma tayyor bo'lishini kuting");
+      if (rules.ready && st.seats.some((s) => !s.bot && s.id !== me.uid && !st.ready?.includes(s.id))) throw new PlayError("Hamma tayyor bo'lishini kuting");
       st.ready = [];
       st.round++;
       st.award = null;
@@ -484,13 +485,15 @@ export async function roomByCode(me: Me, code: string): Promise<{ room: string }
   return { room: hit.id };
 }
 
-export async function openRooms(gid: string) {
+/** Tables this person can open; a duel is shown only to the two who were called. */
+export async function openRooms(gid: string, uid: string) {
   const open = await prisma.gameRoom.findMany({
     where: { groupId: BigInt(gid), status: { in: ["waiting", "playing"] }, updatedAt: { gt: new Date(Date.now() - IDLE_MS) } },
     orderBy: { createdAt: "desc" },
-    take: 6,
+    take: 30,
   });
-  return open.filter((r) => people(stateOf(r).seats).length).map((r) => {
+  const mine = (st: RoomState) => people(st.seats).length > 0 && (!st.pair || st.pair.some((p) => p.id === uid));
+  return open.filter((r) => mine(stateOf(r))).slice(0, 6).map((r) => {
     const seats = stateOf(r).seats;
     return { id: r.id, type: r.type, status: r.status, host: seats.find((s) => s.id === r.hostId.toString())?.name ?? "?", players: seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })), max: stateOf(r).pair?.length ?? RULES[r.type as RoomGame].max };
   });

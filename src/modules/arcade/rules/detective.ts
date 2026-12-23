@@ -9,7 +9,7 @@ import { lostManuscript } from "../cases/lost-manuscript";
 import { CASE_IDS, type CaseId } from "../cases/covers";
 import type { Reply, Said, Turn } from "../cases/interview";
 import type { Case, Evidence, Fact, Suspect } from "../cases/types";
-import { type Rules, type Seat, RuleError, shuffle } from "./types";
+import { type Rules, type Seat, RuleError, pickOne, shuffle } from "./types";
 
 export const STORY: Record<CaseId, Case> = { "blue-compass": blueCompass, "lost-manuscript": lostManuscript, "last-train": lastTrain, "locked-room": lockedRoom };
 const GONE = 99; // `missed` of a seat whose person has left the table
@@ -38,11 +38,47 @@ export interface DetectiveState {
   seats: Seat[];
   case: CaseId;
   startAt: number;
+  /** when somebody has to look at the game next: a computer player's next step or the end */
   deadline: number;
+  /** the clock everybody sees; games begun before computer players came have only `deadline` */
+  endsAt?: number;
   timeUp: boolean;
   /** options of the conclusion in the order they are shown */
   order: Record<string, string[]>;
   progress: Record<string, Progress>;
+  /** how each computer player's investigation will go, settled at the start; never sent to a phone */
+  plans?: Record<string, Progress>;
+}
+
+const endOf = (s: DetectiveState) => s.endsAt ?? s.deadline;
+/** Right answers of a computer player: easy, middling, hard. */
+const SKILL = [0.35, 0.55, 0.75];
+function planOf(c: Case, level: number, now: number): Progress {
+  const total = c.minutes * 60_000;
+  const lucky = () => Math.random() < SKILL[level];
+  const doneAt = Math.round(now + total * (0.45 + Math.random() * 0.35));
+  const step = (doneAt - now) / (c.evidence.length + 1);
+  const found = [...c.evidence.filter((e) => e.spot), ...c.evidence.filter((e) => !e.spot)];
+  return {
+    begun: true, heard: [], talk: {}, shown: {}, hints: 0, tried: null, doneAt,
+    seen: Object.fromEntries(found.map((e, i) => [e.id, Math.round(now + step * (i + 0.5 + Math.random() * 0.8))])),
+    links: c.links.slice(0, c.linksCounted).filter(lucky).map((l) => l.id),
+    misses: Math.floor(Math.random() * (3 - level)),
+    answers: Object.fromEntries(c.verdict.map((q) => [q.id, lucky() ? q.right : pickOne(q.options.filter((o) => o.id !== q.right)).id])),
+    proof: lucky() ? c.proof.right[0] : pickOne(c.evidence.filter((e) => !c.proof.right.includes(e.id))).id,
+  };
+}
+/** Show as much of the computer players' work as they have done by now, and wake up again at their next step. */
+function botsWork(s: DetectiveState, now: number) {
+  let next = endOf(s);
+  for (const [id, plan] of Object.entries(s.plans ?? {})) {
+    if (now >= plan.doneAt) s.progress[id] = plan;
+    else {
+      s.progress[id].seen = Object.fromEntries(Object.entries(plan.seen).filter(([, at]) => at <= now));
+      next = Math.min(next, plan.doneAt, ...Object.values(plan.seen).filter((at) => at > now));
+    }
+  }
+  s.deadline = next;
 }
 
 const allSeen = (p: Progress, ids: string[]) => ids.every((id) => id in p.seen);
@@ -52,18 +88,20 @@ const openable = (p: Progress, e: Evidence) => allSeen(p, e.needs?.seen ?? []) &
 const tellable = (p: Progress, who: string, f: Fact) => (f.needs?.shown ?? []).every((id) => p.shown[who]?.includes(id)) && (f.needs?.heard ?? []).every((id) => p.heard.includes(id));
 /** Everybody may risk a conclusion once the scene is searched and every suspect has been spoken to: whether it is enough is theirs to judge. */
 const mayConclude = (c: Case, p: Progress) => allSeen(p, sceneOf(c)) && c.suspects.every((x) => p.talk[x.id]?.length);
-const isOver = (s: DetectiveState) => s.timeUp || s.seats.every((x) => s.progress[x.id].answers || x.missed === GONE);
+/** Nobody waits for a computer player: the result it was heading for counts. */
+const isOver = (s: DetectiveState) => s.timeUp || s.seats.every((x) => x.bot || s.progress[x.id].answers || x.missed === GONE);
+const progressOf = (s: DetectiveState, uid: string) => (isOver(s) && s.plans?.[uid]) || s.progress[uid];
 
 /** Points of one person, worked out only here. */
 export function scoreOf(s: DetectiveState, uid: string) {
   const c = STORY[s.case];
-  const p = s.progress[uid];
+  const p = progressOf(s, uid);
   const right = c.verdict.filter((q) => p.answers?.[q.id] === q.right).map((q) => q.id);
   const answers = c.verdict.reduce((sum, q) => sum + (right.includes(q.id) ? q.points : 0), 0);
   const proof = !!p.proof && c.proof.right.includes(p.proof);
   const links = Math.max(0, Math.min(c.linksCounted, p.links.length) * c.linkPoints - p.misses * c.missCost);
   const cost = c.hints.slice(0, p.hints).reduce((sum, h) => sum + h.cost, 0);
-  return { right, proof, links, cost, total: Math.max(0, answers + (proof ? c.proof.points : 0) + links - cost), ms: (p.doneAt || s.deadline) - s.startAt };
+  return { right, proof, links, cost, total: Math.max(0, answers + (proof ? c.proof.points : 0) + links - cost), ms: (p.doneAt || endOf(s)) - s.startAt };
 }
 function ranking(s: DetectiveState) {
   return s.seats.map((x) => ({ id: x.id, name: x.name, ...scoreOf(s, x.id) })).sort((a, b) => b.total - a.total || a.ms - b.ms);
@@ -81,7 +119,7 @@ function viewOf(s: DetectiveState, uid: string) {
     seats: s.seats.map((x) => ({ id: x.id, name: x.name })),
     case: s.case,
     startAt: s.startAt,
-    deadline: s.deadline,
+    deadline: endOf(s),
     over,
     players: s.seats.map((x) => ({ id: x.id, name: x.name, done: !!s.progress[x.id].answers, found: Object.keys(s.progress[x.id].seen).length })),
     totals: { scene: scene.length, suspects: c.suspects.length, links: c.linksCounted, questions: c.questions },
@@ -113,7 +151,7 @@ function viewOf(s: DetectiveState, uid: string) {
       : null,
     result: over
       ? {
-          ranking: ranking(s).map((r) => ({ ...r, hints: s.progress[r.id].hints, proved: s.progress[r.id].links.length, misses: s.progress[r.id].misses, submitted: !!s.progress[r.id].answers })),
+          ranking: ranking(s).map((r) => ({ ...r, hints: progressOf(s, r.id).hints, proved: progressOf(s, r.id).links.length, misses: progressOf(s, r.id).misses, submitted: !!progressOf(s, r.id).answers })),
           verdict: c.verdict.map((q) => ({ id: q.id, text: q.text, points: q.points, right: q.options.find((o) => o.id === q.right)!.text })),
           proof: { text: c.proof.text, points: c.proof.points, right: c.proof.right.map((id) => c.evidence.find((e) => e.id === id)!.title).join(" yoki ") },
           truth: c.truth,
@@ -130,7 +168,7 @@ export function openTurn(s: DetectiveState, uid: string, b: { who: string; text:
   const c = STORY[s.case];
   const p = s.progress[uid] as Progress | undefined;
   if (!p) throw new RuleError("Siz bu tergovda emassiz");
-  if (isOver(s) || now >= s.deadline) throw new RuleError("Vaqt tugadi");
+  if (isOver(s) || now >= endOf(s)) throw new RuleError("Vaqt tugadi");
   if (p.answers) throw new RuleError("Xulosangiz topshirilgan");
   const suspect = c.suspects.find((x) => x.id === b.who) as Suspect | undefined;
   if (!suspect) throw new RuleError("Bunday odam yo'q");
@@ -157,26 +195,30 @@ export function closeTurn(s: DetectiveState, uid: string, t: Turn, r: Reply, now
 export const detective: Rules<DetectiveState> = {
   min: 2,
   max: 5,
-  bots: false,
+  bots: true,
   ready: true,
   options: CASE_IDS,
   start(seats, now, option) {
     const id = CASE_IDS.find((x) => x === option) ?? CASE_IDS[0];
     const c = STORY[id];
-    return {
+    const s: DetectiveState = {
       seats,
       case: id,
       startAt: now,
-      deadline: now + c.minutes * 60_000,
+      deadline: 0,
+      endsAt: now + c.minutes * 60_000,
+      plans: Object.fromEntries(seats.filter((x) => x.bot).map((x) => [x.id, planOf(c, x.level ?? 1, now)])),
       timeUp: false,
       order: Object.fromEntries(c.verdict.map((q) => [q.id, shuffle(q.options.map((o) => o.id))])),
       progress: Object.fromEntries(seats.map((x): [string, Progress] => [x.id, { begun: false, seen: {}, heard: [], talk: {}, shown: {}, links: [], misses: 0, hints: 0, tried: null, answers: null, proof: null, doneAt: 0 }])),
     };
+    botsWork(s, now);
+    return s;
   },
   act(s, uid, action, now) {
     const seat = s.seats.find((x) => x.id === uid);
     if (!seat) throw new RuleError("Siz bu tergovda emassiz");
-    if (isOver(s) || now >= s.deadline) throw new RuleError("Vaqt tugadi");
+    if (isOver(s) || now >= endOf(s)) throw new RuleError("Vaqt tugadi");
     const c = STORY[s.case];
     const p = s.progress[uid];
     if (p.answers) throw new RuleError("Xulosangiz topshirilgan");
@@ -228,8 +270,9 @@ export const detective: Rules<DetectiveState> = {
         throw new RuleError("Bunday harakat yo'q");
     }
   },
-  tick(s) {
-    s.timeUp = true;
+  tick(s, now) {
+    if (now >= endOf(s)) s.timeUp = true;
+    else botsWork(s, now);
   },
   view: viewOf,
   winners(s) {

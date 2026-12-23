@@ -140,7 +140,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
     : undefined;
   const trail = room.type === "trail";
   const story = room.type === "detective" ? CASES[option as CaseId] : room.type === "escape" ? PARTS[option as PartId] : null;
-  const isReady = (id: string) => id === room.host || !!room.ready?.includes(id);
+  const isReady = (id: string) => id === room.host || id.startsWith("bot") || !!room.ready?.includes(id);
   const allReady = !room.ready || room.seats.every((s) => isReady(s.id));
   useEffect(() => {
     if (trail && option) new Image().src = `/play/trail/${option}.webp`; // the big picture is here before the game starts
@@ -170,7 +170,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
       <footer>
         {host && room.bots && (
           <div className="stepper">
-            <span>{room.max > 2 ? `${BOT_NAME} va sheriklari` : `${BOT_NAME} raqib bo'lsin`}</span>
+            <span>{room.type === "escape" ? "Bot sheriklar" : room.max > 2 ? `${BOT_NAME} va sheriklari` : `${BOT_NAME} raqib bo'lsin`}</span>
             <button disabled={!bots} onClick={() => void addBots(-1)} aria-label="Kamaytirish"><Icon name="minus" /></button>
             <b>{bots}</b>
             <button disabled={seats.length >= room.max} onClick={() => void addBots(1)} aria-label="Ko'paytirish"><Icon name="plus" /></button>

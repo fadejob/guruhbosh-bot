@@ -91,7 +91,7 @@ describe.each(CASE_IDS)("case %s", (id) => {
 
 describe("detective", () => {
   it("is for 2 to 5 people, asks everybody to be ready and runs on one clock", () => {
-    expect([detective.min, detective.max, detective.bots, detective.ready]).toEqual([2, 5, false, true]);
+    expect([detective.min, detective.max, detective.bots, detective.ready]).toEqual([2, 5, true, true]);
     const s = start(5);
     expect(s.deadline - s.startAt).toBe(CASES["blue-compass"].minutes * 60_000);
     expect(s.seats.map((x) => view(s, x.id).deadline)).toEqual(Array(5).fill(s.deadline));

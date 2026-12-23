@@ -106,6 +106,9 @@ describe("asked for a duel", () => {
     const g = (t: string) => duelRequest(t)?.game;
     expect(g("Zarda, shashkada duelga chiq")).toBe("checkers");
     expect(g("x-o o'ynaymizmi")).toBe("xo");
+    for (const t of ["x va o", "X va O", "Х ва О", "x bilan o", "xo", "x/o", "iks va nol"])
+      expect([t, g(`@kuldir_bizni_bot @aziz va @bobur_1 bu ikkalasiga ${t} o'yinidan duel ochib ber! o'zing qarab tur girromlik bo'lmasin!`)]).toEqual([t, "xo"]);
+    expect(g("Aziz va o'rtog'i duel qilsin")).toBeUndefined();
     expect(g("menga chiq tennisda")).toBe("pong");
     expect(g("xodilka o'ynaymiz")).toBe("trail");
     expect(duelRequest("Зарда, дуэлга чиқ") ?? duelRequest("Зарда дуелга чиқ")).toMatchObject({ game: undefined });

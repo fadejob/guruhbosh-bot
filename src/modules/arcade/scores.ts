@@ -23,10 +23,10 @@ const TRIED = 2; // a game played to its end and lost
 
 /** Points of one player for a finished room game. */
 export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players: number, people: number): number {
-  if (people < 2) return won ? 15 : draw ? 5 : 3; // alone with computer players
-  if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
   if (type === "detective" && draw) return 0; // nobody solved anything
   if (type === "escape" && draw) return 0; // not out in time: the recovery mode is outside the rating
+  if (people < 2) return won ? 15 : draw ? 5 : 3; // alone with computer players
+  if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
   if (draw) return 10;
   if (!won) return 5;
   if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));

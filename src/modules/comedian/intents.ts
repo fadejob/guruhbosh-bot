@@ -26,7 +26,7 @@ export const wantsMore = (text: string): boolean => wordsOf(text).length <= 4 &&
 const NAME_END = /^(?:jon|bek|aka|xon)?(?:ni|ga|ning|dan|di)?$/;
 
 const GAME_WORDS: [RegExp, string][] = [
-  [/\bx\W{0,3}o\b|\biks\W?nol|\bkrestik/, "xo"], [/\bshashka|\bshaska/, "checkers"], [/\bsakrash/, "duel"], [/\b(?:ping|pong|tennis)/, "pong"], [/\buno/, "uno"], [/\bxodilka|\bxodilla/, "trail"], [/\bmafiya|\bmafia/, "mafia"],
+  [/\bx(?:\W{0,3}|\s+(?:va|bilan|i|yoki)\s+)[o0](?:ga|da|ni|dan|cha)?\b|\biks\W*(?:va\s+)?(?:nol|o\b)|\bkrestik/, "xo"], [/\bshashka|\bshaska/, "checkers"], [/\bsakrash/, "duel"], [/\b(?:ping|pong|tennis)/, "pong"], [/\buno/, "uno"], [/\bxodilka|\bxodilla/, "trail"], [/\bmafiya|\bmafia/, "mafia"],
   [/\bdetektiv|\bdetective/, "detective"], [/\beskeyp|\bescape|\bkvest|\bqutb/, "escape"],
 ];
 /** Games the bot does not have: talk about them is only talk. */

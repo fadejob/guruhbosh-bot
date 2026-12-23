@@ -7,6 +7,7 @@ import { displayName, escapeHtml, mentionHtml, type MemberRef } from "../mention
 import { duelStart } from "../scheduler/plan";
 import type { RoomGame } from "./rules/types";
 import { sendHtml } from "../telegram/api";
+import { writeCall } from "./callLine";
 import { startHtml } from "./host";
 import { challengeAt, createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
 
@@ -19,7 +20,7 @@ export const GAMES: Record<DuelGame, { title: string; rule: string }> = {
   trail: { title: "Xodilka", rule: "Marraga birinchi yetgan yutadi. Taxtani stol egasi tanlaydi." },
 };
 
-/** {A} and {B} are the two rivals; no ending may touch them. */
+/** Ready lines for when the AI does not answer. {A} and {B} are the two rivals; no ending may touch them. */
 export const CALLS = [
   "{A} va {B}: bu ikki qarama-qarshilik haqida nima deysiz? Bugun qattiq jang bo'ladimi yoki birinchi daqiqadayoq hammasi hal bo'ladimi?",
   "Bugun {A} raqibining telpagini uchiradimi yoki {B} o'zi telpaksiz qaytaradimi? Telpaklarni mahkam ushlang.",
@@ -30,7 +31,7 @@ export const CALLS = [
   "Tog' tog' bilan uchrashmaydi, {A} va {B} esa bugun uchrashadi. Qaysi biri tog', qaysi biri tosh ekan, ko'ramiz.",
   "{A}, seni kutishyapti. {B}, senga ham joy tayyor. Ikkovingizdan bittasi bugun yaxshi uxlaydi.",
   "Savol oddiy: kim zo'r, {A} yoki {B}? Gap bilan emas, maydonda javob beramiz.",
-  "Bugungi jang afishasi: {A} qarshi {B}. Choy damlang, pista oling, tomoshabinlar joyi bepul.",
+  "Bugungi jang afishasi: {A} qarshi {B}. Choy damlang, pista oling, natijani shu yerda kutamiz.",
   "G'alaba jasurni sevadi. {A} jasurmi, {B} jasurmi, bugun bilib olamiz. Qochgan odam ertagacha eslanadi.",
   "{A} \"men tayyorman\" deydi deb umid qilamiz. {B} \"men undan ham tayyorman\" desin. Qolganini maydon aytadi.",
   "Katta gaplar tugadi, endi katta o'yin. {A} va {B}, barmoqlarni qizitib oling, butun guruh qarab turibdi.",
@@ -70,15 +71,16 @@ export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?:
   const start = duelStart(new Date());
   const at = wanted ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(start);
 
+  const text = (await writeCall(groupId, { ...GAMES[game], now: !!wanted, wins })) ?? CALLS[call];
   const room = await createChallenge(groupId, game, pair.map((p) => ({ id: p.id.toString(), name: displayName(p) })));
   try {
-    const m = await sendHtml(groupId, duelHtml(CALLS[call], game, pair, at, wins), { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(room) }]] });
+    const m = await sendHtml(groupId, duelHtml(text, game, pair, at, wins), { replyTo: o.replyTo, keyboard: [[{ text: "Maydonga chiqish", url: await roomUrl(room) }]] });
     await linkInvite(room, m.message_id);
   } catch (e) {
     await dropRoom(room); // nobody was called, so nobody will come
     throw e;
   }
-  await kvSet(`duel:call:${groupId}`, String(call), 30 * 86400);
+  if (text === CALLS[call]) await kvSet(`duel:call:${groupId}`, String(call), 30 * 86400);
   logger.info({ groupId: groupId.toString(), game }, "duel announced");
   if (wanted) return true;
   await kvSet(`duel:room:${groupId}`, room, 86400);
