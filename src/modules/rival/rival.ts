@@ -165,7 +165,7 @@ export function pickTarget<T extends { id: bigint }>(people: T[], hunted: string
 }
 
 const RULE_OF: Record<string, string> = {
-  pong: "11 ochkogacha, darajani o'zing tanla.",
+  pong: "11 ochkogacha, yutgan sari qattiqroq o'ynayman.",
   mafia: "Bo'sh joylarni men va sheriklarim to'ldiramiz, boshqalar ham qo'shilsin.",
 };
 export interface Wish {

@@ -51,6 +51,7 @@ export function Art({ id }: { id: string }) {
   if (id === "checkers") return <BoardArt />;
   if (id === "trail") return <img className="cover-pic" src="/play/trail/hero.webp" alt="" />;
   if (id === "detective") return <img className="cover-pic" src={CASES["blue-compass"].cover} alt="" />;
+  if (id === "escape") return <img className="cover-pic" src="/play/escape/qutb-7/cover-s.webp?v=2" alt="" />;
   if (id === "imperiya") return <img className="cover-pic" src="/play/imperiya/cover-f102bb4b1e.webp" alt="" />;
   if (id === "xo") return <XoBoard mode="klassik" moves={[4, 0, 2, 6, 3, 5]} />;
   if (id === "pong") return <Rackets single />;

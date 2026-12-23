@@ -37,6 +37,10 @@ export class ApiError extends Error {
 }
 export const OFFLINE = 0;
 
+/** How hard the bot plays this person in the games alone; the server works it out from their results and sends it along. */
+const levels: Record<string, number> = {};
+export const soloLevel = (game: string) => levels[game] ?? 1;
+
 let session: Promise<Session> | null = null;
 let ready: Session | null = null;
 
@@ -50,6 +54,7 @@ async function call<T>(op: string, body: object, token?: string, signal?: AbortS
   }
   const data = await res.json().catch(() => ({ error: "Xatolik, yana urinib ko'ring" }));
   if (!res.ok) throw new ApiError(data?.error ?? "Xatolik", res.status);
+  if (data?.levels) Object.assign(levels, data.levels);
   return data as T;
 }
 
@@ -150,6 +155,6 @@ export function useRoom(id: string, onGone: (message: string) => void) {
     };
   }, [channel, take]);
 
-  const act = useCallback(async (action: object) => take("type" in action && action.type === "question" ? await api<RoomView>("question", { ...action, room: id }) : await api<RoomView>("act", { room: id, action })), [id, take]);
+  const act = useCallback(async (action: object) => take("type" in action && (action.type === "question" || action.type === "orion") ? await api<RoomView>(action.type, { ...action, room: id }) : await api<RoomView>("act", { room: id, action })), [id, take]);
   return { room, act, offline };
 }

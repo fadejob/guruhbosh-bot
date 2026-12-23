@@ -26,14 +26,14 @@ export const CHEERS = [
 export const OFFERS = [
   "UNO o'ynaymizmi? Stolga meni ham qo'shinglar, oxirgi kartangizda ushlab olaman.",
   "Mafiyaga odam yig'amiz. Yolg'onni mendan yaxshi gapiradigan bormi? Yo'q deb o'ylayman.",
-  "Shashkada kim menga chiqadi? Qiyin darajani tanlang, oson yutish menga ham zavq bermaydi.",
-  "Ping-pongda meni qiyin darajada yutgan bormi? 11 ochkogacha, bahona qabul qilinmaydi. Mendan tashqari.",
+  "Shashkada kim menga chiqadi? Yutgan sari qattiqroq o'ynayman, oson yutish menga ham zavq bermaydi.",
+  "Ping-pongda meni ketma-ket uch marta yutgan bormi? 11 ochkogacha, bahona qabul qilinmaydi. Mendan tashqari.",
   "Sakrashda rekordingizni yangilang. Yangilay olmasangiz, telefonni ayblang, men doim shunday qilaman.",
   "Bir-biringizni duelga chaqiring. Yutgan odam keyin menga chiqadi, o'shanda ko'ramiz.",
   "Ish kutib turadi. Bir partiya UNO, keyin yana ishlaydigan bo'lib ko'rinasizlar. Kim stol ochadi?",
   "Xodilka ochamizmi? Beshta taxta bor, beshalasida ham marraga birinchi men yetmoqchiman.",
   "X-O bilasizlarmi? Bilaman deganlar bitta stolga chiqsin, qolgani tomosha qilsin.",
-  "Shashka: oson, o'rta, qiyin. O'zingizga ishonsangiz, qiyinidan boshlang. Ishonmasangiz, to'g'ri qilasiz.",
+  "Shashkada meni yutsangiz, keyingisida jiddiyroq o'tiraman. Birinchi yutuqqa ko'p quvonmang.",
 ];
 
 export async function postCheer(groupId: bigint): Promise<boolean> {

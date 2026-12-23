@@ -4,8 +4,8 @@ import { captureError, logger, prisma } from "@/lib/infra";
 import { rateLimit } from "@/lib/kv";
 import { PlayError, openSession, readToken, startGroup, type Me } from "@/modules/arcade/auth";
 import { liveConfig } from "@/modules/arcade/live";
-import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, questionSuspect, roomByCode, roomUrl, waitRoom } from "@/modules/arcade/rooms";
-import { GAMES, board, myStats, saveSolo } from "@/modules/arcade/scores";
+import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, questionSuspect, roomByCode, roomUrl, talkToOrion, waitRoom } from "@/modules/arcade/rooms";
+import { GAMES, board, myStats, saveSolo, soloLevels } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
 import { BLOCKED_PLAY, isBlocked } from "@/modules/moderation/abuse";
@@ -18,8 +18,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const home = async (me: Me) => {
-  const [rooms, stats, zakovat] = await Promise.all([openRooms(me.gid), myStats(me), zkBrief(me).catch(() => null)]);
-  return { rooms, stats, zakovat };
+  const [rooms, stats, zakovat, levels] = await Promise.all([openRooms(me.gid), myStats(me), zkBrief(me).catch(() => null), soloLevels(me)]);
+  return { rooms, stats, zakovat, levels };
 };
 
 /** "Show off in the group": the bot posts the record with a button to beat it. */
@@ -103,6 +103,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
         return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>));
       case "question":
         return NextResponse.json(await questionSuspect(me, id, { who: String(b.who), text: typeof b.text === "string" ? b.text : "", show: b.show ? String(b.show) : undefined }));
+      case "orion":
+        return NextResponse.json(await talkToOrion(me, id, typeof b.text === "string" ? b.text : ""));
       case "link":
         return NextResponse.json({ url: await roomUrl(id) });
       case "invite":

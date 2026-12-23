@@ -8,7 +8,7 @@ import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
 import type { Mode } from "@/modules/arcade/rules/xo";
 import type { ZkBrief, ZkView } from "@/modules/zakovat/view";
-import { Back, Button, Levels, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
+import { Back, Button, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
 
 const loadRoom = () => import("./Room");
 const loadJump = () => import("./Jump");
@@ -16,6 +16,7 @@ const loadPong = () => import("./Pong");
 const loadCheckers = () => import("./Checkers");
 const loadXo = () => import("./Xo");
 const loadDetective = () => import("./Detective");
+const loadEscape = () => import("./Escape");
 const loadZakovat = () => import("./Zakovat");
 const Room = dynamic(() => loadRoom().then((m) => m.Room), { ssr: false });
 const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
@@ -24,12 +25,13 @@ const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr
 const XoMenu = dynamic(() => loadXo().then((m) => m.XoMenu), { ssr: false });
 const XoAi = dynamic(() => loadXo().then((m) => m.XoAi), { ssr: false });
 const DetectiveMenu = dynamic(() => loadDetective().then((m) => m.DetectiveMenu), { ssr: false });
+const EscapeMenu = dynamic(() => loadEscape().then((m) => m.EscapeMenu), { ssr: false });
 const Zakovat = dynamic(() => loadZakovat().then((m) => m.Zakovat), { ssr: false });
 /** The real Zakovat: the server keeps the questions, the clock and the answers. */
 const zakovatSource = { load: () => api<ZkView>("zk"), spin: () => api<ZkView>("zk_spin"), answer: (choice: number) => api<ZkView>("zk_answer", { choice }) };
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai"; level: number } | { at: "xo" } | { at: "xo_ai"; mode: Mode; level: number } | { at: "zakovat" } | { at: "detective" } | { at: "imperiya" };
-export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", imperiya: "IMPERIYA" };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai" } | { at: "xo" } | { at: "xo_ai"; mode: Mode } | { at: "zakovat" } | { at: "detective" } | { at: "escape" } | { at: "imperiya" };
+export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", imperiya: "IMPERIYA" };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ at: "home" });
@@ -109,11 +111,12 @@ export function App() {
       {screen.at === "room" && <Room id={screen.id} onExit={goHome} />}
       {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel", undefined, true)} best={s?.stats.best.jump ?? 0} />}
       {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
-      {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={(level) => setScreen({ at: "checkers_ai", level })} />}
-      {screen.at === "checkers_ai" && <CheckersAi level={screen.level} onExit={goHome} />}
-      {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode, level) => setScreen({ at: "xo_ai", mode, level })} />}
-      {screen.at === "xo_ai" && <XoAi mode={screen.mode} level={screen.level} onExit={goHome} />}
+      {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={() => setScreen({ at: "checkers_ai" })} />}
+      {screen.at === "checkers_ai" && <CheckersAi onExit={goHome} />}
+      {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode) => setScreen({ at: "xo_ai", mode })} />}
+      {screen.at === "xo_ai" && <XoAi mode={screen.mode} onExit={goHome} />}
       {screen.at === "detective" && <DetectiveMenu onExit={goHome} onOpen={(id) => open("detective", id)} onRoom={(id) => setScreen({ at: "room", id })} />}
+      {screen.at === "escape" && <EscapeMenu onExit={goHome} onOpen={(id) => open("escape", id)} onRoom={(id) => setScreen({ at: "room", id })} />}
       {screen.at === "imperiya" && <ImperiyaPreview onExit={goHome} />}
       {screen.at === "zakovat" && <Zakovat source={zakovatSource} onExit={goHome} />}
       {/* the menu stays in place behind a game, so coming back shows it at once instead of building it again */}
@@ -151,6 +154,7 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
   const tiles: GameTile[] = [
     { id: "uno", sub: "2-8 kishi", run: table("uno") },
     { id: "detective", sub: "4 ta ish, 2-5 kishi", run: () => go({ at: "detective" }) },
+    { id: "escape", sub: "2-5 kishi, birga", note: "Tashlandiq rasadxonadan 22 daqiqada chiqing.", run: () => go({ at: "escape" }) },
     { id: "trail", sub: "2-6 kishi", run: table("trail") },
     { id: "xo", sub: "2 kishi yoki yakka", run: () => go({ at: "xo" }) },
     { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
@@ -246,17 +250,15 @@ function Tile({ id, sub, note, status, run }: GameTile) {
   );
 }
 
-function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: () => Promise<void>; onStart: (level: number) => void }) {
-  const [level, setLevel] = useState(1);
+function CheckersMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: () => Promise<void>; onStart: () => void }) {
   useTint(NIGHT);
   return (
     <main className="setup wood">
       <Back onBack={onExit} />
       <div className="hero"><BoardArt /></div>
       <h1>Shashka</h1>
-      <Levels value={level} onChange={setLevel} notes={["xato qilib turadi", "ikki yurish oldinga", "kechirmaydi"]} />
       <footer>
-        <Button onClick={() => onStart(level)}>Boshlash</Button>
+        <Button onClick={onStart}>Boshlash</Button>
         <Button kind="line" icon="friends" onClick={onFriend}>Do'st bilan o'ynash</Button>
       </footer>
     </main>
@@ -283,7 +285,7 @@ function ImperiyaPreview({ onExit }: { onExit: () => void }) {
   );
 }
 
-const BOARDS = ["all", "uno", "detective", "trail", "xo", "mafia", "checkers", "jump", "pong"];
+const BOARDS = ["all", "uno", "detective", "escape", "trail", "xo", "mafia", "checkers", "jump", "pong"];
 const cache = new Map<string, BoardRow[]>();
 
 function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
@@ -307,7 +309,7 @@ function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
 
   const top = rows?.[0];
   const share = (r: BoardRow) => `${top?.value ? Math.max(4, Math.round((r.value / top.value) * 100)) : 4}%`;
-  const wins = (r: BoardRow) => (r.wins ? `${r.wins} g'alaba` : `${r.games} o'yin`);
+  const wins = (r: BoardRow) => r.note ?? (r.wins ? `${r.wins} g'alaba` : `${r.games} o'yin`);
   return (
     <main className="board">
       <header>
@@ -328,23 +330,23 @@ function Board({ s, onPlay }: { s: Session | null; onPlay: () => void }) {
         <div className="leader">
           <i>1</i>
           <Plate id={top.id} name={top.name} size={46} />
-          <span><b>{top.id === me() ? "Siz" : top.name}</b><small>{wins(top)}</small></span>
+          <span><b>{top.id === me() && !top.note ? "Siz" : top.name}</b><small>{wins(top)}</small></span>
           <strong>{top.value}</strong>
         </div>
       )}
       <ol>
         {rows?.slice(1).map((r, i) => (
-          <li key={r.id} className={r.id === me() ? "me" : ""}>
+          <li key={r.note ? i : r.id} className={r.id === me() ? "me" : ""}>
             <i>{i + 2}</i>
             <Plate id={r.id} name={r.name} size={34} />
-            <b>{r.id === me() ? "Siz" : r.name}</b>
+            <b>{r.id === me() && !r.note ? "Siz" : r.name}{r.note && <small>{r.note}</small>}</b>
             <strong>{r.value}</strong>
             <u style={{ width: share(r) }} />
           </li>
         ))}
       </ol>
       <button className="credits" onClick={() => setCredits(!credits)} aria-expanded={credits}>Mualliflar</button>
-      {credits && <p className="credits-text">Siluetlar: Lorc, Delapouite va boshqalar, game-icons.net, CC BY 3.0, rangi o'zgartirilgan. Ikonkalar: Google Material Symbols, Apache 2.0. 3D modellar va teksturalar: Poly Haven, CC0. Shriftlar: Sofia Sans va Onest, OFL.</p>}
+      {credits && <p className="credits-text">Siluetlar: Lorc, Delapouite va boshqalar, game-icons.net, CC BY 3.0, rangi o'zgartirilgan. Ikonkalar: Google Material Symbols, Apache 2.0. 3D modellar va teksturalar: Poly Haven, CC0. Globus: Natural Earth. Shriftlar: Sofia Sans va Onest, OFL.</p>}
     </main>
   );
 }

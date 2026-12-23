@@ -1,7 +1,7 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
-import { api, me, myName } from "./api";
+import { api, me, myName, soloLevel } from "./api";
 import { BoardArt, Crest, Disc, Hourglass } from "./Art";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
@@ -244,8 +244,8 @@ function useThinker() {
   }).current;
 }
 
-export function CheckersAi({ level, onExit }: { level: number; onExit: () => void }) {
-  const fresh = () => ({ pos: newPosition(), last: null as Move | null, mySide: (Math.random() < 0.5 ? 1 : -1) as Side, run: newRunId() });
+export function CheckersAi({ onExit }: { onExit: () => void }) {
+  const fresh = () => ({ pos: newPosition(), last: null as Move | null, mySide: (Math.random() < 0.5 ? 1 : -1) as Side, run: newRunId(), level: soloLevel("checkers_ai") });
   useTint(NIGHT);
   const [g, setG] = useState(fresh);
   const log = useRef<number[][]>([]);
@@ -263,7 +263,7 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
     let live = true;
     const began = Date.now();
     let timer = 0;
-    think(g.pos.board, g.pos.side, level, (m) => {
+    think(g.pos.board, g.pos.side, g.level, (m) => {
       if (!live) return;
       timer = window.setTimeout(() => {
         haptic.hit(m.captured.length ? "medium" : "light");
@@ -274,12 +274,12 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
       live = false;
       clearTimeout(timer);
     };
-  }, [g, result, level, think]);
+  }, [g, result, think]);
   useEffect(() => {
     if (result === null) return;
     haptic.end(result === g.mySide ? "success" : "warning");
-    api<{ points: number }>("solo", { game: "checkers_ai", run: g.run, data: { level, side: g.mySide, moves: log.current } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
-  }, [result, g.mySide, g.run, level]);
+    api<{ points: number }>("solo", { game: "checkers_ai", run: g.run, data: { side: g.mySide, moves: log.current } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
+  }, [result, g.mySide, g.run]);
   const other = -g.mySide as Side;
   const left = (s: Side) => count(g.pos.board, s);
   return (
@@ -288,7 +288,7 @@ export function CheckersAi({ level, onExit }: { level: number; onExit: () => voi
       <div className="duo">
         <Player gold id={me()} name={myName()} title="Siz" taken={12 - left(other)} active={myTurn} note={colour(g.mySide)} />
         <div className="clock"><Hourglass /><small>{(log.current.length >> 1) + 1}-yurish</small></div>
-        <Player id="bot" name={BOT_NAME} taken={12 - left(g.mySide)} active={!myTurn && result === null} note={`${["Oson", "O'rta", "Qiyin"][level]} daraja`} />
+        <Player id="bot" name={BOT_NAME} taken={12 - left(g.mySide)} active={!myTurn && result === null} note={colour(other)} />
       </div>
       <BoardView key={g.run} board={g.pos.board} moves={moves} last={g.last} flip={g.mySide === -1} onMove={go} />
       <Call must={!!moves[0]?.captured.length}>{result !== null ? "" : myTurn ? "Navbat sizda" : `${BOT_NAME} o'ylayapti`}</Call>

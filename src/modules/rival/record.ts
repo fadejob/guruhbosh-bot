@@ -5,7 +5,7 @@ import { prisma } from "../../lib/infra";
 export type Outcome = 1 | 0 | -1;
 
 export const GAME_NAMES: Record<string, string> = {
-  uno: "UNO", mafia: "Mafiya", trail: "Xodilka", checkers: "Shashka", checkers_ai: "Shashka", xo: "X-O", xo_ai: "X-O", xo_duel: "X-O", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", zakovat: "Zakovat", detective: "Detektiv",
+  uno: "UNO", mafia: "Mafiya", trail: "Xodilka", checkers: "Shashka", checkers_ai: "Shashka", xo: "X-O", xo_ai: "X-O", xo_duel: "X-O", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", zakovat: "Zakovat", detective: "Detektiv", escape: "Escape Room",
 };
 
 export interface Account {

@@ -10,10 +10,11 @@
 |---|---|
 | **UNO** (2-8 kishi) | Rangi yoki belgisi mos kartani tashlang. Bitta karta qolsa, UNO tugmasini bosing, aks holda tutib olishadi (+2). +4 ga ishonmasangiz, tekshirsa bo'ladi. |
 | **Detektiv** (2-5 kishi) | To'rtta ish bor: «Yo'qolgan Moviy Kompas», «Yo'qolgan qo'lyozma», «Oxirgi poyezd», «Yopiq xonadagi sir». Ishga qarab 18-20 daqiqa, har kim mustaqil tergov qiladi. Voqea joyidagi izlarni toping, keyin gumondorlarga savolni o'zingiz yozing: AI har birining rolida javob beradi, topgan dalilingizni ko'rsatsangiz, yashirgan gapini aytadi. Savollar soni cheklangan, xato bog'lanish 2 ball oladi. Xulosani dalil bilan topshirasiz. Eng ko'p ball (100 dan) yig'gan yutadi, teng bo'lsa tezrog'i. Stolga 6 xonali kod bilan ham kirsa bo'ladi. Zarda o'ynamaydi. |
+| **Escape Room** (2-5 kishi) | 1-qism, «QUTB-7: So'nggi signal». Hamma bir jamoa: tashlandiq rasadxonadan 22 daqiqada chiqish kerak. Arxiv, ustaxona, gumbaz va boshqaruv xonasini birga tekshirasiz, topilgan buyumlar umumiy. Buyumni tanlab yoki sudrab ishlatasiz, narsalarni barmoq bilan aylantirasiz. Tok yongach, ORION terminaliga istalgan gapni yozsangiz, AI javob beradi. Ishora ikki yo'l bilan olinadi (? tugmasi yoki ORIONdan yordam so'rash) va 10, 20, 30 ball turadi. Natija 1000 balldan hisoblanadi: tezlik, aniqlik va ishorasiz o'ynash qo'shadi. Vaqt tugasa, oxirigacha yechsa bo'ladi, lekin reytingga kirmaydi. Ilovadan chiqib qaytsangiz, o'yin joyida turadi. |
 | **Xodilka** (2-6 kishi) | Tosh tashlab, marraga birinchi yeting. 5 ta taxta bor: Ipak yo'li (uchta sandiq), Dengiz yo'li (shamol), Tungi shahar (metro), Tog' dovoni (ko'chki), Oy (portal). `?` katagida nima qilishni o'zingiz tanlaysiz. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
-| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan yoki stolda Zarda bilan ikki g'alabagacha, yakka esa 3 darajada. |
+| **X-O** | 3×3 taxta. Klassik yoki Cheksiz: har kimda 3 ta belgi, to'rtinchisi eskisini o'chiradi. Do'st bilan yoki stolda Zarda bilan ikki g'alabagacha, yakka esa Zarda sizning natijangizga qarab o'ynaydi. |
 | **Mafiya** (5-12 kishi) | Tunda mafiya tanlaydi, doktor himoya qiladi, detektiv tekshiradi. Kunduzi muhokama va ovoz berish. Odam yetmasa, o'rnini Zarda va sheriklari to'ldiradi. |
-| **Shashka** | Do'st bilan yoki stolda Zarda bilan (yurishga 1 daqiqa), yakka esa 3 darajada. |
+| **Shashka** | Do'st bilan yoki stolda Zarda bilan (yurishga 1 daqiqa), yakka esa Zarda sizning natijangizga qarab o'ynaydi. |
 | **Sakrash** | Bosib turing, qo'yib yuboring. O'rtaga tushsa, ball ko'payadi. Duel: hammaga bir xil yo'l, 60 soniya, raqib do'stingiz yoki Zarda. |
 | **Ping-pong** | Barmoq bilan raketkani yon tomonga va oldinga suring, yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi. 11 ochkogacha. |
 
@@ -22,11 +23,12 @@
 |---|---|
 | UNO g'alabasi | 20 dan 40 gacha, o'yinchi ko'p bo'lsa ko'proq |
 | Mafiya, Shashka, Xodilka yoki Detektiv g'alabasi | 25, durang 10 |
+| Escape Roomdan vaqtida chiqish | jamoadagi har kimga 25, chiqolmasa 0 |
 | Sakrash dueli g'alabasi | 20 |
 | X-O (do'st bilan) | g'alaba 15, durang 5, yutqazsa 2 |
 | Yutqazgan ham o'ynagani uchun | 5 |
 | Stolda faqat Zarda va sheriklari bilan (istalgan o'yin) | g'alaba 15, durang 5, yutqazsa 3 |
-| Zardaga qarshi (Shashka, X-O, Ping-pong) | oson 5, o'rta 10, qiyin 15; durang 5, yutqazsa 2 |
+| Zardaga qarshi (Shashka, X-O, Ping-pong) | g'alaba 5, 10 yoki 15 (Zarda qancha kuchli o'ynasa, shuncha ko'p); durang 5, yutqazsa 2. Kuchini o'zingiz tanlamaysiz: yutsangiz oshadi, yutqazsangiz pasayadi |
 | Sakrash (yakka) | har 4 ochko uchun 1 ball, 25 gacha |
 | Yakka o'yinlardan kuniga | jami 100 gacha (admin panelda o'zgaradi) |
 

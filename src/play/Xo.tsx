@@ -1,10 +1,10 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MODES, chooseCell, free, lineOf, marks, result, type Mode, type XoState } from "@/modules/arcade/rules/xo";
-import { api, me } from "./api";
+import { api, me, soloLevel } from "./api";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
-import { Back, Button, Finale, Levels, Seconds, attempt, newRunId, toast, useTint } from "./ui";
+import { Back, Button, Finale, Seconds, attempt, newRunId, toast, useTint } from "./ui";
 
 export const FELT = "#17382d";
 const PIC = ["/play/xo/x.webp", "/play/xo/o.webp"];
@@ -48,18 +48,16 @@ export function Modes({ value, onPick }: { value: string; onPick?: (m: Mode) => 
   );
 }
 
-export function XoMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: (mode: Mode) => Promise<void>; onStart: (mode: Mode, level: number) => void }) {
+export function XoMenu({ onExit, onFriend, onStart }: { onExit: () => void; onFriend: (mode: Mode) => Promise<void>; onStart: (mode: Mode) => void }) {
   const [mode, setMode] = useState<Mode>("klassik");
-  const [level, setLevel] = useState(1);
   useTint(FELT);
   return (
     <main className="setup felt">
       <Back onBack={onExit} />
       <h1>X-O</h1>
       <Modes value={mode} onPick={setMode} />
-      <Levels value={level} onChange={setLevel} notes={["xato qilib turadi", "ko'zi ochiq", "kechirmaydi"]} />
       <footer>
-        <Button onClick={() => onStart(mode, level)}>{BOT_NAME}ga qarshi</Button>
+        <Button onClick={() => onStart(mode)}>{BOT_NAME}ga qarshi</Button>
         <Button kind="line" icon="friends" onClick={() => onFriend(mode)}>Do'st bilan o'ynash</Button>
       </footer>
     </main>
@@ -111,8 +109,9 @@ export function XoRoom({ room, act, exit, watching }: TableProps) {
   );
 }
 
-export function XoAi({ mode, level, onExit }: { mode: Mode; level: number; onExit: () => void }) {
+export function XoAi({ mode, onExit }: { mode: Mode; onExit: () => void }) {
   useTint(FELT);
+  const [level, setLevel] = useState(() => soloLevel("xo_ai"));
   const [mine, setMine] = useState<number>(0); // 0 = X and the first move; changes every game
   const [moves, setMoves] = useState<number[]>([]);
   const [score, setScore] = useState([0, 0]);
@@ -133,11 +132,12 @@ export function XoAi({ mode, level, onExit }: { mode: Mode; level: number; onExi
     haptic.end(done === mine ? "success" : "warning");
     if (done >= 0) setScore(([a, b]) => (done === mine ? [a + 1, b] : [a, b + 1]));
     run.current = newRunId();
-    api<{ points: number }>("solo", { game: "xo_ai", run: run.current, data: { mode, level, side: mine, moves } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
+    api<{ points: number }>("solo", { game: "xo_ai", run: run.current, data: { mode, side: mine, moves } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
     // a finished game is sent once
   }, [done]);
   const again = () => {
     setGain(0);
+    setLevel(soloLevel("xo_ai"));
     setMine(1 - mine);
     setMoves([]);
   };

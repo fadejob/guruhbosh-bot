@@ -19,6 +19,8 @@ import { HOSTED, roomPoints, soloLeft, tellRival, tellWatcher } from "./scores";
 import { checkers } from "./rules/checkers";
 import { interview } from "./cases/interview";
 import { type DetectiveState, closeTurn, detective, openTurn } from "./rules/detective";
+import { type EscapeState, escape, unpackScore } from "./rules/escape";
+import { askOrion, closeAsk, openAsk, putQuestion } from "./escape/orion";
 import { duel } from "./rules/jump";
 import { mafia } from "./rules/mafia";
 import { type RoomGame, type Rules, type Seat, BOT_ID, BOT_NAME, RuleError, withBots } from "./rules/types";
@@ -26,8 +28,8 @@ import { trail } from "./rules/trail";
 import { uno } from "./rules/uno";
 import { xo } from "./rules/xo";
 
-const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel, trail, xo, detective };
-export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv" };
+const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel, trail, xo, detective, escape };
+export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room" };
 
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
@@ -262,13 +264,17 @@ async function settle(r: GameRoom, st: RoomState, winners: string[]) {
   if (met.length) {
     const [uid, outcome] = met[Math.floor(Math.random() * met.length)]; // one person is enough to tease
     tellRival(r.groupId, BigInt(uid), r.type, outcome, `${r.id}-${st.round}`, called);
-  } else if (!hosted && ids.length > 1) tellWatcher(r.groupId, r.type, winners, ids.filter((id) => !winners.includes(id)), `${r.id}-${st.round}`); // the host has its own word on an announced duel
+  } else if (!hosted && ids.length > 1 && r.type !== "escape") tellWatcher(r.groupId, r.type, winners, ids.filter((id) => !winners.includes(id)), `${r.id}-${st.round}`); // the host has its own word on an announced duel
   const names = winners.map((id) => st.game!.seats.find((s) => s.id === id)?.name ?? "?");
-  const text = names.length
+  const text = names.length && r.type === "escape"
+    ? `🔓 <b>${TITLES.escape}</b>: ${escapeHtml(names.join(", "))} ${unpackScore(RULES.escape.score!(st.game, winners[0])).total} ball bilan chiqib ketdi`
+    : names.length
     ? `🏆 <b>${TITLES[r.type as RoomGame]}</b>: ${escapeHtml(names.join(", "))} yutdi`
     : r.type === "detective"
       ? `🔍 <b>${TITLES.detective}</b>: ish ochilmay qoldi`
-      : `🤝 <b>${TITLES[r.type as RoomGame]}</b>: durang`;
+      : r.type === "escape"
+        ? `🔒 <b>${TITLES.escape}</b>: jamoa vaqtida chiqolmadi`
+        : `🤝 <b>${TITLES[r.type as RoomGame]}</b>: durang`;
   inBackground(async () => {
     const msg = await inviteOf(r.id);
     if (msg) await editInvite(r, msg, text, "Yana o'ynash");
@@ -436,6 +442,31 @@ export async function questionSuspect(me: Me, id: string, b: { who: string; text
     const now = gameOf(st, room);
     if (now.startAt !== game.startAt) throw new PlayError("Tergov tugagan");
     closeTurn(now, me.uid, turn, reply, Date.now());
+  }, me);
+  return view(r, me.uid);
+}
+
+/** A message to ORION. The question is shown to the whole team first, then the answer is waited for outside `mutate`. */
+export async function talkToOrion(me: Me, id: string, text: string): Promise<RoomView> {
+  const gameOf = (st: RoomState, r: GameRoom) => {
+    if (r.type !== "escape" || r.status !== "playing" || !st.game) throw new PlayError("O'yin tugagan");
+    return st.game as unknown as EscapeState;
+  };
+  const before = await load(id, me);
+  openAsk(gameOf(stateOf(before), before), me.uid, text, Date.now());
+  if (!(await rateLimit(`orion:${id}:${me.uid}`, 8, 60))) throw new PlayError("Shoshilmang, ORION o'ylayapti");
+  let ask!: ReturnType<typeof openAsk>;
+  let start = 0;
+  await mutate(id, (st, room) => {
+    const g = gameOf(st, room);
+    ask = openAsk(g, me.uid, text, Date.now());
+    start = g.startAt;
+    putQuestion(g, me.uid, ask, Date.now());
+  }, me);
+  const answer = await askOrion(ask);
+  const r = await mutate(id, (st, room) => {
+    if (room.status !== "playing" || !st.game || (st.game as unknown as EscapeState).startAt !== start) return false; // they got out while it was thinking
+    closeAsk(gameOf(st, room), ask, answer);
   }, me);
   return view(r, me.uid);
 }

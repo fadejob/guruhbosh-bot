@@ -1,6 +1,8 @@
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "@/modules/arcade/rules/mafia";
 import { CASES, type CaseId } from "@/modules/arcade/cases/covers";
+import { PARTS, type PartId } from "@/modules/arcade/escape/covers";
 import { MAP_IDS, GOAL } from "@/modules/arcade/rules/trail";
 import type { MapId } from "@/modules/arcade/rules/maps";
 import { BOT_NAME, withBots } from "@/modules/arcade/rules/types";
@@ -18,6 +20,9 @@ import { MAP, Maps, Squares, TrailTable } from "./Trail";
 import { UnoTable } from "./Uno";
 import { FELT, MODE, Modes, XoRoom } from "./Xo";
 
+const EscapeTable = dynamic(() => import("./Escape").then((m) => m.EscapeTable), { ssr: false });
+const EscapeResult = dynamic(() => import("./Escape").then((m) => m.EscapeResult), { ssr: false });
+
 export type Act = (action: object) => Promise<void>;
 export interface TableProps {
   room: RoomView;
@@ -25,7 +30,7 @@ export interface TableProps {
   exit: () => void;
   watching: boolean;
 }
-const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv" };
+const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room" };
 const RULES: Record<string, string> = {
   uno: "Rangi yoki belgisi mos kartani tashlang. Kartasi birinchi tugagan yutadi.",
   mafia: "Tunda mafiya ishlaydi, kunduzi hamma ovoz berib, uni topadi.",
@@ -33,11 +38,12 @@ const RULES: Record<string, string> = {
   duel: "Hammaga bir xil yo'l, 60 soniya. Kim ko'p ball yig'sa, o'sha yutadi.",
   trail: "Tosh tashlang va marraga birinchi yeting. ? katagida nima qilishni o'zingiz tanlaysiz.",
   detective: "Har kim mustaqil tergov qiladi: joyni ko'ring, so'roq qiling, dalillarni bog'lang. Eng aniq xulosa yutadi.",
+  escape: "Hamma bir jamoa: xonalarni birga tekshiring, buyumlar umumiy. 22 daqiqada chiqishingiz kerak.",
   xo: "Ikki g'alabagacha, ko'pi bilan 5 ta taxta. Har yurishga 20 soniya.",
 };
 /** Two-player games wait for somebody to sit down (a friend or the bot); at the others the bots fill the seats by themselves. */
 const mayStart = (room: RoomView, seats: number) => seats >= room.min || (room.bots && room.max > 2 && room.type !== "duel");
-const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512" };
+const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512", escape: "#0a100d" };
 
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
@@ -77,9 +83,11 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       {room.type === "trail" && <TrailTable {...props} />}
       {room.type === "xo" && <XoRoom {...props} />}
       {room.type === "detective" && room.status === "playing" && <DetectiveTable {...props} />}
+      {room.type === "escape" && room.status === "playing" && <EscapeTable key={(room.game as { startAt: number }).startAt} {...props} />}
       {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> Internet uzildi, o'yin saqlangan</p>}
       {room.status === "finished" && room.type === "detective" && <CaseResult {...props} />}
-      {room.status === "finished" && room.type !== "detective" && <Result room={room} act={act} exit={exit} />}
+      {room.status === "finished" && room.type === "escape" && <EscapeResult {...props} />}
+      {room.status === "finished" && room.type !== "detective" && room.type !== "escape" && <Result room={room} act={act} exit={exit} />}
     </>
   );
 }
@@ -131,7 +139,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
       }
     : undefined;
   const trail = room.type === "trail";
-  const story = room.type === "detective" ? CASES[option as CaseId] : null;
+  const story = room.type === "detective" ? CASES[option as CaseId] : room.type === "escape" ? PARTS[option as PartId] : null;
   const isReady = (id: string) => id === room.host || !!room.ready?.includes(id);
   const allReady = !room.ready || room.seats.every((s) => isReady(s.id));
   useEffect(() => {

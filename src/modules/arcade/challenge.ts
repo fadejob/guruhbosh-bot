@@ -10,7 +10,7 @@ import { sendHtml } from "../telegram/api";
 import { startHtml } from "./host";
 import { challengeAt, createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
 
-type DuelGame = Exclude<RoomGame, "mafia" | "detective">;
+type DuelGame = Exclude<RoomGame, "mafia" | "detective" | "escape">;
 export const GAMES: Record<DuelGame, { title: string; rule: string }> = {
   duel: { title: "Sakrash dueli", rule: "Yo'l bir xil, vaqt 60 soniya. Kim ko'p ball yig'sa, o'sha haq." },
   checkers: { title: "Shashka", rule: "Urish majburiy, o'ylashga 1 daqiqa. Bahona qabul qilinmaydi." },

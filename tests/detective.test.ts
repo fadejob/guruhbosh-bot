@@ -208,9 +208,10 @@ describe("detective", () => {
     expect(detective.winners(s)).toEqual(["1"]);
   });
   it("the phone imports nothing that holds the solution", () => {
-    for (const f of readdirSync("src/play")) {
+    for (const f of readdirSync("src/play", { recursive: true, encoding: "utf8" }).filter((x) => /\.tsx?$/.test(x))) {
       const code = readFileSync(`src/play/${f}`, "utf8");
       expect(code, f).not.toMatch(/import (?!type)[^;]*cases\/(?!covers")/);
+      expect(code, f).not.toMatch(/import (?!type)[^;]*(rules\/escape|escape\/(story|orion))/);
       expect(code, f).not.toMatch(/import (?!type)[^;]*rules\/detective"/);
     }
   });

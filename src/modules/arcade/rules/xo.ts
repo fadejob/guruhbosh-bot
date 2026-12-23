@@ -38,7 +38,7 @@ function search(mode: Mode, moves: number[], depth: number, a: number, b: number
 
 export function chooseCell(mode: Mode, moves: number[], level: number): number {
   const cells = free(mode, moves);
-  if (moves.length < 2) return level && cells.includes(4) ? 4 : pickOne(cells);
+  if (moves.length < 2) return !level ? pickOne(cells) : cells.includes(4) ? 4 : pickOne(level === 2 ? [0, 2, 6, 8] : cells); // an edge against the centre loses
   if (Math.random() < [0.55, 0.15, 0][level]) return pickOne(cells);
   const depth = level === 2 ? (mode === "klassik" ? 9 : 8) : level === 1 ? 3 : 1;
   const rated = cells.map((c) => ({ c, v: -search(mode, [...moves, c], depth - 1, -99, 99) }));

@@ -112,20 +112,6 @@ export function Button({ children, onClick, kind = "main", icon, disabled }: { c
   );
 }
 
-/** Difficulty as a typographic list. */
-export function Levels({ value, onChange, notes }: { value: number; onChange: (level: number) => void; notes: [string, string, string] }) {
-  return (
-    <div className="levels" role="radiogroup" aria-label="Qiyinlik">
-      {["Oson", "O'rta", "Qiyin"].map((name, i) => (
-        <button key={name} role="radio" aria-checked={value === i} className={value === i ? "on" : ""} onClick={() => (haptic.tap(), onChange(i))}>
-          <b>{name}</b>
-          <small>{notes[i]}</small>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Whole-screen message: one picture, one headline, what to do next. */
 export function Notice({ art, title, note, children }: { art: ReactNode; title: string; note: string; children?: ReactNode }) {
   return (

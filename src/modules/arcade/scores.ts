@@ -8,13 +8,15 @@ import { localMidnight } from "../scheduler/plan";
 import { PlayError, type Me } from "./auth";
 import { advance, legalMoves, newPosition, outcome, sameMove } from "./rules/checkers";
 import { replay } from "./rules/jump";
+import { ALONE, LADDER, levelFor } from "./rules/level";
+import { unpackScore } from "./rules/escape";
 import { isOver } from "./rules/pong";
 import type { AnyGame, RoomGame } from "./rules/types";
 import { MODES, free, result } from "./rules/xo";
 
 /** Mark at the end of `runKey`: a duel of two members that the bot has announced. */
 export const HOSTED = ":d";
-export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai", "detective"];
+export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai", "detective", "escape"];
 const LEVEL_POINTS = [5, 10, 15];
 const DRAWN = 5; // a draw against the computer
 const TRIED = 2; // a game played to its end and lost
@@ -24,6 +26,7 @@ export function roomPoints(type: RoomGame, won: boolean, draw: boolean, players:
   if (people < 2) return won ? 15 : draw ? 5 : 3; // alone with computer players
   if (type === "xo") return won ? 15 : draw ? 5 : 2; // short, so worth less
   if (type === "detective" && draw) return 0; // nobody solved anything
+  if (type === "escape" && draw) return 0; // not out in time: the recovery mode is outside the rating
   if (draw) return 10;
   if (!won) return 5;
   if (type === "uno") return Math.min(40, 20 + 5 * (players - 2));
@@ -90,11 +93,22 @@ export function judgeSolo(game: string, p: Record<string, any>): { score: number
   throw new PlayError("Bunday o'yin yo'q");
 }
 
+/** The person's last results against the bot in one game, oldest first. */
+const pastSolo = (gid: bigint, uid: bigint, game: string) =>
+  prisma.gameResult
+    .findMany({ where: { groupId: gid, userId: uid, game, solo: true, rival: { not: null } }, orderBy: { id: "desc" }, take: LADDER, select: { rival: true } })
+    .then((rows) => rows.map((r) => r.rival as Outcome).reverse());
+
+/** How hard the bot plays this person in each game alone. */
+export const soloLevels = async (me: Me): Promise<Record<string, number>> =>
+  Object.fromEntries(await Promise.all(ALONE.map(async (game) => [game, levelFor(await pastSolo(BigInt(me.gid), BigInt(me.uid), game))])));
+
 export async function saveSolo(me: Me, game: string, run: string, payload: Record<string, unknown>) {
   if (!/^[\w-]{8,40}$/.test(run)) throw new PlayError("Noto'g'ri natija");
   const gid = BigInt(me.gid);
   const uid = BigInt(me.uid);
-  const r = judgeSolo(game, payload);
+  const past = (ALONE as readonly string[]).includes(game) ? await pastSolo(gid, uid, game) : [];
+  const r = judgeSolo(game, { ...payload, level: levelFor(past) }); // the level is ours, not the phone's
   const [left, best] = await Promise.all([
     soloLeft(gid, uid),
     prisma.gameResult.aggregate({ where: { groupId: gid, userId: uid, game }, _max: { score: true } }),
@@ -104,19 +118,38 @@ export async function saveSolo(me: Me, game: string, run: string, payload: Recor
   if (saved.count && r.rival !== null) tellRival(gid, uid, game, r.rival, run);
   const before = best._max.score ?? 0;
   if (saved.count && game === "jump" && before && r.score > before) tellWatcher(gid, game, [me.uid], [], run, r.score);
-  return { score: r.score, points, best: Math.max(before, r.score), record: r.score > before };
+  return { score: r.score, points, best: Math.max(before, r.score), record: r.score > before, levels: { [game]: levelFor(saved.count && r.rival !== null ? [...past, r.rival].slice(-LADDER) : past) } };
 }
 
 export interface BoardRow {
   id: string;
   name: string;
+  /** a team: its own line of small print */
+  note?: string;
   value: number;
   wins: number;
   games: number;
 }
 
+/** Escape rooms are ranked by team: every escape with its points, then the time left, then fewer hints. */
+async function teamBoard(gid: string, period: string): Promise<BoardRow[]> {
+  const rows = await prisma.gameResult.findMany({
+    where: { groupId: BigInt(gid), game: "escape", score: { gt: 0 }, ...(period === "day" ? { createdAt: { gte: today() } } : {}) },
+    orderBy: { score: "desc" },
+    take: 150,
+    select: { runKey: true, score: true, userId: true, user: { select: { firstName: true } } },
+  });
+  const teams = new Map<string, typeof rows>();
+  for (const r of rows) teams.set(r.runKey, [...(teams.get(r.runKey) ?? []), r]);
+  return [...teams.values()].slice(0, 30).map((team) => {
+    const { total, left, hints } = unpackScore(team[0].score);
+    return { id: team[0].userId.toString(), name: team.map((r) => r.user.firstName).join(", "), note: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} qolganda${hints ? `, ${hints} ta ishora` : ", ishorasiz"}`, value: total, wins: 1, games: 1 };
+  });
+}
+
 /** `all` = points of every game; jump and pong rank by record; the rest by points. */
 export async function board(gid: string, game: string, period: string): Promise<BoardRow[]> {
+  if (game === "escape") return teamBoard(gid, period);
   const names = game === "all" ? undefined : game === "checkers" || game === "xo" ? [game, `${game}_ai`, `${game}_duel`] : [game];
   const record = game === "jump" || game === "pong";
   const rows = await prisma.gameResult.groupBy({

@@ -1,10 +1,10 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { GOAL, ballAt, flightTime, isOver, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
-import { api } from "./api";
+import { api, soloLevel } from "./api";
 import { Rackets } from "./Art";
 import { haptic } from "./tg";
-import { Back, Button, Finale, Levels, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
+import { Back, Button, Finale, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
 
 /** Table: x from -1 to 1, y from 0 (you) to 1 (computer), h = height over the table. */
 interface Shot {
@@ -129,7 +129,7 @@ function buildScene(w: number, h: number): Scene {
 export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
   useTint("#0b0f14");
   const scene = useRef<Scene | null>(null);
-  const [level, setLevel] = useState(1);
+  const [level, setLevel] = useState(1); // set at the start of every game
   const [phase, setPhase] = useState<"menu" | "play" | "over">("menu");
   const [score, setScore] = useState([0, 0]);
   const [rally, setRally] = useState(0);
@@ -162,7 +162,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       s.over = true;
       setPhase("over");
       setEnd({ won: s.mine > s.his, rally: s.best });
-      api<{ points: number; best: number; record: boolean }>("solo", { game: "pong", run: newRunId(), data: { level, mine: s.mine, his: s.his, rally: s.best, ms: Date.now() - s.began } }).then(
+      api<{ points: number; best: number; record: boolean }>("solo", { game: "pong", run: newRunId(), data: { mine: s.mine, his: s.his, rally: s.best, ms: Date.now() - s.began } }).then(
         (r) => setEnd({ won: s.mine > s.his, rally: s.best, ...r }),
         (e) => toast((e as Error).message),
       );
@@ -307,12 +307,12 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
   };
   const start = () => {
     st.current = fresh();
+    setLevel(soloLevel("pong"));
     setScore([0, 0]);
     setRally(0);
     setEnd(null);
     setPhase("play");
   };
-  const notes: [string, string, string] = ["sekin to'p", "tez va aniq", "burchaklarga uradi"];
   const yours = youServe(score[0], score[1]);
   return (
     <main className="arcade hall">
@@ -326,7 +326,6 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
       {phase === "menu" && (
         <section className="setup hall cover">
           <Rackets />
-          <Levels value={level} onChange={setLevel} notes={notes} />
           <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketka barmog'ingiz ortidan yuradi, oldinga ham. Yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi, sekin tegsangiz, sekin.{best > 0 && ` Rekord ${best} zarba.`}</p>
           <footer><Button onClick={start}>Boshlash</Button></footer>
         </section>
@@ -338,7 +337,6 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
             <Button onClick={start}>Yana</Button>
           </>
         }>
-          <Levels value={level} onChange={setLevel} notes={notes} />
           <Button kind="line" disabled={!(end.best ?? best)} onClick={() => attempt(api("brag", { game: "pong" }).then(() => toast("Guruhga yuborildi")))}>Guruhda maqtanish</Button>
         </Finale>
       )}

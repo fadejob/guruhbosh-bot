@@ -5,3 +5,8 @@ Colours changed.
 
 Pictures in trail/ and xo/: rendered from Poly Haven models and textures, CC0
 https://polyhaven.com/license
+
+Pictures in escape/: rendered in Blender (scripts/escape-art) from own models and Poly Haven models and textures, CC0
+https://polyhaven.com/license
+The globe in escape/ is drawn from Natural Earth data, public domain
+https://www.naturalearthdata.com/about/terms-of-use/

@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { verifyInitData, readToken, signToken } from "../src/modules/arcade/auth";
+import { levelFor } from "../src/modules/arcade/rules/level";
 import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
 import { advance, applyMove, checkers, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
 import { CENTER, Course, MAX_HOLD, Run, SPEED, botRun, duel, replay } from "../src/modules/arcade/rules/jump";
@@ -352,6 +353,22 @@ describe("xodilka", () => {
   });
 });
 
+describe("how hard the bot plays alone", () => {
+  it("starts in the middle, rises with wins and falls with losses", () => {
+    expect(levelFor([])).toBe(1);
+    expect(levelFor([-1])).toBe(1);
+    expect(levelFor([-1, -1])).toBe(2);
+    expect(levelFor([1])).toBe(0);
+    expect(levelFor([0, 0, 0])).toBe(1);
+  });
+  it("a long run does not hold it back", () => {
+    const wins = Array(15).fill(-1);
+    const losses = Array(15).fill(1);
+    expect([levelFor([...wins, 1]), levelFor([...wins, 1, 1])]).toEqual([2, 1]);
+    expect([levelFor([...losses, -1]), levelFor([...losses, -1, -1])]).toEqual([0, 1]);
+  });
+});
+
 describe("x-o", () => {
   it("cheksiz keeps three marks each and frees the oldest square", () => {
     const moves = [0, 1, 4, 2, 5, 6, 7];
@@ -364,6 +381,10 @@ describe("x-o", () => {
       while (result("klassik", moves) === null) moves.push(chooseCell("klassik", moves, moves.length % 2 === n % 2 ? 2 : 0));
       expect(result("klassik", moves)).not.toBe(1 - (n % 2));
     }
+  });
+  it("the hard computer answers a centre opening with a corner", () => {
+    for (const mode of ["klassik", "cheksiz"] as const)
+      for (let n = 0; n < 40; n++) expect([0, 2, 6, 8]).toContain(chooseCell(mode, [4], 2));
   });
   it("a match ends at two wins; a late move loses it", () => {
     const s = xo.start(seats(2), 0, "klassik");

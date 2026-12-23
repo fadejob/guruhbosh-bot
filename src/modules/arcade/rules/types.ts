@@ -1,5 +1,5 @@
 /** Shared contracts of the room games. Rules are pure: no clock, no I/O, so phone and server run the same code. */
-export type RoomGame = "uno" | "mafia" | "checkers" | "duel" | "trail" | "xo" | "detective";
+export type RoomGame = "uno" | "mafia" | "checkers" | "duel" | "trail" | "xo" | "detective" | "escape";
 export type SoloGame = "jump" | "pong" | "checkers_ai" | "xo_ai";
 export type AnyGame = RoomGame | SoloGame;
 
