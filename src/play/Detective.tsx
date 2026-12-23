@@ -1,9 +1,10 @@
 /** Detektiv: the story list, the investigation and its end. The solution lives on the server; only types come from the rules. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CASES, CASE_IDS, type CaseId } from "@/modules/arcade/cases/covers";
 import type { DetectiveView, MyCase } from "@/modules/arcade/rules/detective";
 import { Alive } from "./Alive";
 import { api, clockSkew, me, type RoomView } from "./api";
+import { CaseFilm } from "./CaseFilm";
 import { Interview } from "./Interview";
 import type { Act, TableProps } from "./Room";
 import { haptic } from "./tg";
@@ -128,18 +129,19 @@ function Desk({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Act
   };
   const shown = mine.evidence.find((e) => e.id === open);
   const suspect = mine.suspects.find((s) => s.id === who);
+  const talking = tab === "people" && !!suspect; // the conversation has the whole screen
   const leads = (of?: string) =>
     mine.leads.filter((l) => !of || l.from.includes(of)).map((l) => <Lead key={l.id} text={l.text} onOpen={() => inspect(l.id)} />);
   return (
     <main className="case play">
-      <Back onBack={exit} />
-      <header className="case-top">
+      {!talking && <Back onBack={exit} />}
+      {!talking && <header className="case-top">
         <Clock deadline={g.deadline} />
         <p>Dalil {mine.evidence.length}, bayonot {mine.words.length}<br />Savol {mine.left} ta qoldi</p>
         {!mine.answers && <button onClick={() => (haptic.tap(), setHelp(true))}>Yordam</button>}
-      </header>
-      <p className="case-stage">{mine.answers ? "Xulosa topshirildi" : `${mine.stage}-bosqich: ${STAGE[mine.stage - 1]}`}</p>
-      <div className={`case-body ${suspect && tab === "people" ? "talking" : ""}`} key={`${tab}${who ?? ""}`}>
+      </header>}
+      {!talking && <p className="case-stage">{mine.answers ? "Xulosa topshirildi" : `${mine.stage}-bosqich: ${STAGE[mine.stage - 1]}`}</p>}
+      <div className={`case-body ${talking ? "talking" : ""}`} key={`${tab}${who ?? ""}`}>
         {tab === "scene" && (
           <>
             <Zoom className="scene" src={mine.scene} alt="Voqea joyi" under={(box, ready) => <Alive id={g.case} box={box} dir={mine.scene.slice(0, mine.scene.lastIndexOf("/"))} lit={mine.sceneDone} onReady={ready} />}>
@@ -166,13 +168,13 @@ function Desk({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Act
             </div>
           </>
         )}
-        {tab === "people" && suspect && <Interview mine={mine} person={suspect} act={act} leads={leads(suspect.id)} onBack={() => (haptic.tap(), setWho(null))} />}
+        {tab === "people" && suspect && <Interview mine={mine} person={suspect} act={act} clock={<Clock deadline={g.deadline} />} leads={leads(suspect.id)} onBack={() => (haptic.tap(), setWho(null))} />}
         {tab === "clues" && <Clues mine={mine} act={act} leads={leads()} onOpen={(id) => void inspect(id)} />}
         {tab === "verdict" && <Verdict g={g} mine={mine} act={act} draft={draft} setDraft={setDraft} leads={leads()} />}
       </div>
-      <nav className="case-tabs">
+      {!talking && <nav className="case-tabs">
         {TABS.map(([id, name]) => <button key={id} className={tab === id ? "on" : ""} aria-current={tab === id ? "page" : undefined} onClick={() => go(id)}>{name}{id === "clues" && mine.leads.length > 0 && <i>{mine.leads.length}</i>}</button>)}
-      </nav>
+      </nav>}
       {shown && (
         <Sheet label={shown.title} onClose={() => setOpen(null)}>
           <Zoom className="exhibit" src={shown.image} alt={shown.title} />
@@ -297,11 +299,28 @@ function Verdict({ g, mine, act, draft, setDraft, leads }: { g: DetectiveView; m
 }
 
 // ---- the end ----
+const SEEN = "zarda-film";
+const seenFilm = () => {
+  try {
+    return localStorage.getItem(SEEN);
+  } catch {
+    return null; // storage may be closed to us
+  }
+};
 export function CaseResult({ room, act, exit }: TableProps) {
   const g = room.game as DetectiveView;
   const r = g.result!;
   useTint(GREEN);
-  const [step, setStep] = useState(-1); // -1 = the results, then the true story piece by piece
+  const round = `${room.id}:${g.deadline}`;
+  const [film, setFilm] = useState(() => seenFilm() !== round); // the true story comes first, the places after it
+  const places = useCallback(() => {
+    try {
+      localStorage.setItem(SEEN, round);
+    } catch {
+      // then it is only shown again next time
+    }
+    setFilm(false);
+  }, [round]);
   const mine = r.ranking.find((x) => x.id === me());
   const first = r.ranking.filter((x) => room.winners?.includes(x.id));
   const won = first.some((x) => x.id === me());
@@ -312,27 +331,7 @@ export function CaseResult({ room, act, exit }: TableProps) {
     <Button disabled={room.seats.length < room.min || !allReady} onClick={() => attempt(act({ type: "start" }))}>{room.seats.length < room.min ? "O'yinchi kutilmoqda" : allReady ? "Yana o'ynash" : "Hamma tayyor bo'lsin"}</Button>
   ) : seated ? <ReadyButton room={room} act={act} /> : null;
 
-  if (step >= 0) {
-    const last = step === r.truth.steps.length;
-    const s = r.truth.steps[Math.min(step, r.truth.steps.length - 1)];
-    return (
-      <section className="finale case-end" key="truth">
-        <h2>{last ? r.truth.title : "Aslida nima bo'lgan"}</h2>
-        {last ? (
-          <>
-            <div className="finale-body">{r.truth.text.map((t) => <p key={t}>{t}</p>)}</div>
-            <ul className="proved">{r.truth.steps.map((x) => <li key={x.time}><b>{x.time}</b> {x.text}</li>)}</ul>
-          </>
-        ) : (
-          <div className="flash" key={step}><img src={s.image} alt="" /><div><strong>{s.time}</strong><p>{s.text}</p></div></div>
-        )}
-        <footer className="pair">
-          <Button kind="line" onClick={() => setStep(step - 1)}>{step ? "Oldingisi" : "Natijalar"}</Button>
-          {last ? <Button onClick={exit}>Chiqish</Button> : <Button onClick={() => setStep(step + 1)}>Keyingisi</Button>}
-        </footer>
-      </section>
-    );
-  }
+  if (film) return <CaseFilm truth={r.truth} onDone={places} />;
   return (
     <section className="finale case-end" key="places">
       <div className="finale-body">
@@ -347,7 +346,7 @@ export function CaseResult({ room, act, exit }: TableProps) {
           </li>
         ))}
       </ol>
-      <Button onClick={() => setStep(0)}>Haqiqatni ko'rish</Button>
+      <button className="replay" onClick={() => (haptic.tap(), setFilm(true))}>Voqeani qayta ko'rish</button>
       <ul className="keys">
         {r.verdict.map((q) => {
           const ok = !!mine?.right.includes(q.id);

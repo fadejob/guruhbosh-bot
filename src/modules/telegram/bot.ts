@@ -19,6 +19,7 @@ import { addFeedback, reactionScore } from "../emotion/feedback";
 import { startGroup } from "../arcade/auth";
 import { IN_APP } from "../rival/lines";
 import { refuse } from "../rival/rival";
+import { again } from "../../lib/kv";
 
 const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
 
@@ -160,7 +161,7 @@ export function createBot(): Bot {
   });
   g.on("message", async (ctx) => {
     if (ctx.msg.text?.startsWith("/")) return; // unknown commands are not chat
-    await ingestGroupMessage(ctx.msg, await botInfo());
+    await again(async () => ingestGroupMessage(ctx.msg, await botInfo())); // safe to repeat: the message and its jobs are stored once
   });
 
   bot.catch((err) => captureError(err.error, { update: err.ctx.update.update_id }));

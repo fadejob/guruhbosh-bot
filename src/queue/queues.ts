@@ -6,7 +6,7 @@
 import { Queue } from "bullmq";
 import { createHmac } from "node:crypto";
 import { redis } from "../lib/infra";
-import { kvSetNx } from "../lib/kv";
+import { again, kvDel, kvSetNx } from "../lib/kv";
 import { env } from "../lib/env";
 
 export type AiJob =
@@ -86,7 +86,14 @@ export async function dispatchHttp(job: AiJob, delayMs: number, jobId?: string) 
   if (jobId && !(await kvSetNx(`job:${jobId}`, "1", 86400))) return null; // duplicate job
   const body = JSON.stringify({ job, runAt: Date.now() + delayMs });
   const url = `${env().PUBLIC_URL}/api/jobs`;
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-job-signature": signJob(body) }, body });
-  if (!res.ok) throw new Error(`job dispatch failed ${res.status}`);
+  try {
+    await again(async () => {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-job-signature": signJob(body) }, body });
+      if (!res.ok) throw new Error(`job dispatch failed ${res.status}`);
+    });
+  } catch (e) {
+    if (jobId) await kvDel(`job:${jobId}`).catch(() => undefined); // it never started, so it may be sent again
+    throw e;
+  }
   return { id: jobId ?? "" };
 }

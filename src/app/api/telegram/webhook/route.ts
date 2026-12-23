@@ -7,7 +7,7 @@ import { NextResponse, after } from "next/server";
 import type { Update } from "grammy/types";
 import { env } from "@/lib/env";
 import { logger, captureError } from "@/lib/infra";
-import { kvGet, kvSetNx } from "@/lib/kv";
+import { kvGet, kvSet, kvSetNx } from "@/lib/kv";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +53,7 @@ export async function POST(req: Request) {
         await maybeTick();
       } catch (e) {
         captureError(e, { update: update.update_id });
+        await kvSet("error:update", `${new Date().toISOString()} ${(e as Error).message.slice(0, 500)}`, 7 * 86_400).catch(() => undefined); // the server's own log is soon gone
       }
     });
     return NextResponse.json({ ok: true });

@@ -58,6 +58,18 @@ export async function withLock<T>(key: string, fn: () => Promise<T>, opts: { ttl
   }
 }
 
+/** Telegram sends an update only once, so a short database or network fault must not lose it: the same work is tried again. */
+export async function again<T>(fn: () => Promise<T>, tries = 3, pauseMs = 400): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await sleep(pauseMs * i);
+    }
+  }
+}
+
 /** Sliding-window rate limit. Returns true if allowed. */
 export async function rateLimit(key: string, max: number, windowSec: number): Promise<boolean> {
   const since = new Date(Date.now() - windowSec * 1000);

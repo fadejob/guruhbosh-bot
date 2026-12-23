@@ -5,7 +5,7 @@
  */
 import type { Message as TgMessage, User as TgUser, Chat } from "grammy/types";
 import { prisma, logger } from "../../lib/infra";
-import { kvIncr, rateLimit } from "../../lib/kv";
+import { again, kvIncr, rateLimit } from "../../lib/kv";
 import { enqueueAi, type AiJob } from "../../queue/queues";
 import { awake, mayAnswer } from "../admin/limits";
 import { isBlocked } from "../moderation/abuse";
@@ -27,12 +27,16 @@ export const CALLED = /\b(?:guruhbosh|kuldir|zarda(?:jon|ga|ni|ning|dan|da)?)\b(
 
 /** Returns true the first time an update id is seen (Redis fast path + DB unique key). */
 export async function firstTimeUpdate(updateId: number, type: string, groupId?: bigint): Promise<boolean> {
-  try {
-    await prisma.botEvent.create({ data: { updateId: BigInt(updateId), type, groupId: groupId ?? null } });
-    return true;
-  } catch {
-    return false; // unique violation → already processed (e.g. Redis was flushed)
-  }
+  // only the unique violation means "already processed"; any other fault is tried again, or the message would be lost in silence
+  return again(() =>
+    prisma.botEvent.create({ data: { updateId: BigInt(updateId), type, groupId: groupId ?? null } }).then(
+      () => true,
+      (e: { code?: string }) => {
+        if (e.code === "P2002") return false;
+        throw e;
+      },
+    ),
+  );
 }
 
 export async function upsertUser(u: TgUser) {
