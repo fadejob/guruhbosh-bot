@@ -45,6 +45,12 @@ const RULES: Record<string, string> = {
 const mayStart = (room: RoomView, seats: number) => seats >= room.min || (room.bots && room.max > 2 && room.type !== "duel");
 const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512", escape: "#0a100d" };
 
+/** Everything that waits for the connection tries at once instead of sitting out its pause; the button rests meanwhile. */
+function tryAgain() {
+  dispatchEvent(new Event("online"));
+  return new Promise((r) => setTimeout(r, 1500));
+}
+
 export function Room({ id, onExit }: { id: string; onExit: () => void }) {
   const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
   const status = room?.status;
@@ -60,7 +66,9 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       <main className="wait-screen">
         <Back onBack={onExit} />
         {offline ? (
-          <Notice art={<Icon name="offline" size={210} />} title="Internet uzildi" note="O'yin saqlangan. Ulanish tiklansa, shu joydan davom etasiz." />
+          <Notice art={<Icon name="offline" size={210} />} title={offline === "server" ? "Server javob bermayapti" : "Internet uzildi"} note={offline === "server" ? "Internetingiz joyida, ayb bizda. O'yin saqlangan, o'zimiz qayta urinyapmiz." : "O'yin saqlangan. Ulanish tiklansa, shu joydan davom etasiz."}>
+            <Button onClick={tryAgain}>Qayta urinish</Button>
+          </Notice>
         ) : (
           <Notice art={<span className="shuffle"><i className="card back-side" /><i className="card back-side" /><i className="card back-side" /></span>} title="Stol ochilyapti" note="Bir necha soniya" />
         )}
@@ -84,7 +92,7 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       {room.type === "xo" && <XoRoom {...props} />}
       {room.type === "detective" && room.status === "playing" && <DetectiveTable {...props} />}
       {room.type === "escape" && room.status === "playing" && <EscapeTable key={(room.game as { startAt: number }).startAt} {...props} />}
-      {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> Internet uzildi, o'yin saqlangan</p>}
+      {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> {offline === "server" ? "Server javob bermayapti" : "Internet uzildi"}, o'yin saqlangan</p>}
       {room.status === "finished" && room.type === "detective" && <CaseResult {...props} />}
       {room.status === "finished" && room.type === "escape" && <EscapeResult {...props} />}
       {room.status === "finished" && room.type !== "detective" && room.type !== "escape" && <Result room={room} act={act} exit={exit} />}

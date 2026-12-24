@@ -40,32 +40,25 @@ describe("zakovat spinning top", () => {
   });
 });
 
-import { zakovatTextCount, zakovatTextDay, localMidnight } from "../src/modules/scheduler/plan";
+import { ZAKOVAT_TEXT_WINDOWS, zakovatTextDay, localMidnight } from "../src/modules/scheduler/plan";
 import { pickText, zakovatTextHtml } from "../src/modules/zakovat/texts";
 
 describe("zakovat daily texts", () => {
   const tz = "Asia/Tashkent";
   const at = (iso: string) => new Date(iso); // 05:00 UTC = 10:00 in Tashkent
-  it("one a day, sometimes two, never on Sunday; Saturday evens the week out", () => {
-    const wed = at("2026-12-23T03:00:00Z");
-    expect(zakovatTextCount(wed, tz, 3, () => 0.9)).toBe(1);
-    expect(zakovatTextCount(wed, tz, 3, () => 0.1)).toBe(2);
-    expect(zakovatTextCount(at("2026-12-27T03:00:00Z"), tz, 5)).toBe(0); // Sunday
-    expect(zakovatTextCount(at("2026-12-26T03:00:00Z"), tz, 7)).toBe(1); // Saturday: 7 + 1
-    expect(zakovatTextCount(at("2026-12-26T03:00:00Z"), tz, 6)).toBe(2); // Saturday: 6 + 2
-  });
-  it("posts in the day windows, at most two", () => {
-    const morning = at("2026-12-23T02:00:00Z"); // 07:00 local
-    const day = localMidnight(morning, tz).getTime();
-    for (const count of [1, 2]) {
-      const plan = zakovatTextDay(morning, tz, count, Math.random);
-      expect(plan).toHaveLength(count);
-      for (const e of plan) {
-        const h = (e.runAt.getTime() - day) / 3_600_000;
-        expect(h >= 9 && h < 17).toBe(true);
-      }
+  it("two a day from Monday to Saturday, one in each window, none on Sunday", () => {
+    for (let d = 21; d <= 26; d++) {
+      const morning = at(`2026-12-${d}T02:00:00Z`); // 07:00 local
+      const day = localMidnight(morning, tz).getTime();
+      const hours = zakovatTextDay(morning, tz).map((e) => (e.runAt.getTime() - day) / 3_600_000);
+      expect(hours).toHaveLength(2);
+      hours.forEach((h, i) => expect(h >= ZAKOVAT_TEXT_WINDOWS[i][0] && h < ZAKOVAT_TEXT_WINDOWS[i][1]).toBe(true));
     }
-    expect(zakovatTextDay(at("2026-12-23T13:00:00Z"), tz, 2)).toHaveLength(0); // 18:00 local: the day's windows are over
+    expect(zakovatTextDay(at("2026-12-27T02:00:00Z"), tz)).toHaveLength(0); // Sunday
+  });
+  it("leaves out a window that is over", () => {
+    expect(zakovatTextDay(at("2026-12-23T08:00:00Z"), tz)).toHaveLength(1); // 13:00 local: only the afternoon is left
+    expect(zakovatTextDay(at("2026-12-23T13:00:00Z"), tz)).toHaveLength(0); // 18:00 local
   });
   it("never repeats a text and changes direction when it can", () => {
     const free = [{ id: 1n, direction: "A" }, { id: 2n, direction: "B" }];

@@ -1,6 +1,6 @@
 /**
  * Scheduler. `tick()` runs every minute when something is due (Supabase pg_cron calls /api/cron/tick):
- *  - planned events (scheduled_events with done=false): Zakovat's daily text, the daily joke, the bot's own challenge, duels and their start call, polls, quiz questions and results, the presenter's calls, the week's points
+ *  - planned events (scheduled_events with done=false): Zakovat's two texts a day, the daily joke, the bot's own challenge, duels and their start call, polls, quiz questions and results, the presenter's calls, the week's points
  *  - housekeeping: history digest, memory summarisation, cleanup
  */
 import type { GroupSettings } from "@prisma/client";
@@ -8,7 +8,7 @@ import { prisma, logger } from "../../lib/infra";
 import { kvCleanup, kvDel, kvSetNx } from "../../lib/kv";
 import { enqueueAi } from "../../queue/queues";
 import { aiAvailable } from "../ai/mistral";
-import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, weekday, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatBanterDay, zakovatTextCount, zakovatWeekDay, zakovatTextDay } from "./plan";
+import { chatOpen, cheerDay, contestDay, duelDay, jokeDay, localMidnight, mayProvoke, weekday, offerDay, pollDay, quizDay, rivalDay, weeklyDay, zakovatBanterDay, zakovatWeekDay, zakovatTextDay } from "./plan";
 
 const DAILY = ["joke", "cheer", "offer", "rival_duel", "duel", "poll", "contest", "quiz", "quiz_results", "weekly", "zakovat_text", "zakovat_banter", "zakovat_prepare", "zakovat_open", "zakovat_results"] as const;
 const PLANNED = [...DAILY, "duel_start", "rival_wait", "rival_back", "poll_close"] as const;
@@ -40,6 +40,7 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("poll") ? pollDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("contest") ? contestDay(now, s.timezone) : []),
     ...(s.gamesEnabled && !has.has("weekly") ? weeklyDay(now, s.timezone) : []),
+    ...(s.gamesEnabled && !has.has("zakovat_text") ? zakovatTextDay(now, s.timezone) : []),
     ...(s.gamesEnabled && s.activityLevel > 0 && !has.has("zakovat_banter") ? zakovatBanterDay(now, s.timezone) : []),
   ];
   if (s.gamesEnabled) {
@@ -50,11 +51,6 @@ export async function ensurePlan(s: GroupSettings, now: Date) {
       const tried = await prisma.scheduledEvent.findFirst({ where: { groupId, kind: "zakovat_prepare", runAt: { gte: new Date(now.getTime() - 3600_000) } } });
       if (!made && !tried && (await prisma.zakovatPost.count({ where: { groupId, gameId: null } }))) plan.push({ kind: "zakovat_prepare", runAt: now });
     }
-  }
-  if (s.gamesEnabled && !has.has("zakovat_text")) {
-    // texts sent since the last game: the week's pile the Sunday questions are made from
-    const weekSoFar = await prisma.zakovatPost.count({ where: { groupId, gameId: null } });
-    plan.push(...zakovatTextDay(now, s.timezone, zakovatTextCount(now, s.timezone, weekSoFar)));
   }
   if (plan.length) await prisma.scheduledEvent.createMany({ data: plan.map((e) => ({ groupId, ...e })) });
 }

@@ -2,7 +2,7 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, OFFLINE, api, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
+import { ApiError, OFFLINE, api, insist, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
 import { Art, BoardArt } from "./Art";
 import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
@@ -103,7 +103,7 @@ export function App() {
   }, [screen.at, token]);
 
   const open = async (type: string, option?: string, rival?: boolean) => {
-    await attempt(api<RoomView>("create", { type, option, rival }).then((r) => setScreen({ at: "room", id: r.id })));
+    await attempt(insist<RoomView>("create", { type, option, rival }).then((r) => setScreen({ at: "room", id: r.id })));
   };
 
   return (

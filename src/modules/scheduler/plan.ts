@@ -33,21 +33,11 @@ export function quizDay(now: Date, timeZone: string, rand: () => number = Math.r
   return quizzes.length || (!on && now < results) ? [...quizzes, { kind: "quiz_results", runAt: results }] : [];
 }
 
-/**
- * Zakovat's texts: one a day from Monday to Saturday, sometimes two (at most two), read in the day so the Sunday game has its material.
- * On Saturday the count evens the week out, so every two texts give their three questions. No text on Sunday: that is the game.
- */
+/** Zakovat's texts: two a day from Monday to Saturday, one before noon and one after lunch, so the Sunday game has its material. No text on Sunday: that is the game. */
 export const ZAKOVAT_TEXT_WINDOWS: [number, number][] = [[9, 12], [14, 17]];
-export const SECOND_TEXT = 0.35;
-export function zakovatTextCount(now: Date, timeZone: string, weekSoFar: number, rand: () => number = Math.random): 0 | 1 | 2 {
-  const day = weekday(now, timeZone);
-  if (day === "Sun") return 0;
-  if (day === "Sat") return weekSoFar % 2 ? 1 : 2;
-  return rand() < SECOND_TEXT ? 2 : 1;
-}
-export function zakovatTextDay(now: Date, timeZone: string, count: number, rand: () => number = Math.random): { kind: "zakovat_text"; runAt: Date }[] {
-  const windows = count >= 2 ? ZAKOVAT_TEXT_WINDOWS : [ZAKOVAT_TEXT_WINDOWS[rand() < 0.5 ? 0 : 1]];
-  return windows.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "zakovat_text" as const, runAt }));
+export function zakovatTextDay(now: Date, timeZone: string, rand: () => number = Math.random): { kind: "zakovat_text"; runAt: Date }[] {
+  if (isSunday(now, timeZone)) return [];
+  return ZAKOVAT_TEXT_WINDOWS.flatMap((w) => pickIn(now, timeZone, w, rand)).map((runAt) => ({ kind: "zakovat_text" as const, runAt }));
 }
 
 /** The evening: the bot's own posts (joke, call to take part, game offer, its challenge, the members' duel, its word on Zakovat) come between 17:00 and 23:30 only. */
