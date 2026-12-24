@@ -2,7 +2,7 @@
  * Sakrash: hold to charge, let go to jump to the next tile. The course depends only on the seed, so the server can
  * replay the list of hold times and compute the score itself.
  */
-import { type Rules, type Seat, RuleError } from "./types";
+import { type Rules, type Seat, RuleError, rand } from "./types";
 
 export interface Tile {
   x: number;
@@ -108,15 +108,15 @@ const SHOW_MS = 3_000; // the computer's score is shown in steps, not at every j
 const MISS = [190, 135, 95];
 
 /** The computer's whole minute in advance: [ms since the start, best score so far]. It jumps by the same rules as people and starts again after a fall. */
-export function botRun(seed: number, level: number, rand: () => number = Math.random): [number, number][] {
-  const miss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()) * (MISS[level] ?? MISS[1]);
+export function botRun(seed: number, level: number, chance: () => number = rand): [number, number][] {
+  const miss = () => Math.sqrt(-2 * Math.log(1 - chance())) * Math.cos(2 * Math.PI * chance()) * (MISS[level] ?? MISS[1]);
   const plan: [number, number][] = [];
   let best = 0;
   let run = new Run(seed);
   for (let t = 700; ; ) {
     const next = run.course.tile(run.index + 1);
     const hold = Math.max(60, Math.round(Math.hypot(next.x - run.x, next.y - run.y) / SPEED + miss()));
-    t += hold + 900 + rand() * 500; // flight, landing and a look at the next tile
+    t += hold + 900 + chance() * 500; // flight, landing and a look at the next tile
     if (t > DUEL_MS) return plan;
     run.jump(hold);
     if (run.score > best) {
@@ -162,7 +162,7 @@ export const duel: Rules<DuelState> = {
   max: 8,
   bots: true,
   start(seats, now) {
-    const seed = Math.floor(Math.random() * 2 ** 31);
+    const seed = Math.floor(rand() * 2 ** 31);
     const plans = Object.fromEntries(seats.filter((p) => p.bot).map((p) => [p.id, botRun(seed, p.level ?? 1)]));
     const s: DuelState = { plans, seats, seed, startAt: now + 3_500, scores: Object.fromEntries(seats.map((p) => [p.id, 0])), done: [], over: false, deadline: 0 };
     s.deadline = nextLook(s, now);

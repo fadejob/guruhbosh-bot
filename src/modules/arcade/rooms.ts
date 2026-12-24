@@ -24,6 +24,7 @@ import { askOrion, closeAsk, openAsk, putQuestion } from "./escape/orion";
 import { duel } from "./rules/jump";
 import { mafia } from "./rules/mafia";
 import { type RoomGame, type Rules, type Seat, BOT_ID, BOT_NAME, RuleError, withBots } from "./rules/types";
+import { type Tape, localRules, replayTape } from "./rules/local";
 import { trail } from "./rules/trail";
 import { uno } from "./rules/uno";
 import { xo } from "./rules/xo";
@@ -49,8 +50,16 @@ interface RoomState {
   called?: boolean;
   /** who has said they are ready, at games that ask for it */
   ready?: string[];
+  /** the last actions and phone-played games already taken in: a phone on a bad line sends again what it got no answer to */
+  seen?: string[];
 }
 const stateOf = (r: GameRoom) => r.state as unknown as RoomState;
+/** Notes the key; false = this very thing has already been done. */
+function firstTime(st: RoomState, key: string): boolean {
+  if (st.seen?.includes(key)) return false;
+  st.seen = [...(st.seen ?? []), key].slice(-40);
+  return true;
+}
 const people = (seats: Seat[]) => seats.filter((s) => !s.bot);
 /** Six digits to say aloud; worked out from the id, so nothing is stored. */
 const codeOf = (id: string) => String(100_000 + (createHash("sha256").update(id).digest().readUInt32BE(0) % 900_000));
@@ -118,7 +127,7 @@ function view(r: GameRoom, uid: string) {
     status: r.status,
     version: r.version,
     host: r.hostId.toString(),
-    seats: st.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot })),
+    seats: st.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, level: s.level })),
     min: rules.min,
     max: st.pair?.length ?? rules.max,
     bots: rules.bots && !st.pair, // a called duel is between these two
@@ -399,8 +408,10 @@ export async function leaveRoom(me: Me, id: string): Promise<void> {
   });
 }
 
-export async function actRoom(me: Me, id: string, action: Record<string, unknown>): Promise<RoomView> {
+/** `key` names this one tap: when it comes again after a lost answer, nothing happens twice. */
+export async function actRoom(me: Me, id: string, action: Record<string, unknown>, key?: string): Promise<RoomView> {
   const r = await mutate(id, (st, room) => {
+    if (key && !firstTime(st, `${me.uid}:${key}`)) return false;
     const rules = RULES[room.type as RoomGame];
     const host = room.hostId === BigInt(me.uid);
     if (action.type === "ready" && rules.ready) {
@@ -431,6 +442,50 @@ export async function actRoom(me: Me, id: string, action: Record<string, unknown
     rules.act(st.game, me.uid, action, Date.now());
   }, me);
   return view(r, me.uid);
+}
+
+/**
+ * A game against the computer that was played on the phone alone (see rules/local.ts). The server plays it again from its steps,
+ * then closes it at the person's own table like any other; where that table is gone or has other people by now, only the result is kept.
+ */
+export async function playedAlone(me: Me, id: string, run: string, tape: Tape): Promise<{ points: number; room: RoomView | null }> {
+  if (!/^[\w-]{8,40}$/.test(run) || !tape || !localRules(tape.type)) throw new PlayError("Noto'g'ri natija");
+  const seats = (Array.isArray(tape.seats) ? tape.seats : []).map((s) => (s?.id === me.uid ? { ...s, name: me.name } : s));
+  let game: { deadline: number; seats: Seat[] };
+  try {
+    game = replayTape({ ...tape, seats }, me.uid).state;
+  } catch {
+    throw new PlayError("Noto'g'ri natija"); // whatever a made-up tape breaks
+  }
+  const winners = RULES[tape.type].winners(game);
+  if (!winners) throw new PlayError("O'yin tugamagan");
+  const key = `run:${run}`;
+  const at = id ? await prisma.gameRoom.findUnique({ where: { id } }) : null;
+  if (at && stateOf(at).seen?.includes(key)) return { points: stateOf(at).award?.[me.uid] ?? 0, room: at.status === "closed" ? null : view(at, me.uid) };
+  if (at && at.type === tape.type && at.groupId === BigInt(me.gid) && at.status !== "closed") {
+    let sat = false;
+    const r = await mutate(id, (st, room) => {
+      sat = room.status !== "playing" && people(st.seats).every((s) => s.id === me.uid);
+      if (!sat || !firstTime(st, key)) return false;
+      st.seats = game.seats.map(({ id, name, bot, level }) => ({ id, name, ...(bot ? { bot, level } : {}) }));
+      st.option = tape.option ?? st.option;
+      st.round++;
+      st.game = game;
+      return { status: "playing" }; // it is over already, so `mutate` settles it
+    }, me).catch((e) => {
+      if (e instanceof PlayError) return null; // closed at this very moment: the result still counts
+      throw e;
+    });
+    if (sat && r) return { points: stateOf(r).award?.[me.uid] ?? 0, room: view(r, me.uid) };
+  }
+  const uid = BigInt(me.uid);
+  const gid = BigInt(me.gid);
+  const won = winners.includes(me.uid);
+  const points = Math.min(roomPoints(tape.type, won, !winners.length, game.seats.length, 1), await soloLeft(gid, uid));
+  const rival = rivals(game.seats, winners)[me.uid] ?? null;
+  const saved = await prisma.gameResult.createMany({ data: { groupId: gid, userId: uid, game: tape.type, points, won, solo: true, rival, runKey: `s:${run}` }, skipDuplicates: true });
+  if (saved.count && rival !== null) tellRival(gid, uid, tape.type, rival, run);
+  return { points, room: null };
 }
 
 /** A typed question to a suspect. The answer is waited for outside `mutate`, which may run its step more than once. */

@@ -3,7 +3,7 @@
  * the first card is always a number (2022 rule), no stacking, one card is drawn and may be played at once,
  * a Wild Draw Four can be challenged, forgetting "UNO" costs 2 cards if someone catches it before the next player acts.
  */
-import { type Rules, type Seat, RuleError, isAuto, shuffle } from "./types";
+import { type Rules, type Seat, RuleError, isAuto, rand, shuffle } from "./types";
 
 export type Color = "r" | "y" | "g" | "b";
 export const COLORS: Color[] = ["r", "y", "g", "b"];
@@ -89,7 +89,7 @@ function give(s: UnoState, id: string, count: number) {
 function setTurn(s: UnoState, index: number, now: number) {
   s.turn = index;
   s.drawn = null;
-  s.deadline = now + (isAuto(cur(s)) ? BOT_MS + Math.random() * 900 : TURN_MS);
+  s.deadline = now + (isAuto(cur(s)) ? BOT_MS + rand() * 900 : TURN_MS);
 }
 
 function play(s: UnoState, card: Card, color: Color | undefined, now: number) {
@@ -162,9 +162,9 @@ function bestColor(hand: Card[]): Color {
 function autoMove(s: UnoState, now: number) {
   const me = cur(s);
   const hand = s.hands[me.id];
-  if (s.uno && !s.uno.said && s.uno.id !== me.id && me.bot && Math.random() < 0.4) catchUno(s, me.id);
+  if (s.uno && !s.uno.said && s.uno.id !== me.id && me.bot && rand() < 0.4) catchUno(s, me.id);
   if (s.uno?.id !== me.id) s.uno = null;
-  if (s.four) return settleFour(s, !!me.bot && Math.random() < 0.15, now);
+  if (s.four) return settleFour(s, !!me.bot && rand() < 0.15, now);
   const options = s.drawn ? [s.drawn] : hand.filter((c) => canPlay(c, top(s), s.color));
   // honest computer: Wild Draw Four only when it is legal
   const legal = options.filter((c) => c !== "F" || !hand.some((h) => h[0] === s.color));
@@ -175,9 +175,10 @@ function autoMove(s: UnoState, now: number) {
     return autoMove(s, now);
   }
   const danger = s.hands[s.seats[at(s, 1)].id].length <= 2;
-  const rank = (c: Card) => (isWild(c) ? (danger ? 3 : -2) : /[SRD]/.test(c[1]) ? (danger ? 4 : 1) : 0) + (c[0] === s.color ? 0.5 : 0) + Math.random();
-  const card = legal.sort((a, b) => rank(b) - rank(a))[0];
-  if (hand.length === 2 && (!me.bot || Math.random() < 0.85)) s.early = me.id;
+  const rank = (c: Card) => (isWild(c) ? (danger ? 3 : -2) : /[SRD]/.test(c[1]) ? (danger ? 4 : 1) : 0) + (c[0] === s.color ? 0.5 : 0) + rand();
+  // ranked once each: a sort may compare in any order, and a replayed game must roll the same dice
+  const card = legal.map((c) => ({ c, r: rank(c) })).reduce((a, b) => (b.r > a.r ? b : a)).c;
+  if (hand.length === 2 && (!me.bot || rand() < 0.85)) s.early = me.id;
   play(s, card, bestColor(hand.filter((c) => c !== card)), now);
 }
 
@@ -201,7 +202,7 @@ export const uno: Rules<UnoState> = {
     const s: UnoState = {
       seats, hands, deck, pile: [card], color: card[0] as Color, dir: 1, turn: 0, drawn: null, four: null, uno: null, early: null, events: [], seq: 0, winner: null, points: 0, deadline: 0,
     };
-    setTurn(s, Math.floor(Math.random() * seats.length), now);
+    setTurn(s, Math.floor(rand() * seats.length), now);
     return s;
   },
   act(s, uid, a, now) {

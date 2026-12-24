@@ -1,11 +1,15 @@
 "use client";
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { ApiError, OFFLINE, api, insist, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";
 import { Art, BoardArt } from "./Art";
+import { flush } from "./outbox";
+import { isStale, keepApp } from "./keep";
+import { savedGame, type Fresh } from "./saved";
 import { Icon } from "./icons";
 import { applyTheme, haptic, initData, paintChrome, tgApp, themeColor } from "./tg";
+import type { RoomGame } from "@/modules/arcade/rules/types";
 import type { Mode } from "@/modules/arcade/rules/xo";
 import type { ZkBrief, ZkView } from "@/modules/zakovat/view";
 import { Back, Button, NIGHT, Notice, Plate, Toaster, attempt, toast, useTint } from "./ui";
@@ -18,19 +22,33 @@ const loadXo = () => import("./Xo");
 const loadDetective = () => import("./Detective");
 const loadEscape = () => import("./Escape");
 const loadZakovat = () => import("./Zakovat");
-const Room = dynamic(() => loadRoom().then((m) => m.Room), { ssr: false });
-const Jump = dynamic(() => loadJump().then((m) => m.JumpSolo), { ssr: false });
-const Pong = dynamic(() => loadPong().then((m) => m.Pong), { ssr: false });
-const CheckersAi = dynamic(() => loadCheckers().then((m) => m.CheckersAi), { ssr: false });
-const XoMenu = dynamic(() => loadXo().then((m) => m.XoMenu), { ssr: false });
-const XoAi = dynamic(() => loadXo().then((m) => m.XoAi), { ssr: false });
-const DetectiveMenu = dynamic(() => loadDetective().then((m) => m.DetectiveMenu), { ssr: false });
-const EscapeMenu = dynamic(() => loadEscape().then((m) => m.EscapeMenu), { ssr: false });
-const Zakovat = dynamic(() => loadZakovat().then((m) => m.Zakovat), { ssr: false });
+const files: (() => Promise<unknown>)[] = [];
+/** A screen in its own file. Once that file is here it is drawn at once; `dynamic` alone would still show an empty screen for a moment. */
+function late<M, P extends object>(load: () => Promise<M>, pick: (m: M) => ComponentType<P>): ComponentType<P> {
+  let here: ComponentType<P> | null = null;
+  const take = () => load().then((m) => (here = pick(m)));
+  const Waits = dynamic(take, { ssr: false }) as ComponentType<P>;
+  files.push(take);
+  return function Late(props: P) {
+    const [Now] = useState(() => here ?? Waits);
+    return <Now {...props} />;
+  };
+}
+const Room = late(loadRoom, (m) => m.Room);
+const XoMenu = late(loadXo, (m) => m.XoMenu);
+const XoAi = late(loadXo, (m) => m.XoAi);
+const CheckersAi = late(loadCheckers, (m) => m.CheckersAi);
+const Jump = late(loadJump, (m) => m.JumpSolo);
+const Pong = late(loadPong, (m) => m.Pong);
+/** So many of them are games that run on the phone; the rest need the server anyway and come after. */
+const PHONE = files.length;
+const DetectiveMenu = late(loadDetective, (m) => m.DetectiveMenu);
+const EscapeMenu = late(loadEscape, (m) => m.EscapeMenu);
+const Zakovat = late(loadZakovat, (m) => m.Zakovat);
 /** The real Zakovat: the server keeps the questions, the clock and the answers. */
 const zakovatSource = { load: () => api<ZkView>("zk"), spin: () => api<ZkView>("zk_spin"), answer: (choice: number) => api<ZkView>("zk_answer", { choice }) };
 
-type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai" } | { at: "xo" } | { at: "xo_ai"; mode: Mode } | { at: "zakovat" } | { at: "detective" } | { at: "escape" } | { at: "imperiya" };
+type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string | null; fresh?: Fresh } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai" } | { at: "xo" } | { at: "xo_ai"; mode: Mode } | { at: "zakovat" } | { at: "detective" } | { at: "escape" } | { at: "imperiya" };
 export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", imperiya: "IMPERIYA" };
 
 export function App() {
@@ -46,6 +64,7 @@ export function App() {
       const got = await signIn(group);
       fresh.current = !got.room && !got.toZakovat;
       setS(got);
+      void flush(); // results that were waiting for a connection
       if (got.room) setScreen({ at: "room", id: got.room });
       else if (got.toZakovat) setScreen({ at: "zakovat" });
     } catch (e) {
@@ -69,9 +88,26 @@ export function App() {
     };
     hello();
     // fetch the games while the person looks at the menu
-    const id = setTimeout(() => void Promise.all([loadRoom(), loadJump(), loadPong(), loadCheckers(), loadXo()]).catch(() => undefined), 600);
+    const id = setTimeout(async () => {
+      await Promise.all(files.slice(0, PHONE).map((f) => f())).catch(() => undefined);
+      await Promise.all(files.slice(PHONE).map((f) => f())).catch(() => undefined);
+      void keepApp(() => renew.current()); // then the app itself and the pictures stay on the phone
+    }, 300);
     return () => clearTimeout(id);
   }, [enter]);
+
+  // the connection is back: go on by itself
+  const cut = !!problem?.offline;
+  useEffect(() => {
+    if (!cut) return;
+    const again = () => void enter();
+    const id = setTimeout(again, 5000);
+    addEventListener("online", again);
+    return () => {
+      clearTimeout(id);
+      removeEventListener("online", again);
+    };
+  }, [cut, problem, enter]);
 
   const menu = screen.at === "home" || screen.at === "board";
   useEffect(() => {
@@ -81,6 +117,14 @@ export function App() {
   useEffect(() => {
     if (s?.token) keepHome(s); // next time the menu opens with these numbers
   }, [s]);
+
+  /** A newer version has come to the phone: the menu opens again with it, a game is never interrupted. */
+  const renew = useRef<() => void>(() => undefined);
+  const idle = screen.at === "home";
+  renew.current = () => {
+    if (idle && isStale()) location.reload();
+  };
+  useEffect(() => renew.current(), [idle]);
 
   const goHome = useCallback(() => setScreen({ at: "home" }), []);
   const token = s?.token;
@@ -103,12 +147,13 @@ export function App() {
   }, [screen.at, token]);
 
   const open = async (type: string, option?: string, rival?: boolean) => {
+    if (type !== "detective" && type !== "escape") return setScreen({ at: "room", id: null, fresh: { type: type as RoomGame, option, rival } }); // on screen at once, see table.ts
     await attempt(insist<RoomView>("create", { type, option, rival }).then((r) => setScreen({ at: "room", id: r.id })));
   };
 
   return (
     <div className="app">
-      {screen.at === "room" && <Room id={screen.id} onExit={goHome} />}
+      {screen.at === "room" && <Room key={screen.id ?? screen.fresh?.type} id={screen.id} fresh={screen.fresh ?? null} onExit={goHome} />}
       {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel", undefined, true)} best={s?.stats.best.jump ?? 0} />}
       {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
       {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={() => setScreen({ at: "checkers_ai" })} />}
@@ -126,7 +171,7 @@ export function App() {
             <Button onClick={() => enter()}>Qayta urinish</Button>
           </Notice>
         ) : (
-          <Home s={s} problem={problem?.text ?? ""} onGroup={enter} go={setScreen} open={open} />
+          <Home s={s} problem={problem} shown={screen.at === "home"} onGroup={enter} go={setScreen} open={open} />
         )}
       </div>
       {menu && (
@@ -147,10 +192,11 @@ export function App() {
   );
 }
 
-function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: string; onGroup: (g?: string) => Promise<void>; go: (x: Screen) => void; open: (type: string) => Promise<void> }) {
+function Home({ s, problem, shown, onGroup, go, open }: { s: Session | null; problem: { text: string; offline: boolean } | null; shown: boolean; onGroup: (g?: string) => Promise<void>; go: (x: Screen) => void; open: (type: string) => Promise<void> }) {
   const best = s?.stats.best ?? {};
-  const locked = !!problem;
-  const table = (type: string) => (locked ? () => toast(problem) : () => open(type));
+  const locked = !!problem && !problem.offline; // without a connection the games against the computer still run
+  const table = (type: string) => (locked ? () => toast(problem.text) : () => open(type));
+  const left = useMemo(() => (shown && s ? savedGame() : null), [shown, s]);
   const tiles: GameTile[] = [
     { id: "uno", sub: "2-8 kishi", run: table("uno") },
     { id: "detective", sub: "4 ta ish, 2-5 kishi", run: () => go({ at: "detective" }) },
@@ -183,12 +229,18 @@ function Home({ s, problem, onGroup, go, open }: { s: Session | null; problem: s
       </header>
       {problem && (
         <div className="strip">
-          <p>{problem}</p>
+          <p>{problem.offline ? "Internet yo'q. Bot bilan o'yinlar ishlayveradi." : problem.text}</p>
           <button className="go" onClick={() => void onGroup()}>Qayta urinish</button>
         </div>
       )}
       {s?.zakovat && <ZakovatStrip z={s.zakovat} onOpen={() => go({ at: "zakovat" })} />}
-      {s?.rooms.map((r) => <OpenRoom key={r.id} r={r} mine={r.players.some((p) => p.id === s.me.id)} onOpen={() => go({ at: "room", id: r.id })} />)}
+      {left && (
+        <div className="strip">
+          <p><b>{NAMES[left.tape.type]}</b>Bot bilan o'yiningiz to'xtab turibdi</p>
+          <button className="go" onClick={() => (haptic.tap(), go({ at: "room", id: left.room, fresh: { type: left.tape.type, option: left.tape.option, resume: true } }))}>Davom</button>
+        </div>
+      )}
+      {s?.rooms.filter((r) => r.id !== left?.room).map((r) => <OpenRoom key={r.id} r={r} mine={r.players.some((p) => p.id === s.me.id)} onOpen={() => go({ at: "room", id: r.id })} />)}
       <div className="tiles">{tiles.map((t) => <Tile key={t.id} {...t} />)}</div>
     </main>
   );

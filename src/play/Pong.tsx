@@ -2,6 +2,7 @@ import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { GOAL, ballAt, flightTime, isOver, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { api, soloLevel } from "./api";
+import { deliver } from "./outbox";
 import { Rackets } from "./Art";
 import { haptic } from "./tg";
 import { Back, Button, Finale, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
@@ -161,9 +162,10 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     if (isOver(s.mine, s.his)) {
       s.over = true;
       setPhase("over");
-      setEnd({ won: s.mine > s.his, rally: s.best });
-      api<{ points: number; best: number; record: boolean }>("solo", { game: "pong", run: newRunId(), data: { mine: s.mine, his: s.his, rally: s.best, ms: Date.now() - s.began } }).then(
-        (r) => setEnd({ won: s.mine > s.his, rally: s.best, ...r }),
+      const mine = { won: s.mine > s.his, rally: s.best };
+      setEnd(mine);
+      deliver<{ points: number; best: number; record: boolean }>("solo", newRunId(), { game: "pong", data: { mine: s.mine, his: s.his, rally: s.best, ms: Date.now() - s.began } }).then(
+        (r) => setEnd((x) => (x === mine ? { ...mine, ...r } : x)), // it may come during the next game
         (e) => toast((e as Error).message),
       );
     }

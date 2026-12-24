@@ -1,7 +1,8 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MODES, chooseCell, free, lineOf, marks, result, type Mode, type XoState } from "@/modules/arcade/rules/xo";
-import { api, me, soloLevel } from "./api";
+import { me, soloLevel } from "./api";
+import { deliver } from "./outbox";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
 import { Back, Button, Finale, Seconds, attempt, newRunId, toast, useTint } from "./ui";
@@ -131,11 +132,12 @@ export function XoAi({ mode, onExit }: { mode: Mode; onExit: () => void }) {
     if (done === null) return;
     haptic.end(done === mine ? "success" : "warning");
     if (done >= 0) setScore(([a, b]) => (done === mine ? [a + 1, b] : [a, b + 1]));
-    run.current = newRunId();
-    api<{ points: number }>("solo", { game: "xo_ai", run: run.current, data: { mode, side: mine, moves } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
+    const id = (run.current = newRunId());
+    deliver<{ points: number }>("solo", id, { game: "xo_ai", data: { mode, side: mine, moves } }).then((r) => run.current === id && setGain(r.points), (e) => toast((e as Error).message));
     // a finished game is sent once
   }, [done]);
   const again = () => {
+    run.current = "";
     setGain(0);
     setLevel(soloLevel("xo_ai"));
     setMine(1 - mine);

@@ -3,7 +3,7 @@
  * a man that reaches the last row in the middle of a capture goes on as a king, captured pieces leave the board only
  * after the whole move. Draw: 15 moves each with kings only and no capture, or the same position three times.
  */
-import { type Rules, type Seat, RuleError, isAuto } from "./types";
+import { type Rules, type Seat, RuleError, isAuto, rand } from "./types";
 
 /** 64 cells, row by row from the top; 1/2 white man/king (bottom, moves up), -1/-2 black. */
 export type Board = number[];
@@ -171,16 +171,16 @@ export function chooseMove(b: Board, side: Side, level: number): Move {
   const { depth, slip, ms } = LEVELS[level] ?? LEVELS[1];
   const moves = legalMoves(b, side);
   if (moves.length === 1) return moves[0];
-  if (Math.random() < slip) return moves[Math.floor(Math.random() * moves.length)];
+  if (rand() < slip) return moves[Math.floor(rand() * moves.length)];
   const until = Date.now() + ms;
-  let order = moves.map((m) => ({ m, v: Math.random() }));
+  let order = moves.map((m) => ({ m, v: rand() }));
   try {
     for (let d = 1; d <= depth; d++) {
       const scored: typeof order = [];
       let alpha = -Infinity;
       for (const { m } of order) {
         const v = -search(applyMove(b, m), -side as Side, d - 1, -Infinity, -alpha + 1, until);
-        scored.push({ m, v: v + Math.random() * 0.5 });
+        scored.push({ m, v: v + rand() * 0.5 });
         if (v > alpha) alpha = v;
       }
       order = scored.sort((x, y) => y.v - x.v);
@@ -210,7 +210,7 @@ function finish(s: CheckersState, winner: string | null, why: CheckersState["why
 
 const BOT_MS = 1_000;
 const mover = (s: CheckersState) => s.seats[s.side === 1 ? 0 : 1];
-const turnMs = (s: CheckersState) => (mover(s).bot ? BOT_MS + Math.random() * 1_000 : MOVE_MS);
+const turnMs = (s: CheckersState) => (mover(s).bot ? BOT_MS + rand() * 1_000 : MOVE_MS);
 
 function play(s: CheckersState, m: Move, now: number) {
   Object.assign(s, advance(s, m));
@@ -225,7 +225,7 @@ export const checkers: Rules<CheckersState> = {
   max: 2,
   bots: true,
   start(seats, now) {
-    const s: CheckersState = { ...newPosition(), seats: Math.random() < 0.5 ? seats : [...seats].reverse(), last: null, winner: null, over: false, why: "", deadline: 0 };
+    const s: CheckersState = { ...newPosition(), seats: rand() < 0.5 ? seats : [...seats].reverse(), last: null, winner: null, over: false, why: "", deadline: 0 };
     s.deadline = now + turnMs(s);
     return s;
   },

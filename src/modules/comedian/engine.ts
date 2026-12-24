@@ -19,6 +19,7 @@ import { SULK_MIN, endSulk, isSulking, nextOf, startSulk } from "../rival/rival"
 import { botInfo, sendHtml, typing } from "../telegram/api";
 import { kvGet, kvSet, kvSetNx } from "../../lib/kv";
 import { slipsIn } from "../../lib/uzbek";
+import { wantsAnswer } from "./heed";
 import { judgeAbuse, offenceNote, recordOffence } from "../moderation/abuse";
 
 async function logInteraction(
@@ -73,8 +74,10 @@ const FALLBACKS = [
 ];
 
 /** Answer a message addressed to the bot: only that message, in one random feeling. Jokes, roasts and clips have their own paths. */
-export async function handleReply(groupId: bigint, tgMessageId: number) {
+/** `called`: the bot was named; a bare reply to its message is answered only when it is meant for the bot. */
+export async function handleReply(groupId: bigint, tgMessageId: number, called = true) {
   if (!aiAvailable()) {
+    if (!called) return;
     await sendHtml(groupId, escapeHtml(FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)]), { replyTo: tgMessageId });
     return;
   }
@@ -92,6 +95,13 @@ export async function handleReply(groupId: bigint, tgMessageId: number) {
   const verdict = trigger.userId ? judgeAbuse(spoken) : Promise.resolve(false);
   let noted: Promise<string> | null = null;
   const note = () => (noted ??= verdict.then(async (bad) => (bad && trigger.userId ? offenceNote(await recordOffence(trigger.userId), author) : "")).catch(() => ""));
+  if (!called && replied?.fromBot && !["insult", "sad", "complaint"].includes(kind)) {
+    const earlier = formatTranscript(ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId).slice(-6));
+    if (!(await wantsAnswer({ text: spoken, botLine: replied.text ?? "", author, earlier }))) {
+      if (await note()) await sendHtml(groupId, (await note()).trim(), { replyTo: tgMessageId }); // a warning for swearing is still due
+      return logInteraction(groupId, "reply_skipped", null, null);
+    }
+  }
   if (sulking) {
     // it has walked out: only a kind word or a sad person brings it back early
     if (kind !== "sad" && treatment(spoken) !== "praise") {

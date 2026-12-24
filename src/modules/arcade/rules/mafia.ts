@@ -4,7 +4,7 @@
  * twice in a row, the detective learns only mafia / not mafia, roles are revealed on death,
  * a tie or a majority of abstentions eliminates nobody, mafia win on parity.
  */
-import { type Rules, type Seat, RuleError, isAuto, pickOne, shuffle } from "./types";
+import { type Rules, type Seat, RuleError, isAuto, pickOne, rand, shuffle } from "./types";
 
 export type Role = "mafia" | "doctor" | "detective" | "citizen";
 export type Phase = "night" | "day" | "vote" | "verdict" | "end";
@@ -165,7 +165,7 @@ function botStep(s: MafiaState, now: number) {
     }
   } else if (s.phase === "day") {
     const quiet = bots.filter((p) => p.bot && !s.chat.some((c) => c.who === p.id && c.n > s.seq - 8));
-    if (quiet.length && Math.random() < 0.5) {
+    if (quiet.length && rand() < 0.5) {
       const b = pickOne(quiet);
       const found = s.checks.find((c) => c.by === b.id && c.mafia && !s.dead.includes(c.id));
       const others = alive(s).filter((p) => p.id !== b.id && !(isMafia(s, b.id) && isMafia(s, p.id)));
@@ -179,10 +179,10 @@ function botStep(s: MafiaState, now: number) {
       const known = s.checks.find((c) => c.by === b.id && c.mafia && targets.includes(c.id));
       const claimed = targets.find((t) => s.chat.some((c) => c.who && c.n > s.seq - 25 && c.text === `men detektivman, ${nameOf(s, t)} mafiya`));
       const crowd = Object.values(s.picks).filter((t) => targets.includes(t));
-      s.picks[b.id] = known?.id ?? (claimed && Math.random() < 0.8 ? claimed : crowd.length && Math.random() < 0.25 ? pickOne(crowd) : (pickOne(targets) ?? ""));
+      s.picks[b.id] = known?.id ?? (claimed && rand() < 0.8 ? claimed : crowd.length && rand() < 0.25 ? pickOne(crowd) : (pickOne(targets) ?? ""));
     }
   }
-  plan(s, now + (s.phase === "day" ? 6_000 : 1_200) + Math.random() * 1_500);
+  plan(s, now + (s.phase === "day" ? 6_000 : 1_200) + rand() * 1_500);
   maybeFinish(s, now);
 }
 

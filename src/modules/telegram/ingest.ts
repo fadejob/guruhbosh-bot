@@ -15,7 +15,7 @@ import { onMessageXp } from "../scoring/xp";
 import { gameOnMessage } from "../games/engine";
 import { SUMMARIZE_EVERY } from "../context/memory";
 import { isVideoRequest } from "../videos/search";
-import { callsOthers, countsSelf, duelRequest, isJokeRequest, namedMember, namedMembers, onlyAsks, planGame, wantsMore } from "../comedian/intents";
+import { againRequest, callsOthers, countsSelf, duelRequest, gameIn, isJokeRequest, namedMember, namedMembers, onlyAsks, planGame, wantsMore } from "../comedian/intents";
 import { isJoke, retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
@@ -263,10 +263,46 @@ async function jokeAsked(groupId: bigint, m: TgMessage, text: string, sure = fal
   return true;
 }
 
+const TEAM = new Set(["uno", "trail", "mafia", "detective", "escape"]);
+const TOPIC_MS = 2 * 3_600_000;
+/** The game people are on right now: under whose message they write, what was said last, or what was played last. `pair` = who played it against each other. */
+async function talkedGame(groupId: bigint, askedBy: bigint, m: TgMessage): Promise<{ game: string; pair: bigint[]; here: boolean } | null> {
+  const over = m.reply_to_message;
+  const since = new Date(Date.now() - TOPIC_MS);
+  const [under, said, played] = await Promise.all([
+    over ? prisma.gameRoom.findFirst({ where: { groupId, inviteMsgId: over.message_id }, select: { type: true, state: true } }) : null,
+    prisma.message.findMany({ where: { groupId, tgMessageId: { lt: m.message_id }, createdAt: { gte: new Date(Date.now() - 30 * 60_000) } }, orderBy: { tgMessageId: "desc" }, take: 10, select: { text: true } }),
+    prisma.gameRoom.findFirst({ where: { groupId, updatedAt: { gte: since }, status: { not: "waiting" } }, orderBy: { updatedAt: "desc" }, select: { type: true, state: true } }),
+  ]);
+  const people = (r: { state: unknown } | null) => {
+    const st = r?.state as { pair?: { id: string }[]; seats?: { id: string; bot?: boolean }[]; game?: { seats?: { id: string; bot?: boolean }[] } } | undefined;
+    const ids = (st?.pair ?? st?.game?.seats ?? st?.seats ?? []).map((s) => s.id).filter((id) => /^\d+$/.test(id)).map(BigInt);
+    return ids.length === 2 && ids.includes(askedBy) ? ids : []; // somebody else's duel is not repeated by a passer-by
+  };
+  const pairOf = (game: string) => people([under, played].find((r) => r?.type === game) ?? null);
+  const above = under?.type ?? (over && gameIn(over.text ?? over.caption ?? ""));
+  if (above) return { game: above, pair: pairOf(above), here: true };
+  for (const x of said) {
+    const game = gameIn(x.text ?? "");
+    if (game) return { game, pair: pairOf(game), here: false };
+  }
+  return played ? { game: played.type, pair: people(played), here: false } : null;
+}
+
 /** "Zarda, uno och", "Aziz bilan Bobur duel qilsin", "Aziz, shashka o'ynaymizmi": open exactly that game; false = an ordinary message. */
 async function gameAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: string, direct: boolean): Promise<boolean> {
-  const wish = duelRequest(text);
-  if (!wish || (!direct && !callsOthers(text, wish))) return false;
+  let wish = duelRequest(text);
+  let before: bigint[] = [];
+  const again = againRequest(text);
+  if (again && (again.open || !wish?.game)) {
+    // "yana", "revansh", "ochib tashla": which game is meant is clear from the talk
+    const topic = await talkedGame(groupId, askedBy, m);
+    const game = again.game ?? topic?.game;
+    if (game && (again.sure || direct || topic?.here)) {
+      wish = { game, open: again.open || !!wish?.open || TEAM.has(game), we: true };
+      if (topic?.game === game) before = topic.pair.filter((id) => id !== askedBy);
+    } else if (!direct || !wish) return false;
+  } else if (!wish || (!direct && !callsOthers(text, wish))) return false;
   const settings = await getSettings(groupId);
   if (!settings.gamesEnabled || (!direct && !awake(settings))) return false;
   const people = await teasable(groupId);
@@ -274,8 +310,9 @@ async function gameAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: s
   const named = [...new Set([...people.filter((p) => tagged.has(p.id)), ...namedMembers(text, people)].map((p) => p.id))];
   const from = m.reply_to_message?.from;
   if (!named.length && !wish.open && from && !from.is_bot && people.some((p) => p.id === BigInt(from.id))) named.push(BigInt(from.id)); // whoever wants to be left alone is not called
+  if (!named.length && !wish.open) named.push(...before.filter((id) => people.some((p) => p.id === id)));
   // among themselves people may talk about games all evening: a few tables an hour are enough then
-  if (!(await rateLimit(`rival:ask:${groupId}:${askedBy}${direct ? "" : ":others"}`, direct ? 20 : 4, 3600))) return false;
+  if (!(await rateLimit(`rival:ask:${groupId}:${askedBy}${direct ? "" : ":others"}`, direct ? 20 : again ? 10 : 4, 3600))) return false;
   const plan = planGame(wish, { askedBy, named, self: countsSelf(text), direct });
   const base = { groupId: groupId.toString(), replyTo: m.message_id };
   const job: AiJob =

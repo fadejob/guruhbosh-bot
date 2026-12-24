@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MAX_HOLD, Run, SPEED, isOn, type Landing, type Tile } from "@/modules/arcade/rules/jump";
 import { api, clockSkew, me } from "./api";
+import { deliver } from "./outbox";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
 import { Back, Button, NIGHT, Plate, Seconds, attempt, layer, newRunId, sprite, toast, useCanvas, useTint } from "./ui";
@@ -454,15 +455,15 @@ export function JumpSolo({ onExit, onDuel, best }: { onExit: () => void; onDuel:
   useTint(NIGHT);
   const [seed, setSeed] = useState(newSeed);
   const [score, setScore] = useState(0);
-  const [over, setOver] = useState<{ score: number; before: number; points?: number; record?: boolean } | null>(null);
+  const [over, setOver] = useState<{ run: Run; score: number; before: number; points?: number; record?: boolean } | null>(null);
   const [top, setTop] = useState(best);
   useEffect(() => setTop((t) => Math.max(t, best)), [best]);
   const end = (run: Run) => {
     const before = top;
-    setOver({ score: run.score, before });
-    api<{ points: number; best: number; record: boolean }>("solo", { game: "jump", run: newRunId(), data: { seed, holds: run.holds } }).then(
+    setOver({ run, score: run.score, before });
+    deliver<{ points: number; best: number; record: boolean }>("solo", newRunId(), { game: "jump", data: { seed, holds: run.holds } }).then(
       (r) => {
-        setOver({ score: run.score, before, points: r.points, record: r.record && run.score > 0 });
+        setOver((o) => (o?.run === run ? { ...o, points: r.points, record: r.record && run.score > 0 } : o)); // it may come during the next game
         setTop(r.best);
         if (r.record && run.score > 0) haptic.end("success");
       },

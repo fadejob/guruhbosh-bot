@@ -4,7 +4,7 @@ import { captureError, logger, prisma } from "@/lib/infra";
 import { rateLimit } from "@/lib/kv";
 import { PlayError, openSession, readToken, startGroup, type Me } from "@/modules/arcade/auth";
 import { liveConfig } from "@/modules/arcade/live";
-import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, questionSuspect, roomByCode, roomUrl, talkToOrion, waitRoom } from "@/modules/arcade/rooms";
+import { RuleError, actRoom, createRoom, joinRoom, leaveRoom, openRooms, playedAlone, questionSuspect, roomByCode, roomUrl, talkToOrion, waitRoom } from "@/modules/arcade/rooms";
 import { GAMES, board, myStats, saveSolo, soloLevels } from "@/modules/arcade/scores";
 import { escapeHtml } from "@/modules/mentions/mentions";
 import { botInfo, tg } from "@/modules/telegram/api";
@@ -100,7 +100,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ op: string }> 
         await leaveRoom(me, id);
         return NextResponse.json({ ok: true });
       case "act":
-        return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>));
+        return NextResponse.json(await actRoom(me, id, (b.action ?? {}) as Record<string, unknown>, b.key ? String(b.key).slice(0, 24) : undefined));
+      case "played":
+        return NextResponse.json(await playedAlone(me, id, String(b.run), b.tape));
       case "question":
         return NextResponse.json(await questionSuspect(me, id, { who: String(b.who), text: typeof b.text === "string" ? b.text : "", show: b.show ? String(b.show) : undefined }));
       case "orion":

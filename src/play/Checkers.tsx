@@ -1,10 +1,12 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { advance, chooseMove, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
-import { api, me, myName, soloLevel } from "./api";
+import { advance, legalMoves, newPosition, outcome, type Board, type Move, type Position, type Side } from "@/modules/arcade/rules/checkers";
+import { me, myName, soloLevel } from "./api";
 import { BoardArt, Crest, Disc, Hourglass } from "./Art";
+import { deliver } from "./outbox";
 import type { TableProps } from "./Room";
 import { haptic } from "./tg";
+import { makeThinker } from "./thinker";
 import { Back, Button, Finale, NIGHT, Plate, Seconds, attempt, newRunId, toast, useTint } from "./ui";
 
 const HOP = 230; // ms for one square-to-square leap
@@ -205,52 +207,19 @@ export function CheckersRoom({ room, act, exit, watching }: TableProps) {
   );
 }
 
-/** Thinking runs on another thread; a browser without workers thinks here instead. */
-function useThinker() {
-  const worker = useRef<Worker | null>(null);
-  const jobs = useRef(new Map<number, { side: Side; board: Board; level: number; done: (m: Move) => void }>());
-  const next = useRef(0);
-  useEffect(() => {
-    const waiting = jobs.current;
-    const here = () => {
-      worker.current = null;
-      for (const [id, j] of waiting) {
-        waiting.delete(id);
-        j.done(chooseMove(j.board.slice(), j.side, j.level));
-      }
-    };
-    try {
-      const w = new Worker(new URL("./checkers.worker.ts", import.meta.url));
-      w.onmessage = (e: MessageEvent<{ id: number; move: Move }>) => {
-        waiting.get(e.data.id)?.done(e.data.move);
-        waiting.delete(e.data.id);
-      };
-      w.onerror = here;
-      worker.current = w;
-    } catch {
-      worker.current = null;
-    }
-    return () => {
-      waiting.clear();
-      worker.current?.terminate();
-      worker.current = null;
-    };
-  }, []);
-  return useRef((board: Board, side: Side, level: number, done: (m: Move) => void) => {
-    const id = ++next.current;
-    if (!worker.current) return void setTimeout(() => done(chooseMove(board.slice(), side, level)), 0);
-    jobs.current.set(id, { board, side, level, done });
-    worker.current.postMessage({ id, board, side, level });
-  }).current;
-}
-
 export function CheckersAi({ onExit }: { onExit: () => void }) {
   const fresh = () => ({ pos: newPosition(), last: null as Move | null, mySide: (Math.random() < 0.5 ? 1 : -1) as Side, run: newRunId(), level: soloLevel("checkers_ai") });
   useTint(NIGHT);
   const [g, setG] = useState(fresh);
   const log = useRef<number[][]>([]);
   const [gain, setGain] = useState<number | null>(null);
-  const think = useThinker();
+  const run = useRef("");
+  run.current = g.run; // an answer that comes late must not touch the next game
+  const thinker = useRef<ReturnType<typeof makeThinker> | null>(null);
+  useEffect(() => {
+    const t = (thinker.current = makeThinker());
+    return () => t.stop();
+  }, []);
   const result = useMemo(() => outcome(g.pos), [g.pos]);
   const myTurn = result === null && g.pos.side === g.mySide;
   const moves = useMemo(() => (myTurn ? legalMoves(g.pos.board.slice(), g.pos.side) : []), [myTurn, g.pos]);
@@ -263,7 +232,7 @@ export function CheckersAi({ onExit }: { onExit: () => void }) {
     let live = true;
     const began = Date.now();
     let timer = 0;
-    think(g.pos.board, g.pos.side, g.level, (m) => {
+    thinker.current!.think(g.pos.board, g.pos.side, g.level, (m) => {
       if (!live) return;
       timer = window.setTimeout(() => {
         haptic.hit(m.captured.length ? "medium" : "light");
@@ -274,11 +243,11 @@ export function CheckersAi({ onExit }: { onExit: () => void }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [g, result, think]);
+  }, [g, result]);
   useEffect(() => {
     if (result === null) return;
     haptic.end(result === g.mySide ? "success" : "warning");
-    api<{ points: number }>("solo", { game: "checkers_ai", run: g.run, data: { side: g.mySide, moves: log.current } }).then((r) => setGain(r.points), (e) => toast((e as Error).message));
+    deliver<{ points: number }>("solo", g.run, { game: "checkers_ai", data: { side: g.mySide, moves: log.current } }).then((r) => run.current === g.run && setGain(r.points), (e) => toast((e as Error).message));
   }, [result, g.mySide, g.run]);
   const other = -g.mySide as Side;
   const left = (s: Side) => count(g.pos.board, s);

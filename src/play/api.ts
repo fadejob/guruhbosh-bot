@@ -51,15 +51,34 @@ let ready: Session | null = null;
 /** The table just opened: the answer to "create" already holds all of it, so it is shown without asking the server a second time. */
 let opened: RoomView | null = null;
 
+/** How long an answer may take before the line counts as dead; `wait` holds on for 25 s by design, the others may wait for the AI. */
+const PATIENCE: Record<string, number> = { wait: 40_000, question: 70_000, orion: 70_000 };
 async function call<T>(op: string, body: object, token?: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  signal?.addEventListener("abort", stop);
+  const late = setTimeout(stop, PATIENCE[op] ?? 15_000);
   try {
-    res = await fetch(`/api/play/${op}`, { method: "POST", signal, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    if (signal?.aborted) stop();
+    res = await fetch(`/api/play/${op}`, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   } catch (e) {
+    clearTimeout(late);
+    signal?.removeEventListener("abort", stop);
     if (signal?.aborted) throw e;
     throw new ApiError("Internet yo'q", OFFLINE);
   }
-  const data = await res.json().catch(() => ({ error: "Xatolik, yana urinib ko'ring" }));
+  const data = await res
+    .json()
+    .catch(() => {
+      if (signal?.aborted) throw new DOMException("", "AbortError");
+      if (res.ok) throw new ApiError("Internet yo'q", OFFLINE); // cut off in the middle
+      return { error: "Xatolik, yana urinib ko'ring" };
+    })
+    .finally(() => {
+      clearTimeout(late);
+      signal?.removeEventListener("abort", stop);
+    });
   if (!res.ok) throw new ApiError(data?.error ?? "Xatolik", res.status);
   if (data?.levels) Object.assign(levels, data.levels);
   if (op === "create") opened = data as RoomView;
@@ -81,7 +100,10 @@ export function lastHome(): Session | null {
   try {
     const key = memoryKey();
     const raw = key && localStorage.getItem(key);
-    return raw ? { ...(JSON.parse(raw) as Session), token: "", rooms: [], room: null } : null;
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session & { levels?: Record<string, number> };
+    for (const [game, level] of Object.entries(s.levels ?? {})) levels[game] ??= level;
+    return { ...s, token: "", rooms: [], room: null };
   } catch {
     return null;
   }
@@ -89,7 +111,7 @@ export function lastHome(): Session | null {
 export function keepHome(s: Session) {
   try {
     const key = memoryKey();
-    if (key) localStorage.setItem(key, JSON.stringify({ ...s, token: "", rooms: [], room: null, live: null }));
+    if (key) localStorage.setItem(key, JSON.stringify({ ...s, token: "", rooms: [], room: null, live: null, levels }));
   } catch {
     /* storage is full or blocked */
   }
@@ -103,8 +125,22 @@ export function signIn(group?: string): Promise<Session> {
   });
   return mine;
 }
-export const me = () => ready?.me.id ?? "";
-export const myName = () => ready?.me.name ?? "";
+/** Who is playing, also before the server has answered or without any connection: Telegram has already told the phone. */
+let told: { id: string; name: string } | null = null;
+function person() {
+  if (ready) return ready.me;
+  try {
+    const u = JSON.parse(new URLSearchParams(initData()).get("user") ?? "") as { id: number; first_name: string };
+    told ??= { id: String(u.id), name: u.first_name.slice(0, 24) };
+  } catch {
+    /* opened outside Telegram */
+  }
+  return told;
+}
+export const me = () => person()?.id ?? "";
+export const myName = () => person()?.name ?? "";
+/** The group that is open; without a connection the one from last time. */
+export const gid = () => ready?.gid ?? lastHome()?.gid ?? "";
 export async function api<T>(op: string, body: object = {}, signal?: AbortSignal): Promise<T> {
   const s = await (session ?? signIn());
   return call<T>(op, body, s.token, signal);
@@ -121,7 +157,16 @@ const pause = (ms: number) =>
     const id = setTimeout(done, ms);
     addEventListener("online", done);
   });
-/** Send again what a bad line has lost; only for requests that do no harm when they arrive twice. */
+/** What to add to this phone's clock: the difference from the server's, or the pauses of a game played on the phone. */
+export let clockSkew = 0;
+let serverSkew = 0;
+let own = false;
+export function ownClock(skew: number | null) {
+  own = skew !== null;
+  clockSkew = skew ?? serverSkew;
+}
+
+/** A tap must not be lost on a bad line: it is sent again under the same key, and the server counts it once. */
 export async function insist<T>(op: string, body: object): Promise<T> {
   for (let n = 0; ; n++) {
     try {
@@ -132,16 +177,12 @@ export async function insist<T>(op: string, body: object): Promise<T> {
     }
   }
 }
-/** What the host and the guests set at a table before the game: the second time it changes nothing. */
-const TWICE = new Set(["start", "bots", "setup", "ready"]);
-/** Difference between the server's clock and this phone's. */
-export let clockSkew = 0;
 
 /** Why a table does not answer: the phone's line is cut, or the server was reached and failed. */
 export type Cut = false | "line" | "server";
 
 /** Live view of a table: waits for changes, and shows the answer to your own move at once. */
-export function useRoom(id: string, onGone: (message: string) => void) {
+export function useRoom(id: string | null, onGone: (message: string) => void) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [offline, setOffline] = useState<Cut>(false);
   const version = useRef(0);
@@ -152,16 +193,18 @@ export function useRoom(id: string, onGone: (message: string) => void) {
   const take = useCallback((r: RoomView | null) => {
     if (!r || r.id !== id || r.version <= version.current) return;
     version.current = r.version;
-    clockSkew = r.now - Date.now();
+    serverSkew = r.now - Date.now();
+    if (!own) clockSkew = serverSkew;
     setRoom(r);
   }, [id]);
 
   useEffect(() => {
-    const ctl = new AbortController();
     version.current = 0;
     setRoom(null);
+    if (!id) return;
     if (opened?.id === id) take(opened);
     opened = null;
+    const ctl = new AbortController();
     (async () => {
       let fails = 0;
       while (!ctl.signal.aborted) {
@@ -191,6 +234,6 @@ export function useRoom(id: string, onGone: (message: string) => void) {
     };
   }, [channel, take]);
 
-  const act = useCallback(async (action: object) => take("type" in action && (action.type === "question" || action.type === "orion") ? await api<RoomView>(action.type, { ...action, room: id }) : await ("type" in action && TWICE.has(String(action.type)) ? insist : api)<RoomView>("act", { room: id, action })), [id, take]);
-  return { room, act, offline };
+  const act = useCallback(async (action: object) => take("type" in action && (action.type === "question" || action.type === "orion") ? await api<RoomView>(action.type, { ...action, room: id }) : await insist<RoomView>("act", { room: id, action, key: Math.random().toString(36).slice(2, 12) })), [id, take]);
+  return { room, act, offline, take };
 }

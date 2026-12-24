@@ -38,20 +38,36 @@ export interface Rules<S extends { deadline: number }> {
   score?(s: S, uid: string): number;
 }
 
+/** Every roll, shuffle and choice of the rules comes from here, so a game with a known seed can be played again move by move. */
+let dice: () => number = Math.random;
+export const rand = () => dice();
+/** Run `fn` with these dice; only for code that does not wait for anything. */
+export function withDice<T>(next: () => number, fn: () => T): T {
+  const usual = dice;
+  dice = next;
+  try {
+    return fn();
+  } finally {
+    dice = usual;
+  }
+}
+
 export function shuffle<T>(list: T[]): T[] {
   for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
   }
   return list;
 }
-export const pickOne = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
+export const pickOne = <T,>(list: T[]): T => list[Math.floor(rand() * list.length)];
 export const isAuto = (s: Seat) => !!s.bot || (s.missed ?? 0) >= 2;
 
 /** The group's bot is the first computer player at every table; the others only fill the empty seats. */
 export const BOT_NAME = "Zarda";
 export const BOT_ID = "bot1";
 const BOT_NAMES = ["Botir", "Robiya", "Sherzod", "Gulnoza", "Rustam", "Zulfiya", "Farhod", "Malika", "Ulug'bek", "Nodira", "Temur", "Barno"];
+/** Whether a computer player may carry this name; tables played on a phone name their own. */
+export const isBotName = (id: string, name: string) => /^bot\d{1,2}$/.test(id) && (id === BOT_ID ? name === BOT_NAME : BOT_NAMES.includes(name));
 /** The same seats with exactly `n` computer players (as far as `max` allows). Phone and server get the same answer, so the phone need not wait. */
 export function withBots(seats: Seat[], n: number, max: number): Seat[] {
   const people = seats.filter((s) => !s.bot).length;

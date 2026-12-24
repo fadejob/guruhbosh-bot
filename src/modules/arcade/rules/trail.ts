@@ -3,13 +3,14 @@
  * what differs is the "?" square, where the player chooses.
  */
 import { MAPS, type Kind, type MapId } from "./maps";
-import { type Rules, type Seat, RuleError, isAuto, pickOne, shuffle } from "./types";
+import { type Rules, type Seat, RuleError, isAuto, pickOne, rand, shuffle } from "./types";
 
 export const GOAL = 44;
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 const TURN_MS = 20_000;
 const PICK_MS = 15_000;
 const THINK_MS = 700;
+const FIRST_MS = 1_800; // the computer opens the game: long enough to see the board first
 // how long the phone shows each part of a turn; the server waits that long before the next one
 export const DIE_MS = 650;
 export const HOP_MS = 190;
@@ -147,7 +148,7 @@ function choose(s: TrailState, id: string, now: number) {
   };
   const rival = id[0] === "r" && id !== "rope" ? Number(id.slice(1)) : -1;
   if (id[0] === "c") go(gifts[Number(id[1])], "Sandiq");
-  else if (id === "sail") go(Math.random() < 0.5 ? 6 : -3, "Shamol");
+  else if (id === "sail") go(rand() < 0.5 ? 6 : -3, "Shamol");
   else if (id === "anchor") go(1, "Langar");
   else if (id === "foot") go(2, "Piyoda");
   else if (id === "rope") go(3, "Arqon");
@@ -185,14 +186,15 @@ export const trail: Rules<TrailState> = {
   bots: true,
   options: MAP_IDS,
   start(seats, now, option) {
-    return { seats, map: (option as MapId) ?? MAP_IDS[0], at: seats.map(() => 1), waits: seats.map(() => false), turn: Math.floor(Math.random() * seats.length), extra: 0, pick: null, last: null, over: false, deadline: now + TURN_MS };
+    const turn = Math.floor(rand() * seats.length);
+    return { seats, map: (option as MapId) ?? MAP_IDS[0], at: seats.map(() => 1), waits: seats.map(() => false), turn, extra: 0, pick: null, last: null, over: false, deadline: now + (isAuto(seats[turn]) ? FIRST_MS : TURN_MS) };
   },
   act(s, uid, a, now) {
     if (s.over) throw new RuleError("O'yin tugagan");
     const me = s.seats.findIndex((p) => p.id === uid);
     if (me < 0) throw new RuleError("Siz bu o'yinda emassiz");
     if (me !== s.turn) throw new RuleError("Navbat sizda emas");
-    if (a.type === "roll" && !s.pick) throwDie(s, 1 + Math.floor(Math.random() * 6), now);
+    if (a.type === "roll" && !s.pick) throwDie(s, 1 + Math.floor(rand() * 6), now);
     else if (a.type === "pick" && s.pick) choose(s, String(a.id), now);
     else throw new RuleError("Hozir bunday qilib bo'lmaydi");
     s.seats[me].missed = 0;
@@ -201,7 +203,7 @@ export const trail: Rules<TrailState> = {
     const seat = s.seats[s.turn];
     if (!seat.bot) seat.missed = (seat.missed ?? 0) + 1;
     if (s.pick) choose(s, wish(s), now);
-    else throwDie(s, 1 + Math.floor(Math.random() * 6), now);
+    else throwDie(s, 1 + Math.floor(rand() * 6), now);
   },
   view: (s) => ({
     seats: s.seats.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, away: !p.bot && isAuto(p) })),

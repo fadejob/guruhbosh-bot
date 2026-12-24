@@ -3,7 +3,7 @@ import * as lines from "../src/modules/rival/lines";
 import { accountOf, accountText, gamesText, tallyHtml } from "../src/modules/rival/record";
 import { isNight, pickTarget, verdictHtml } from "../src/modules/rival/rival";
 import { TAILS, roughEnough, roughIn } from "../src/modules/rival/rude";
-import { callsOthers, countsSelf, duelRequest, namedMembers, planGame } from "../src/modules/comedian/intents";
+import { againRequest, callsOthers, countsSelf, duelRequest, namedMembers, planGame } from "../src/modules/comedian/intents";
 import { CONTEST, POLLS } from "../src/modules/polls/bank";
 import { leaders, optionsOf } from "../src/modules/polls/polls";
 import { rivals } from "../src/modules/arcade/rooms";
@@ -148,6 +148,20 @@ describe("asked for a game", () => {
     expect(plan("kim uno o'ynaydi", [], false)).toEqual({ kind: "table", others: [] });
     expect(plan("Aziz, mafiya o'ynaymiz", [2n], false)).toEqual({ kind: "table", others: [2n] });
     expect(plan("detektiv och", [])).toEqual({ kind: "table", others: [] });
+  });
+});
+
+describe("once more", () => {
+  it("hears a call to play again or to open the game", () => {
+    for (const t of ["yana o'ynaymizmi", "qayta duel", "yana duel qilaylik", "revansh", "qasos olaman", "yana bir o'yin", "yana bitta duel", "qaytadan o'ynaymiz", "ochib tashla", "ochvor", "uno ochib tashla", "yana och", "yana shashka", "mafiyani ochib tashla", "Яна ўйнаймизми"]) expect([t, againRequest(t)?.sure]).toEqual([t, true]);
+    expect(againRequest("uno ochib tashla")).toEqual({ game: "uno", sure: true, open: true });
+    expect(againRequest("yana duel qilaylik")).toMatchObject({ open: false });
+  });
+  it("a bare word needs a game above it", () => {
+    for (const t of ["yana", "yana bir marta", "davay yana"]) expect([t, againRequest(t)?.sure]).toEqual([t, false]);
+  });
+  it("leaves ordinary talk alone", () => {
+    for (const t of ["yana yutqazding", "yana kechikding", "derazani ochib tashla", "eshikni och", "kecha yana o'ynadik", "yana o'ynamayman", "yana futbol o'ynaymizmi", "ha ochiq", "yana latifa ayt", "qasos olindi"]) expect([t, againRequest(t)]).toEqual([t, null]);
   });
 });
 

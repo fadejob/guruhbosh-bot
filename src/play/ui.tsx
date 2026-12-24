@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clockSkew, me } from "./api";
 import { Icon, type IconName } from "./icons";
 import { haptic, paintChrome, tgApp } from "./tg";
@@ -61,11 +61,12 @@ export function Seconds({ deadline, words }: { deadline: number; words?: boolean
 
 /** Time bar; the browser animates it by itself, nothing re-renders. */
 export function Timer({ deadline, total }: { deadline: number; total: number }) {
+  const skew = clockSkew; // changes when a game on the phone goes on after a pause
+  const late = useMemo(() => Math.max(0, Math.min(total, deadline - (Date.now() + skew))) - total, [deadline, total, skew]);
   if (!deadline) return <div className="timer" />;
-  const left = Math.max(0, Math.min(total, deadline - (Date.now() + clockSkew)));
   return (
     <div className="timer">
-      <i key={deadline} style={{ animationDuration: `${total}ms`, animationDelay: `${left - total}ms` }} />
+      <i key={`${deadline}:${skew}`} style={{ animationDuration: `${total}ms`, animationDelay: `${late}ms` }} />
     </div>
   );
 }

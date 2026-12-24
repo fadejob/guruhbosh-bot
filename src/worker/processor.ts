@@ -117,7 +117,7 @@ export async function runAiJob(d: AiJob) {
           if (await mentionsBot(text)) return handleReply(groupId, d.tgMessageId);
           return;
         }
-        return handleReply(groupId, d.tgMessageId);
+        return handleReply(groupId, d.tgMessageId, d.reason !== "reply_to_bot");
       }
       case "welcome":
         return welcome(groupId, d.userIds.map(BigInt));

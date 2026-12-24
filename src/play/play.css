@@ -33,6 +33,7 @@ h1, h2, .modes b, .squares i, .said, .app strong, .tile > b, .rank b, .rank i, .
 @keyframes drain { to { transform: scaleX(0); } }
 .toast { position: absolute; z-index: 60; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: 88%; width: max-content; background: #17181a; color: #f3f1ec; border: 1px solid #3b3e42; border-radius: var(--r); padding: 11px 16px; text-align: center; }
 .cut { position: absolute; z-index: 40; left: 0; right: 0; top: 0; display: flex; justify-content: center; gap: 8px; padding: 8px; background: #17181a; color: #f3f1ec; font-size: 14px; }
+.guest { align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; } .guest p { font-size: 15px; }
 .ink { filter: none; } :root[data-theme="dark"] .board .ink { filter: invert(1); }
 .gain { display: block; font-size: 34px; color: var(--gold); margin-top: 6px; }
 .note-screen { display: flex; flex-direction: column; min-height: 100%; padding: 20px 24px calc(24px + env(safe-area-inset-bottom)); } .note-art { height: 220px; display: flex; align-items: center; margin-bottom: 22px; } .note-art .ink { height: 200px; }

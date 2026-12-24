@@ -63,6 +63,39 @@ export const callsOthers = (text: string, wish: GameWish): boolean => {
   return DUEL.test(f) ? /\bduel/.test(f) || !!wish.game : (wish.open || wish.we) && (!!wish.game || /\boyin\b/.test(f));
 };
 
+/** The game a text names. */
+export const gameIn = (text: string): string | undefined => {
+  const f = fold(text);
+  return GAME_WORDS.find(([re]) => re.test(f))?.[1];
+};
+const AGAIN = /\b(?:yana|qayta|qaytadan|qaytatdan|yangidan|revansh|rematch|qasos)\w*/;
+/** "ochib tashla", "ochvor", "stol och": an order to open the game people are talking about. */
+const OPEN_UP = /\boch(?:ib)?(?:\s*(?:tashla|yubor|ber|qoy|vor)\w*|vor\w*|ing|inglar|aqol|gin|sang\w*)?\b/;
+const AROUND = /^(?:yana|qayta|qaytadan|qaytatdan|yangidan|revansh\w*|rematch|qasos|marta|bitta|bir|davay|qani|ketdik|kettik|boldi|unda|mayli|xop|ha|och\w*|tashla\w*|yubor\w*|ber\w*|qoy\w*|vor\w*|stol\w*|oyin\w*|duel\w*|guruxga|gruppaga|shu\w*|osha\w*|tez|tezroq|jamoaviy|biz\w*|xamma\w*|ol|olaman|olamiz|kerak|iltimos|zarda|bot)$/;
+export interface AgainWish {
+  /** named in the message itself; otherwise the game people were just playing or talking about */
+  game?: string;
+  /** clear by itself; a bare "yana bitta" counts only under a message about a game or when said to the bot */
+  sure: boolean;
+  /** "ochib tashla": a table for whoever wants */
+  open: boolean;
+}
+/** "yana o'ynaymizmi", "qayta duel", "revansh", "ochib tashla": the same game once more, or the one being talked about (pure). */
+export function againRequest(text: string): AgainWish | null {
+  const f = fold(text);
+  const words = wordsOf(text);
+  if (NO_GAME.test(f) || ELSEWHERE.test(f) || words.length > 9) return null;
+  const game = gameIn(text);
+  const only = words.every((w) => AROUND.test(w) || gameIn(w));
+  const open = OPEN_UP.test(f) && (only || !!game);
+  if (AGAIN.test(f)) {
+    const play = PLAY.test(f) || DUEL.test(f) || /\b(?:revansh|rematch)\w*|\bqasos\s+ol(?:aman|amiz|ay|aylik)\b|\b(?:yana|qayta|qaytadan)\s+(?:bir\s+|bitta\s+)?(?:duel|oyin)\b/.test(f);
+    if (play || open || (game && only)) return { game, sure: true, open };
+    return only && words.length <= 4 ? { sure: false, open: false } : null;
+  }
+  return open ? { game, sure: true, open } : null;
+}
+
 export type GamePlan = { kind: "pair"; pair: [bigint, bigint] } | { kind: "table"; others: bigint[] } | { kind: "bot"; target: bigint; alone?: boolean };
 /** Who sits down with whom (pure). `named` = the people of the message, `direct` = the bot itself was spoken to. */
 export function planGame(wish: GameWish, o: { askedBy: bigint; named: bigint[]; self: boolean; direct: boolean }): GamePlan {

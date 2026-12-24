@@ -113,7 +113,8 @@ export function UnoTable({ room, act, exit, watching }: TableProps) {
       const seat = e.who === id ? ".hand" : `[data-seat="${e.who}"] .plate`;
       if (e.what === "play") {
         if (e.who === id && flown.current) flown.current = false;
-        else throwFrom(root.current?.querySelector<HTMLElement>(".pile"), box(seat));
+        else throwFrom(root.current?.querySelector<HTMLElement>(".pile"), (e.who === id && tapped.current) || box(seat));
+        if (e.who === id) tapped.current = null;
       } else if (e.what === "draw") dealTo(flights.current, box(".deck"), box(seat), e.count ?? 1);
     }
   }, [newest]);
@@ -125,6 +126,7 @@ export function UnoTable({ room, act, exit, watching }: TableProps) {
   };
   const play = async (card: Card, color?: Color) => {
     setPick(null);
+    if (room.local) return haptic.hit("medium"), void (await attempt(act({ type: "play", card, color }))); // the answer is already here
     setSent({ card, color: color ?? (card[0] as Color) });
     haptic.hit("medium");
     if (!(await attempt(act({ type: "play", card, color })))) flown.current = false;

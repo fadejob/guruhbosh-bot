@@ -6,7 +6,7 @@ import { PARTS, type PartId } from "@/modules/arcade/escape/covers";
 import { MAP_IDS, GOAL } from "@/modules/arcade/rules/trail";
 import type { MapId } from "@/modules/arcade/rules/maps";
 import { BOT_NAME, withBots } from "@/modules/arcade/rules/types";
-import { api, me, useRoom, type RoomView } from "./api";
+import { api, me, type RoomView } from "./api";
 import { Art, BoardArt } from "./Art";
 import { CardFace, Fan } from "./Card";
 import { CheckersRoom } from "./Checkers";
@@ -14,6 +14,7 @@ import { Icon } from "./icons";
 import { CaseResult, DetectiveTable, ReadyButton } from "./Detective";
 import { DuelRoom } from "./Jump";
 import { MafiaTable, ROLE } from "./Mafia";
+import { useTable, type Fresh, type TableView } from "./table";
 import { haptic, openTg, shareMessage } from "./tg";
 import { Back, Button, Finale, NIGHT, Notice, Plate, attempt, toast, useTint } from "./ui";
 import { MAP, Maps, Squares, TrailTable } from "./Trail";
@@ -25,7 +26,7 @@ const EscapeResult = dynamic(() => import("./Escape").then((m) => m.EscapeResult
 
 export type Act = (action: object) => Promise<void>;
 export interface TableProps {
-  room: RoomView;
+  room: TableView;
   act: Act;
   exit: () => void;
   watching: boolean;
@@ -51,8 +52,8 @@ function tryAgain() {
   return new Promise((r) => setTimeout(r, 1500));
 }
 
-export function Room({ id, onExit }: { id: string; onExit: () => void }) {
-  const { room, act, offline } = useRoom(id, (m) => (toast(m), onExit()));
+export function Room({ id, fresh, onExit }: { id: string | null; fresh: Fresh | null; onExit: () => void }) {
+  const { room, act, offline, guest, toGuest, leave } = useTable(id, fresh, (m) => (toast(m), onExit()));
   const status = room?.status;
   const won = !!room?.winners?.includes(me());
   const before = useRef<string>(undefined);
@@ -74,10 +75,8 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
         )}
       </main>
     );
-  const seated = room.seats.some((s) => s.id === me());
   const exit = () => {
-    // a running game stays open: you can come back to it from the menu
-    if (room.status !== "playing" && seated) void api("leave", { room: id }).catch(() => undefined);
+    leave(); // a running game stays open: you can come back to it from the menu
     onExit();
   };
   if (!room.game) return <Lobby room={room} act={act} exit={exit} />;
@@ -92,6 +91,12 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
       {room.type === "xo" && <XoRoom {...props} />}
       {room.type === "detective" && room.status === "playing" && <DetectiveTable {...props} />}
       {room.type === "escape" && room.status === "playing" && <EscapeTable key={(room.game as { startAt: number }).startAt} {...props} />}
+      {guest && (
+        <div className="cut guest" role="status">
+          <p><b>{guest.name}</b> stolingizga keldi</p>
+          <button className="go" onClick={() => (haptic.tap(), toGuest())}>O'tish</button>
+        </div>
+      )}
       {offline && room.status === "playing" && <p className="cut" role="status"><Icon name="offline" size={18} /> {offline === "server" ? "Server javob bermayapti" : "Internet uzildi"}, o'yin saqlangan</p>}
       {room.status === "finished" && room.type === "detective" && <CaseResult {...props} />}
       {room.status === "finished" && room.type === "escape" && <EscapeResult {...props} />}
@@ -102,6 +107,7 @@ export function Room({ id, onExit }: { id: string; onExit: () => void }) {
 
 /** A message with a button to the table; only an old Telegram gets the plain link. */
 function invite(room: RoomView) {
+  if (!room.id) return Promise.resolve(toast("Stol hali serverda ochilmadi, internetni kutyapmiz"));
   return api<{ url: string; prepared?: string }>("invite", { room: room.id }).then(
     (r) => {
       if (r.prepared && shareMessage(r.prepared)) return;

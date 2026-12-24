@@ -1,5 +1,5 @@
 /** X-O on 3x3. "klassik": three in a row. "cheksiz": everybody keeps three marks, the fourth removes the oldest. */
-import { type Rules, type Seat, RuleError, pickOne } from "./types";
+import { type Rules, type Seat, RuleError, pickOne, rand } from "./types";
 
 export type Mode = "klassik" | "cheksiz";
 export const MODES: Mode[] = ["klassik", "cheksiz"];
@@ -39,7 +39,7 @@ function search(mode: Mode, moves: number[], depth: number, a: number, b: number
 export function chooseCell(mode: Mode, moves: number[], level: number): number {
   const cells = free(mode, moves);
   if (moves.length < 2) return !level ? pickOne(cells) : cells.includes(4) ? 4 : pickOne(level === 2 ? [0, 2, 6, 8] : cells); // an edge against the centre loses
-  if (Math.random() < [0.55, 0.15, 0][level]) return pickOne(cells);
+  if (rand() < [0.55, 0.15, 0][level]) return pickOne(cells);
   const depth = level === 2 ? (mode === "klassik" ? 9 : 8) : level === 1 ? 3 : 1;
   const rated = cells.map((c) => ({ c, v: -search(mode, [...moves, c], depth - 1, -99, 99) }));
   const best = Math.max(...rated.map((x) => x.v));
@@ -71,7 +71,7 @@ function lose(s: XoState, seat: number) {
 }
 
 const BOT_MS = 900;
-const turnMs = (s: XoState) => (s.seats[turnOf(s)].bot ? BOT_MS + Math.random() * 900 : TURN_MS);
+const turnMs = (s: XoState) => (s.seats[turnOf(s)].bot ? BOT_MS + rand() * 900 : TURN_MS);
 
 function put(s: XoState, seat: number, cell: number, now: number) {
   s.moves.push(cell);
@@ -94,7 +94,7 @@ export const xo: Rules<XoState> = {
   bots: true,
   options: MODES,
   start(seats, now, option) {
-    const s: XoState = { seats, mode: (option as Mode) ?? "klassik", moves: [], first: Math.random() < 0.5 ? 0 : 1, wins: [0, 0], round: 1, rest: false, over: false, gone: -1, deadline: 0 };
+    const s: XoState = { seats, mode: (option as Mode) ?? "klassik", moves: [], first: rand() < 0.5 ? 0 : 1, wins: [0, 0], round: 1, rest: false, over: false, gone: -1, deadline: 0 };
     s.deadline = now + turnMs(s);
     return s;
   },
