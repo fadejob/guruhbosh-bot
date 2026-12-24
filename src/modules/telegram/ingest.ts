@@ -19,6 +19,7 @@ import { againRequest, callsOthers, countsSelf, duelRequest, gameIn, isJokeReque
 import { isJoke, retireJoke, teasable } from "../comedian/jokes";
 import { reactMood, treatment } from "../emotion/emotion";
 import { addFeedback, textFeedback } from "../emotion/feedback";
+import { showResults } from "../rival/results";
 import { linkImports } from "../history/history";
 import { env } from "../../lib/env";
 
@@ -194,6 +195,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
     if (!(await mayAnswer(groupId, user.id, m.message_id))) return res;
     await reactMood(groupId, treatment(text));
     const plain = text.replace(new RegExp(`@${bot.username}`, "gi"), " ");
+    if (await resultsAsked(groupId, user.id, m, plain, true)) return res;
     const more = res.replyToBot && wantsMore(plain) ? await kindOf(groupId, m.reply_to_message!.message_id) : null; // "yana bitta"
     if (more === "video" || isVideoRequest(plain)) {
       await videoAsked(groupId, m, plain);
@@ -217,6 +219,7 @@ export async function ingestGroupMessage(m: TgMessage, bot: { id: number; userna
       if (await mayAnswer(groupId, user.id, m.message_id)) await (joke ? jokeAsked(groupId, m, text) : videoAsked(groupId, m, text));
       return res;
     }
+    if (await resultsAsked(groupId, user.id, m, text, false)) return res;
     if (await gameAsked(groupId, user.id, m, text, false)) return res;
   }
 
@@ -287,6 +290,24 @@ async function talkedGame(groupId: bigint, askedBy: bigint, m: TgMessage): Promi
     if (game) return { game, pair: pairOf(game), here: false };
   }
   return played ? { game: played.type, pair: people(played), here: false } : null;
+}
+
+/** "Reyting", "Azizning uno natijasi", "mening hisobim": the table itself is the answer; false = an ordinary message. */
+function resultsAsked(groupId: bigint, askedBy: bigint, m: TgMessage, text: string, direct: boolean): Promise<boolean> {
+  const over = m.reply_to_message;
+  return showResults(groupId, {
+    askedBy,
+    text,
+    direct,
+    under: direct && over?.from?.is_bot ? (over.text ?? over.caption ?? "") : undefined,
+    tagged: m.entities?.flatMap((e) => (e.type === "text_mention" && !e.user.is_bot ? [BigInt(e.user.id)] : [])),
+    repliedTo: over?.from && !over.from.is_bot ? BigInt(over.from.id) : undefined,
+    replyTo: m.message_id,
+    may: async () => (direct || (await mayAnswer(groupId, askedBy, m.message_id))) && (await rateLimit(`results:${groupId}`, 12, 600)),
+  }).catch((e) => {
+    logger.warn({ e: (e as Error).message }, "results not shown");
+    return false;
+  });
 }
 
 /** "Zarda, uno och", "Aziz bilan Bobur duel qilsin", "Aziz, shashka o'ynaymizmi": open exactly that game; false = an ordinary message. */

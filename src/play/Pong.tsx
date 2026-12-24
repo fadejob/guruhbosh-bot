@@ -1,6 +1,6 @@
 import { BOT_NAME } from "@/modules/arcade/rules/types";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { GOAL, ballAt, flightTime, isOver, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
+import { GOAL, TOUCH, ballAt, flightTime, isOver, meets, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { api, soloLevel } from "./api";
 import { deliver } from "./outbox";
 import { Rackets } from "./Art";
@@ -44,11 +44,10 @@ interface State {
   over: boolean;
 }
 const LEVELS = [
-  { speed: 1.0, slip: 0.26, pace: 1.0, wide: 0.45 },
-  { speed: 1.55, slip: 0.17, pace: 0.88, wide: 0.7 },
-  { speed: 2.3, slip: 0.11, pace: 0.76, wide: 0.9 },
+  { speed: 1.0, slip: 0.24, pace: 1.0, wide: 0.45 },
+  { speed: 1.55, slip: 0.157, pace: 0.88, wide: 0.7 },
+  { speed: 2.3, slip: 0.102, pace: 0.76, wide: 0.9 },
 ];
-const REACH = 0.27;
 const FRONT = 0.3; // your racket goes this far forward: the ball bounces there, and only after the bounce may it be struck
 const PAST = -0.25; // a missed ball leaves the picture here; the perspective ends a little further on
 const NEAR = 0.8; // your end and the vanishing line, as shares of the screen height
@@ -178,6 +177,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
     if (phase === "play" && !s.over) {
       const k = 1 - Math.exp(-dt * 38);
       const ox = s.px;
+      const oy = s.py;
       s.px += (s.tx - s.px) * k;
       s.py += ((!s.shot && youServe(s.mine, s.his) ? 0 : s.ty) - s.py) * k; // a serve is struck from behind the end line
       s.vx = s.vx * 0.7 + ((s.px - ox) / dt) * 0.3;
@@ -206,7 +206,7 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         if (b.up) {
           const contact = b.legs[b.legs.length - 1].z1;
           if (was < arrive && b.t >= arrive) {
-            if (Math.abs(s.ax - b.x1) <= REACH) {
+            if (Math.abs(s.ax - b.x1) <= TOUCH) {
               s.aswing = 0;
               // a stronger computer plays away from your racket, and a smash comes back faster than a soft ball
               const away = s.px > 0 ? -1 : 1;
@@ -216,9 +216,11 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
           }
         } else if (!b.missed) {
           // the racket meets the ball where it is held, but never before the ball has bounced
-          const ball = ballOf(b, Math.min(b.t, arrive));
-          const bounced = b.t >= arrive - b.legs[b.legs.length - 1].t;
-          if (bounced && ball.y <= s.py + 0.01 && Math.abs(s.px - ball.x) <= REACH) {
+          const till = Math.min(b.t, arrive);
+          const met = meets([ballOf(b, was), ballOf(b, till)], [{ x: ox, y: oy }, { x: s.px, y: s.py }], 1 - b.legs[b.legs.length - 1].from);
+          if (met !== null) {
+            const ball = ballOf(b, was + (till - was) * met);
+            s.pz = Math.max(0.08, ball.z); // the blade is seen where it struck
             s.swing = 0;
             s.rally++;
             s.best = Math.max(s.best, s.rally);

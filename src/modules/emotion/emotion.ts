@@ -96,7 +96,7 @@ export const SAFE_LINES: Record<Situation, string[]> = {
   angry: ["jahling chiqdimi? yaxshi, endi teng bo'ldik", "baqirma, eshityapman. dalil ayt"],
   question: ["buni aniq bilmayman. bilmasligimni aytdim, shunga ham xursand bo'l", "aniq javobim yo'q. yolg'on aytib, senga kulgi bo'lmayman"],
   joy: ["xursand bo'lib ol, vaqting bor ekan. men bilan o'ynasang, kayfing tushadi", "kayfiyating zo'r ekan, buzishga hozircha erinyapman"],
-  talk: ["gaping bor ekan, dalili yo'q", "eshitdim. rozi emasman", "gap ko'p, ish kam. kuching bo'lsa, o'yinda ko'rsat"],
+  talk: ["nima demoqchisan, ochiqroq yoz", "gapingni tushunmadim, to'liqroq ayt", "bunga darrov javob topolmadim, birinchi marta"],
 };
 
 const MOODS = [

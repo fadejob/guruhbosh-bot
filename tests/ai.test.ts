@@ -54,9 +54,9 @@ describe("Gemini with Groq behind it", () => {
   const run = async (gemini: () => Response | Promise<Response>) => {
     const { aiBanter, ShortText } = await import("../src/modules/ai/schemas");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", async (url: string) => {
+    vi.stubGlobal("fetch", async (url: string, o: { body: string }) => {
       const where = url.includes("generativelanguage") ? "gemini" : "groq";
-      asked.push(where);
+      asked.push(where === "gemini" && /lite/.test(JSON.parse(o.body).model) ? "light" : where);
       return where === "gemini" ? gemini() : answer("groqdan");
     });
     try {
@@ -67,13 +67,13 @@ describe("Gemini with Groq behind it", () => {
   };
   it("lets Gemini speak first and never waits for a busy one", async () => {
     expect(await run(() => answer("geminidan"))).toEqual({ text: "geminidan", asked: ["gemini"] });
-    expect(await run(() => new Response("busy", { status: 503 }))).toEqual({ text: "groqdan", asked: ["gemini", "gemini", "groq"] });
+    expect(await run(() => new Response("busy", { status: 503 }))).toEqual({ text: "groqdan", asked: ["gemini", "gemini", "light", "light", "groq"] });
     expect((await run(() => Promise.reject(new Error("timeout")))).text).toBe("groqdan");
   });
   it("skips keys that have no free tier", async () => {
     let n = 0;
     expect(await run(() => (n++ ? answer("ikkinchi kalit") : new Response("no free tier", { status: 403 })))).toEqual({ text: "ikkinchi kalit", asked: ["gemini", "gemini"] });
-    expect(await run(() => new Response("no free tier", { status: 403 }))).toEqual({ text: "groqdan", asked: ["gemini", "groq"] }); // the first key still rests
+    expect(await run(() => new Response("no free tier", { status: 403 }))).toEqual({ text: "groqdan", asked: ["gemini", "light", "light", "groq"] }); // the first key still rests, for the big model only
     expect(await run(() => answer("yo'q"))).toEqual({ text: "groqdan", asked: ["groq"] });
   });
 });

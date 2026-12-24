@@ -87,12 +87,12 @@ export async function aiFirstOf<T extends z.ZodTypeAny>(models: { model: string;
   return aiStructured(schema, messages, opts);
 }
 
-/** aiStructured for the bot's own voice: Gemini writes the best Uzbek, then the banter model, then the main one. */
+/** aiStructured for the bot's own voice: Gemini writes the best Uzbek, also its light model when the daily limit of the big one is spent; then the banter model, then the main one. */
 export function aiBanter<T extends z.ZodTypeAny>(schema: T, messages: ChatMessage[], opts: Parameters<typeof aiStructured>[2] = {}) {
   const banter = env().GROQ_BANTER_MODEL;
   return aiFirstOf(
     [
-      ...(useGemini() ? [{ model: env().GEMINI_CHAT_MODEL, timeoutMs: 14_000 }] : []),
+      ...(useGemini() ? [{ model: env().GEMINI_CHAT_MODEL, timeoutMs: 14_000 }, { model: env().GEMINI_FAST_MODEL, timeoutMs: 6_000 }] : []),
       ...(useGroq() && banter !== env().GROQ_CHAT_MODEL ? [{ model: banter, maxTokens: Math.min(opts.maxTokens ?? 250, 500) }] : []),
     ],
     schema,

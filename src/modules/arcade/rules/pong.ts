@@ -58,3 +58,24 @@ export function ballAt(legs: Leg[], t: number): { y: number; z: number } {
   return { y: 0, z: 0 };
 }
 export const flightTime = (legs: Leg[]) => legs.reduce((s, l) => s + l.t, 0);
+
+/** Half a drawn blade (0.216) and most of the ball (0.058): what counts as a hit is what is seen to touch. */
+export const TOUCH = 0.25;
+interface Spot {
+  x: number;
+  y: number;
+}
+/**
+ * Does the ball meet your racket between two frames? It must pass through the racket's plane right then, on the blade: a ball
+ * that is already behind the racket is lost, wherever the racket goes afterwards. `bounce` = where the ball bounces; it cannot be
+ * struck before that. Returns how far into the frame they meet (0 to 1), or null.
+ */
+export function meets(ball: [Spot, Spot], racket: [Spot, Spot], bounce: number): number | null {
+  const plane = (r: Spot) => Math.min(r.y, bounce - 0.005);
+  const before = ball[0].y - plane(racket[0]);
+  const after = ball[1].y - plane(racket[1]);
+  if (before <= 0 || after > 0) return null;
+  const u = before / (before - after);
+  const apart = ball[0].x - racket[0].x + (ball[1].x - ball[0].x - racket[1].x + racket[0].x) * u;
+  return Math.abs(apart) <= TOUCH ? u : null;
+}

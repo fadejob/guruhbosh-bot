@@ -5,7 +5,7 @@ import { levelFor } from "../src/modules/arcade/rules/level";
 import { judgeSolo, roomPoints } from "../src/modules/arcade/scores";
 import { advance, applyMove, checkers, chooseMove, initialBoard, legalMoves, newPosition, outcome, type Board, type Side } from "../src/modules/arcade/rules/checkers";
 import { CENTER, Course, MAX_HOLD, Run, SPEED, botRun, duel, replay } from "../src/modules/arcade/rules/jump";
-import { NET, ballAt, flightTime, isOver, legHeight, serveLegs, strikePower, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
+import { NET, TOUCH, ballAt, flightTime, isOver, legHeight, meets, serveLegs, strikePower, strokeLegs, youServe } from "../src/modules/arcade/rules/pong";
 import { MAPS, type MapId } from "../src/modules/arcade/rules/maps";
 import { GOAL, MAP_IDS, throwDie, trail, type TrailState } from "../src/modules/arcade/rules/trail";
 import { chooseCell, free, marks, result, xo } from "../src/modules/arcade/rules/xo";
@@ -444,5 +444,33 @@ describe("the bot at every table", () => {
     const scores = Array.from({ length: 200 }, (_, i) => botRun(i, 1).at(-1)?.[1] ?? 0).sort((a, b) => a - b);
     expect(scores[100]).toBeGreaterThan(10);
     expect(scores[100]).toBeLessThan(70);
+  });
+});
+
+describe("ping-pong: the racket strikes only what it touches", () => {
+  const at = (x: number, y: number) => ({ x, y });
+  it("meets a ball that passes through the blade", () => {
+    expect(meets([at(0.1, 0.12), at(0.1, 0.08)], [at(0, 0.1), at(0, 0.1)], 0.28)).toBeCloseTo(0.5);
+    expect(meets([at(0, 0.01), at(0, 0)], [at(0, 0), at(0, 0)], 0.28)).toBe(1); // at the end of the table
+    expect(meets([at(0, 0.29), at(0, 0.27)], [at(0, 0.3), at(0, 0.3)], 0.28)).not.toBeNull(); // held far forward: right after the bounce
+  });
+  it("leaves a ball beside, before or behind the racket", () => {
+    expect(meets([at(TOUCH + 0.02, 0.12), at(TOUCH + 0.02, 0.08)], [at(0, 0.1), at(0, 0.1)], 0.28)).toBeNull();
+    expect(meets([at(0, 0.32), at(0, 0.29)], [at(0, 0.3), at(0, 0.3)], 0.28)).toBeNull(); // not bounced yet
+    expect(meets([at(0.6, 0.08), at(0.6, 0.05)], [at(0, 0.25), at(0.6, 0.25)], 0.28)).toBeNull(); // brought over it too late
+    expect(meets([at(0, 0.08), at(0, 0.05)], [at(0, 0.05), at(0, 0.28)], 0.28)).not.toBeNull(); // pushed forward through the ball
+  });
+  it("lets a still racket return every ball that comes onto the blade, at any frame rate", () => {
+    for (const fps of [20, 60, 120])
+      for (const py of [0, 0.1, 0.2, 0.3])
+        for (const legs of [strokeLegs(0.15, 0.6, 1.25), serveLegs(0.2, 0.8)])
+          for (const off of [-0.4, -0.24, 0, 0.24, 0.4]) {
+            const bounce = 1 - legs[legs.length - 1].from;
+            const end = flightTime(legs);
+            const ball = (t: number) => at(off, 1 - ballAt(legs, Math.min(t, end)).y);
+            let hits = 0;
+            for (let t = 0; t < end; t += 1 / fps) if (meets([ball(t), ball(t + 1 / fps)], [at(0, py), at(0, py)], bounce) !== null) hits++;
+            expect([fps, py, off, hits]).toEqual([fps, py, off, Math.abs(off) <= TOUCH ? 1 : 0]);
+          }
   });
 });
