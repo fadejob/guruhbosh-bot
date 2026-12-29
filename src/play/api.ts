@@ -237,3 +237,6 @@ export function useRoom(id: string | null, onGone: (message: string) => void) {
   const act = useCallback(async (action: object) => take("type" in action && (action.type === "question" || action.type === "orion") ? await api<RoomView>(action.type, { ...action, room: id }) : await insist<RoomView>("act", { room: id, action, key: Math.random().toString(36).slice(2, 12) })), [id, take]);
   return { room, act, offline, take };
 }
+
+/** The live channel settings of this session, if the server has them. */
+export const liveSettings = (): LiveConfig | null => ready?.live ?? null;

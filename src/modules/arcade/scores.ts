@@ -16,7 +16,7 @@ import { MODES, free, result } from "./rules/xo";
 
 /** Mark at the end of `runKey`: a duel of two members that the bot has announced. */
 export const HOSTED = ":d";
-export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai", "detective", "escape"];
+export const GAMES: AnyGame[] = ["uno", "mafia", "checkers", "duel", "jump", "pong", "checkers_ai", "trail", "xo", "xo_ai", "detective", "escape", "pongduel"];
 const LEVEL_POINTS = [5, 10, 15];
 const DRAWN = 5; // a draw against the computer
 const TRIED = 2; // a game played to its end and lost

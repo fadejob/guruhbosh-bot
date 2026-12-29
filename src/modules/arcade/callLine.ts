@@ -4,7 +4,7 @@ import { logger } from "../../lib/infra";
 import { kvGet, kvSet } from "../../lib/kv";
 import { foldedWords, stem } from "../../lib/uzbek";
 import { chatJson, useGemini, type ChatMessage } from "../ai/mistral";
-import { roughEnough, rudeWords } from "../rival/rude";
+import { roughEnough, groupWords } from "../rival/rude";
 
 /** pair = two members, the bot is the host; the others are the bot's own challenge to one person and why it comes. */
 export type CallKind = "pair" | "call" | "asked" | "debt" | "revenge";
@@ -113,7 +113,7 @@ export async function writeCall(groupId: bigint, o: CallFor): Promise<string | n
   if (!useGemini()) return null; // Groq is left out on purpose: its Uzbek is worse than the ready lines
   const pair = o.kind === "pair";
   const key = `${pair ? "duel" : "rival"}:said:${groupId}`;
-  const [said, words] = await Promise.all([kvGet(key), rudeWords()]);
+  const [said, words] = await Promise.all([kvGet(key), groupWords(groupId)]);
   const recent = (said ?? "").split("\n").filter(Boolean);
   const angles = pair ? PAIR_ANGLES : OWN_ANGLES;
   const messages = callPrompt({ ...o, angle: angles[Math.floor(Math.random() * angles.length)], recent });

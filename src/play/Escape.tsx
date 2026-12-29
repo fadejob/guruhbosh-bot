@@ -8,6 +8,7 @@ import { Ambient } from "./escape/Ambient";
 import { BlueprintView, Desk, GlobeView, MapTable, MapView, Orrery, Wall } from "./escape/Archive";
 import { Exit, Radio, Telegraph, Terminal } from "./escape/Control";
 import { Atlas, Telescope } from "./escape/Dome";
+import { myGoal } from "./escape/goals";
 import { StationProvider, at, pic, type Station } from "./escape/kit";
 import { RECT, type Rect } from "./escape/rects";
 import { isMuted, setMuted, sound, speak, storm } from "./escape/sound";
@@ -121,6 +122,37 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
     setHere(r);
     quiet({ type: "go", room: r });
   };
+  const goal = watching ? null : myGoal(g, me());
+  const toGoal = () => {
+    if (!goal) return;
+    if (goal.room !== here) go(goal.room);
+    else haptic.tap();
+    setSpot(null);
+    setPoint(goal.spot);
+  };
+
+  // a room is done when the next one opens: everybody is taken there, nobody has to guess
+  const [moving, setMoving] = useState<RoomId | null>(null);
+  const opened = useRef(g.rooms.length);
+  const rooms = g.rooms.length;
+  useEffect(() => {
+    if (rooms <= opened.current) return void (opened.current = rooms);
+    opened.current = rooms;
+    const next = g.rooms[rooms - 1];
+    if (watching || !next) return;
+    setMoving(next);
+    sound.notch();
+    haptic.end("success");
+    const t = setTimeout(() => {
+      setMoving(null);
+      setSpot(null);
+      hold(null);
+      setHere(next);
+      quiet({ type: "go", room: next });
+    }, 2400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rooms]);
 
   // the storm starts with the first touch, as phones allow
   useEffect(() => {
@@ -184,7 +216,15 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
           </button>
         </header>
 
+        {goal && !moving && (
+          <button className="esc-goal" onClick={toGoal}>
+            <small>{goal.room === here ? "Sizning vazifangiz" : `Sizning vazifangiz, ${ROOM_NAMES[goal.room]}da`}</small>
+            <span>{goal.text}</span>
+            <b>{goal.room === here ? "Ko'rsat" : "O'tish"}</b>
+          </button>
+        )}
         <div className="esc-stage">
+          {moving && <div className="esc-move" role="status"><b>{ROOM_NAMES[moving]} ochildi</b><span>Bu xonadagi ish tugadi. Hammangiz {ROOM_NAMES[moving].toLowerCase()}ga o'tyapsiz...</span></div>}
           <Scene key={here} room={here} g={g} power={power} point={point} onSpot={(s) => (haptic.tap(), setPoint(null), held ? void use(held, s) : open(s))} onBack={(r) => (r ? go(r) : (haptic.tap(), sound.wrong(), toast("Bu eshik ortingizdan qulflangan. Chiqish yo'li boshqaruv xonasida")))} onDropHint={!!held} />
           {news && !spot && <p className="esc-news" key={news.n}><b>{who(news.by)}</b> {news.text}</p>}
           {power && spot !== "orion" && (
@@ -214,7 +254,14 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
             <div>
               <h1>QUTB-7</h1>
               <p>Bo'ron sizlarni tashlandiq rasadxonaga haydab kirdi. Po'lat eshik ortingizdan o'zi qulflandi, tok yo'q.</p>
-              <p>Xonalarni birga tekshiring. Topilgan buyumlar hammaga umumiy.</p>
+              <p>Arxiv, Ustaxona, Gumbaz va Boshqaruv xonasidan o'tib, asosiy eshikni ochishingiz kerak.</p>
+              <ul className="esc-how">
+                <li><b>Qarash:</b> ekranni suring, xona 360° aylanadi. Yonib turgan doiralar bosiladigan joylar.</li>
+                <li><b>Vazifa:</b> yuqoridagi satr sizga nima qilishni aytadi. Har kimga alohida ish beriladi, bosing, joyini ko'rsatadi.</li>
+                <li><b>Buyumlar:</b> pastda turadi va hammaga umumiy. Buyumni bosing, keyin uni ishlatadigan joyni bosing.</li>
+                <li><b>Keyingi xona:</b> xonadagi ish tugashi bilan hammangiz o'zi keyingi xonaga o'tasiz.</li>
+                <li><b>Qiyin bo'lsa:</b> "?" ishora beradi, tok yongach ORION terminali ham yordam beradi.</li>
+              </ul>
               <Button onClick={() => setIntro(false)}>Arxivga kirish</Button>
             </div>
           </section>

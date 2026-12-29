@@ -1,5 +1,5 @@
 /** Detektiv: the story list, the investigation and its end. The solution lives on the server; only types come from the rules. */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CASES, CASE_IDS, type CaseId } from "@/modules/arcade/cases/covers";
 import type { DetectiveView, MyCase } from "@/modules/arcade/rules/detective";
 import { Alive } from "./Alive";
@@ -78,6 +78,12 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
 type Tab = "scene" | "people" | "clues" | "verdict";
 const TABS: [Tab, string][] = [["scene", "Voqea"], ["people", "Gumondorlar"], ["clues", "Dalillar"], ["verdict", "Xulosa"]];
 const STAGE = ["voqea joyini tekshiring", "gumondorlarni so'roq qiling", "dalillarni solishtirib, xulosa topshiring"];
+/** Each stage, what to do in it in plain words, and where it is done. */
+const STEPS: { tab: Tab; text: string; go: string }[] = [
+  { tab: "scene", text: "Voqea joyi rasmida yiltiragan izlarni toping: barmoq bilan yoriting, suring, yaqinlashtiring va bosing.", go: "Voqea joyiga" },
+  { tab: "people", text: "Gumondorlarni birma-bir so'roq qiling: savolni o'zingiz yozasiz, topgan dalilni ko'rsatib so'rash ham mumkin.", go: "So'roqqa" },
+  { tab: "verdict", text: "Yetarli dalil to'plandi. Xulosa bo'limidagi savollarga javob tanlang va isbotini yozib topshiring.", go: "Xulosaga" },
+];
 
 export function DetectiveTable({ room, act, exit }: TableProps) {
   const g = room.game as DetectiveView;
@@ -111,6 +117,12 @@ function Intro({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Ac
       {mine.intro.text.map((t) => <p key={t}>{t}</p>)}
       <ul>{mine.intro.facts.map((t) => <li key={t}>{t}</li>)}</ul>
       <p className="task">{mine.intro.task} Vaqt hammaga bitta va allaqachon ketyapti: <Clock deadline={g.deadline} /></p>
+      <ol className="case-how">
+        <li><b>Voqea joyi.</b> Rasmda yiltiragan izlarni toping va bosing, har biri dalil bo'ladi.</li>
+        <li><b>So'roq.</b> Izlar topilgach, gumondorlarga savol yozasiz. Savollar soni cheklangan, o'ylab so'rang.</li>
+        <li><b>Xulosa.</b> Dalil yetarli bo'lgach, xulosa ochiladi: savollarga javob tanlab, isbot bilan topshirasiz.</li>
+        <li>Har bosqich tugashi bilan o'zingiz keyingisiga o'tasiz. Har kim o'z tergovini alohida olib boradi, eng aniq xulosa yutadi.</li>
+      </ol>
       <footer><Button onClick={() => attempt(act({ type: "begin" }))}>Tergovni boshlash</Button></footer>
     </main>
   );
@@ -123,6 +135,27 @@ function Desk({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Act
   const [help, setHelp] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>(mine.answers ? { ...mine.answers, proof: mine.proof ?? "" } : {});
   const go = (t: Tab) => (haptic.tap(), setWho(null), setTab(t));
+  // a stage is done: say so and take the detective to the next one, unless they are in the middle of a conversation
+  const [moved, setMoved] = useState<number | null>(null);
+  const stageWas = useRef(mine.stage);
+  const busy = useRef(false);
+  busy.current = !!who;
+  useEffect(() => {
+    if (mine.stage <= stageWas.current || mine.answers) return void (stageWas.current = mine.stage);
+    stageWas.current = mine.stage;
+    const next = mine.stage;
+    setMoved(next);
+    haptic.end("success");
+    const t = setTimeout(() => {
+      setMoved(null);
+      if (!busy.current) {
+        setWho(null);
+        setTab(STEPS[next - 1].tab);
+      }
+    }, 2400);
+    return () => clearTimeout(t);
+  }, [mine.stage, mine.answers]);
+  const step = STEPS[mine.stage - 1];
   const inspect = async (id: string) => {
     haptic.tap();
     if (mine.evidence.some((e) => e.id === id) || (await attempt(act({ type: "inspect", id })))) setOpen(id);
@@ -140,7 +173,13 @@ function Desk({ g, mine, act, exit }: { g: DetectiveView; mine: MyCase; act: Act
         <p>Dalil {mine.evidence.length}, bayonot {mine.words.length}<br />Savol {mine.left} ta qoldi</p>
         {!mine.answers && <button onClick={() => (haptic.tap(), setHelp(true))}>Yordam</button>}
       </header>}
-      {!talking && <p className="case-stage">{mine.answers ? "Xulosa topshirildi" : `${mine.stage}-bosqich: ${STAGE[mine.stage - 1]}`}</p>}
+      {!talking && (mine.answers ? <p className="case-stage">Xulosa topshirildi. Natijani boshqalar tugatgach ko'rasiz.</p> : (
+        <div className="case-step">
+          <p><b>{mine.stage}/3-bosqich: {STAGE[mine.stage - 1]}</b>{step.text}</p>
+          {tab !== step.tab && <button onClick={() => go(step.tab)}>{step.go}</button>}
+        </div>
+      ))}
+      {moved && <div className="case-moved" role="status"><b>{moved - 1}-bosqich tugadi</b><span>Endi: {STAGE[moved - 1]}</span></div>}
       <div className={`case-body ${talking ? "talking" : ""}`} key={`${tab}${who ?? ""}`}>
         {tab === "scene" && (
           <>

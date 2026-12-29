@@ -49,7 +49,7 @@ const Zakovat = late(loadZakovat, (m) => m.Zakovat);
 const zakovatSource = { load: () => api<ZkView>("zk"), spin: () => api<ZkView>("zk_spin"), answer: (choice: number) => api<ZkView>("zk_answer", { choice }) };
 
 type Screen = { at: "home" } | { at: "board" } | { at: "room"; id: string | null; fresh?: Fresh } | { at: "jump" } | { at: "pong" } | { at: "checkers" } | { at: "checkers_ai" } | { at: "xo" } | { at: "xo_ai"; mode: Mode } | { at: "zakovat" } | { at: "detective" } | { at: "escape" } | { at: "imperiya" };
-export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", imperiya: "IMPERIYA" };
+export const NAMES: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", jump: "Sakrash", pong: "Ping-pong", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", pongduel: "Ping-pong dueli", imperiya: "IMPERIYA" };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ at: "home" });
@@ -147,7 +147,7 @@ export function App() {
   }, [screen.at, token]);
 
   const open = async (type: string, option?: string, rival?: boolean) => {
-    if (type !== "detective" && type !== "escape") return setScreen({ at: "room", id: null, fresh: { type: type as RoomGame, option, rival } }); // on screen at once, see table.ts
+    if (type !== "detective" && type !== "escape" && type !== "pongduel") return setScreen({ at: "room", id: null, fresh: { type: type as RoomGame, option, rival } }); // on screen at once, see table.ts
     await attempt(insist<RoomView>("create", { type, option, rival }).then((r) => setScreen({ at: "room", id: r.id })));
   };
 
@@ -155,7 +155,7 @@ export function App() {
     <div className="app">
       {screen.at === "room" && <Room key={screen.id ?? screen.fresh?.type} id={screen.id} fresh={screen.fresh ?? null} onExit={goHome} />}
       {screen.at === "jump" && <Jump onExit={goHome} onDuel={() => open("duel", undefined, true)} best={s?.stats.best.jump ?? 0} />}
-      {screen.at === "pong" && <Pong onExit={goHome} best={s?.stats.best.pong ?? 0} />}
+      {screen.at === "pong" && <Pong onExit={goHome} onDuel={() => open("pongduel")} best={s?.stats.best.pong ?? 0} />}
       {screen.at === "checkers" && <CheckersMenu onExit={goHome} onFriend={() => open("checkers")} onStart={() => setScreen({ at: "checkers_ai" })} />}
       {screen.at === "checkers_ai" && <CheckersAi onExit={goHome} />}
       {screen.at === "xo" && <XoMenu onExit={goHome} onFriend={(mode) => open("xo", mode)} onStart={(mode) => setScreen({ at: "xo_ai", mode })} />}
@@ -206,7 +206,7 @@ function Home({ s, problem, shown, onGroup, go, open }: { s: Session | null; pro
     { id: "mafia", sub: "5-12 kishi", run: table("mafia") },
     { id: "checkers", sub: "2 kishi yoki yakka", run: () => go({ at: "checkers" }) },
     { id: "jump", sub: best.jump ? `Rekord ${best.jump}` : "Yakka yoki duel", run: () => go({ at: "jump" }) },
-    { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : `${BOT_NAME}ga qarshi`, run: () => go({ at: "pong" }) },
+    { id: "pong", sub: best.pong ? `Rekord ${best.pong} zarba` : "Yakka yoki duel", run: () => go({ at: "pong" }) },
     { id: "imperiya", sub: "Strategiya, iqtisodiyot", note: "O'z shahringni qur, iqtisodiyotingni rivojlantir va raqiblaringdan kuchliroq imperiya yarat.", status: "coming_soon", run: () => go({ at: "imperiya" }) },
   ];
   return (

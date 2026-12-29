@@ -13,6 +13,7 @@ import { CheckersRoom } from "./Checkers";
 import { Icon } from "./icons";
 import { CaseResult, DetectiveTable, ReadyButton } from "./Detective";
 import { DuelRoom } from "./Jump";
+import { PongDuelRoom } from "./PongDuel";
 import { MafiaTable, ROLE } from "./Mafia";
 import { useTable, type Fresh, type TableView } from "./table";
 import { haptic, openTg, shareMessage } from "./tg";
@@ -31,7 +32,7 @@ export interface TableProps {
   exit: () => void;
   watching: boolean;
 }
-const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room" };
+const TITLE: Record<string, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", pongduel: "Ping-pong dueli" };
 const RULES: Record<string, string> = {
   uno: "Rangi yoki belgisi mos kartani tashlang. Kartasi birinchi tugagan yutadi.",
   mafia: "Tunda mafiya ishlaydi, kunduzi hamma ovoz berib, uni topadi.",
@@ -41,10 +42,11 @@ const RULES: Record<string, string> = {
   detective: "Har kim mustaqil tergov qiladi: joyni ko'ring, so'roq qiling, dalillarni bog'lang. Eng aniq xulosa yutadi.",
   escape: "Hamma bir jamoa: xonalarni birga tekshiring, buyumlar umumiy. 22 daqiqada chiqishingiz kerak.",
   xo: "Ikki g'alabagacha, ko'pi bilan 5 ta taxta. Har yurishga 20 soniya.",
+  pongduel: "11 ochkogacha, 2 ochko farq bilan. Har kim o'z telefonida o'ynaydi, to'p jonli uchadi. Raketkani barmoq bilan yuring, yuqoriga siltasangiz kuchli zarba.",
 };
 /** Two-player games wait for somebody to sit down (a friend or the bot); at the others the bots fill the seats by themselves. */
 const mayStart = (room: RoomView, seats: number) => seats >= room.min || (room.bots && room.max > 2 && room.type !== "duel");
-const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512", escape: "#0a100d" };
+const TINT: Record<string, string> = { uno: "#5a0a16", mafia: "#17181a", checkers: NIGHT, duel: NIGHT, trail: "#101113", xo: FELT, detective: "#0d1512", escape: "#0a100d", pongduel: "#0b0f14" };
 
 /** Everything that waits for the connection tries at once instead of sitting out its pause; the button rests meanwhile. */
 function tryAgain() {
@@ -87,6 +89,7 @@ export function Room({ id, fresh, onExit }: { id: string | null; fresh: Fresh | 
       {room.type === "mafia" && <MafiaTable {...props} />}
       {room.type === "checkers" && <CheckersRoom {...props} />}
       {room.type === "duel" && <DuelRoom key={(room.game as { startAt: number }).startAt} {...props} />}
+      {room.type === "pongduel" && <PongDuelRoom key={(room.game as { startAt: number }).startAt} {...props} />}
       {room.type === "trail" && <TrailTable {...props} />}
       {room.type === "xo" && <XoRoom {...props} />}
       {room.type === "detective" && room.status === "playing" && <DetectiveTable {...props} />}
@@ -168,7 +171,7 @@ function Lobby({ room, act, exit }: { room: RoomView; act: Act; exit: () => void
   return (
     <main className={`setup lobby ${room.type}`}>
       <Back onBack={exit} />
-      <div className="lobby-art">{story ? <img className="cover-pic" src={story.cover} alt="" /> : trail ? <img className="cover-pic" src={`/play/trail/${option}-s.webp`} alt="" /> : room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type} />}</div>
+      <div className="lobby-art">{story ? <img className="cover-pic" src={story.cover} alt="" /> : trail ? <img className="cover-pic" src={`/play/trail/${option}-s.webp`} alt="" /> : room.type === "uno" ? <Fan cards={["b4", "gR", "yD", "r7"]} /> : <Art id={room.type === "duel" ? "jump" : room.type === "pongduel" ? "pong" : room.type} />}</div>
       <h1>{seats.length > 1 ? `Stolda ${seats.length} kishi` : TITLE[room.type]}</h1>
       {trail && <h2>{MAP[option as MapId].name}</h2>}
       {story && <h2>{story.name}</h2>}

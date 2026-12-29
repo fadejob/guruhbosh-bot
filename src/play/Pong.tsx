@@ -48,17 +48,17 @@ const LEVELS = [
   { speed: 1.55, slip: 0.157, pace: 0.88, wide: 0.7 },
   { speed: 2.3, slip: 0.102, pace: 0.76, wide: 0.9 },
 ];
-const FRONT = 0.3; // your racket goes this far forward: the ball bounces there, and only after the bounce may it be struck
-const PAST = -0.25; // a missed ball leaves the picture here; the perspective ends a little further on
-const NEAR = 0.8; // your end and the vanishing line, as shares of the screen height
-const HORIZON = 0.2;
-const HAND = 0.2; // height of the ball in the server's hand
-const TOSS = 0.5; // seconds from throwing the ball up to striking it on its way down
+export const FRONT = 0.3; // your racket goes this far forward: the ball bounces there, and only after the bounce may it be struck
+export const PAST = -0.25; // a missed ball leaves the picture here; the perspective ends a little further on
+export const NEAR = 0.8; // your end and the vanishing line, as shares of the screen height
+export const HORIZON = 0.2;
+export const HAND = 0.2; // height of the ball in the server's hand
+export const TOSS = 0.5; // seconds from throwing the ball up to striking it on its way down
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const fresh = (): State => ({ shot: null, pause: 0.8, mine: 0, his: 0, rally: 0, best: 0, hits: 0, px: 0, py: 0, vx: 0, flick: 0, seen: null, power: 1, tx: 0, ty: 0, ax: 0, pz: 0.1, az: 0.13, aim: 0, swing: 9, aswing: 9, began: Date.now(), over: false });
 
 type Point = { x: number; y: number };
-interface Scene {
+export interface Scene {
   w: number;
   h: number;
   half: number;
@@ -71,7 +71,7 @@ interface Scene {
 }
 
 /** Everything that stands still, painted once per screen size. */
-function buildScene(w: number, h: number): Scene {
+export function buildScene(w: number, h: number): Scene {
   const near = h * NEAR;
   const horizon = h * HORIZON;
   const half = Math.min(w * 0.45, h * 0.3);
@@ -126,7 +126,7 @@ function buildScene(w: number, h: number): Scene {
   return { still: false, w, h, half, at, back, net, red: sprite("/play/racket-red.svg", size, size * 1.6), black: sprite("/play/racket-black.svg", size, size * 1.6) };
 }
 
-export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
+export function Pong({ onExit, onDuel, best }: { onExit: () => void; onDuel?: () => void; best: number }) {
   useTint("#0b0f14");
   const scene = useRef<Scene | null>(null);
   const [level, setLevel] = useState(1); // set at the start of every game
@@ -331,7 +331,10 @@ export function Pong({ onExit, best }: { onExit: () => void; best: number }) {
         <section className="setup hall cover">
           <Rackets />
           <p className="how">{GOAL} ochkogacha, 2 ochko farq bilan. Raketka barmog'ingiz ortidan yuradi, oldinga ham. Yuqoriga qancha tez siltasangiz, to'p shuncha tez uchadi, sekin tegsangiz, sekin.{best > 0 && ` Rekord ${best} zarba.`}</p>
-          <footer><Button onClick={start}>Boshlash</Button></footer>
+          <footer>
+            {onDuel && <Button kind="line" onClick={onDuel}>Do'st bilan duel</Button>}
+            <Button onClick={start}>{BOT_NAME}ga qarshi</Button>
+          </footer>
         </section>
       )}
       {end && (

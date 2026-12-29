@@ -39,6 +39,10 @@ export function Look({ handle, className = "", face, hfov, pitch: tilt, start, f
   const [wide] = useState(() => Math.round(Math.min(3200, Math.max(1280, 3840 / devicePixelRatio)))); // the front in CSS pixels: one picture pixel per screen pixel
   const away = wide / 2 / Math.tan((hfov / 2) * RAD);
   const half = Math.ceil(Math.hypot(away, wide / 2) * 1.02);
+  // The walls are drawn as large as their pictures and then scaled up: drawn at full size they were thousands of pixels
+  // across on a sharp screen, six times over, and every turn of the head had to paint them again.
+  const [side] = useState(() => Math.round(Math.min(1024, Math.max(512, 2048 / devicePixelRatio))));
+  const grow = (half + 4) / side;
   const yawAt = useCallback((x: number) => Math.atan(((x - 0.5) * wide) / away) / RAD, [wide, away]);
   const at = useRef({ yaw: yawAt(start), pitch: tilt, fov: 58, vy: 0, vp: 0, to: null as { yaw: number; pitch: number } | null });
   const awake = useRef<() => void>(() => undefined);
@@ -188,7 +192,7 @@ export function Look({ handle, className = "", face, hfov, pitch: tilt, start, f
     <div className={`look ${className}`} ref={box} onClickCapture={(e) => moved.current && (e.stopPropagation(), e.preventDefault())}>
       <div className="look-cube" ref={cube}>
         {(Object.keys(FACES) as Face[]).map((f) => (
-          <div key={f} className="look-face" style={{ width: 2 * half + 8, height: 2 * half + 8, margin: `${-half - 4}px`, transform: `${FACES[f]} translateZ(${-half}px)` }}>
+          <div key={f} className="look-face" style={{ width: 2 * side, height: 2 * side, margin: `${-side}px`, transform: `${FACES[f]} translateZ(${-half}px) scale(${grow.toFixed(4)})`, ["--kf" as string]: (1 / grow).toFixed(4) }}>
             <img src={face(f)} alt="" draggable={false} />
             {f === "b" && behind}
           </div>

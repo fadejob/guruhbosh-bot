@@ -103,7 +103,6 @@ export function planGame(wish: GameWish, o: { askedBy: bigint; named: bigint[]; 
   const many = wish.game === "uno" || wish.game === "trail" || wish.game === "mafia";
   if (wish.game === "detective" || wish.game === "escape" || (wish.game === "mafia" && others.length) || (many && (wish.open || others.length > 1))) return { kind: "table", others };
   const pair: [bigint, bigint] | null = others.length > 1 ? [others[0], others[1]] : others.length && (o.named.includes(o.askedBy) || o.self || wish.we || !o.direct) ? [o.askedBy, others[0]] : null;
-  if (pair && wish.game === "pong") return { kind: "bot", target: pair.includes(o.askedBy) ? o.askedBy : pair[0], alone: true }; // ping-pong is only played against the bot
   return pair ? { kind: "pair", pair } : { kind: "bot", target: others[0] ?? o.askedBy };
 }
 /** "men bilan Azizni": the asker is one of the two. */

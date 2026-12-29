@@ -3,6 +3,7 @@ import { Api, InputFile } from "grammy";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { env } from "../../lib/env";
 import { prisma, logger } from "../../lib/infra";
+import { tame } from "../rival/rude";
 
 let api: Api | null = null;
 export function tg(): Api {
@@ -39,6 +40,7 @@ export async function sendHtml(
   opts: { replyTo?: number; plainForLog?: string; keyboard?: ({ text: string; data: string } | { text: string; url: string })[][] } = {},
 ) {
   try {
+    if (groupId < 0n) html = await tame(groupId, html); // rough words only where the panel allows them
     const m = await tg().sendMessage(groupId.toString(), html, {
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },

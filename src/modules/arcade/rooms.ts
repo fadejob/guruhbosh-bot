@@ -22,6 +22,7 @@ import { type DetectiveState, closeTurn, detective, openTurn } from "./rules/det
 import { type EscapeState, escape, unpackScore } from "./rules/escape";
 import { askOrion, closeAsk, openAsk, putQuestion } from "./escape/orion";
 import { duel } from "./rules/jump";
+import { pongduel } from "./rules/pongduel";
 import { mafia } from "./rules/mafia";
 import { type RoomGame, type Rules, type Seat, BOT_ID, BOT_NAME, RuleError, withBots } from "./rules/types";
 import { type Tape, localRules, replayTape } from "./rules/local";
@@ -29,8 +30,8 @@ import { trail } from "./rules/trail";
 import { uno } from "./rules/uno";
 import { xo } from "./rules/xo";
 
-const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel, trail, xo, detective, escape };
-export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room" };
+const RULES: Record<RoomGame, Rules<any>> = { uno, mafia, checkers, duel, trail, xo, detective, escape, pongduel };
+export const TITLES: Record<RoomGame, string> = { uno: "UNO", mafia: "Mafiya", checkers: "Shashka", duel: "Sakrash dueli", trail: "Xodilka", xo: "X-O", detective: "Detektiv", escape: "Escape Room", pongduel: "Ping-pong dueli" };
 
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
@@ -138,6 +139,8 @@ function view(r: GameRoom, uid: string) {
     ready: rules.ready ? [...(st.ready ?? []), ...st.seats.filter((s) => s.bot).map((s) => s.id)] : null,
     code: codeOf(r.id),
     channel: st.seats.some((s) => s.id === uid) ? liveChannel(r.id, uid) : null,
+    /** ping-pong: the channel the two phones share for the rally itself */
+    duo: r.type === "pongduel" && st.seats.some((s) => s.id === uid) ? liveChannel(r.id, "duo") : null,
     now: Date.now(),
   };
 }
@@ -391,7 +394,7 @@ export async function leaveRoom(me: Me, id: string): Promise<void> {
     st.seats = st.seats.filter((s) => s.id !== me.uid);
     st.ready = st.ready?.filter((id) => id !== me.uid);
     if (room.status === "playing" && st.game) {
-      if (room.type === "checkers" || room.type === "xo") RULES[room.type].act(st.game, me.uid, { type: "resign" }, Date.now());
+      if (room.type === "checkers" || room.type === "xo" || room.type === "pongduel") RULES[room.type].act(st.game, me.uid, { type: "resign" }, Date.now());
       else if (room.type === "duel") duel.act(st.game as never, me.uid, { type: "run", holds: [], done: true }, Date.now());
       else {
         const seat = st.game.seats.find((s) => s.id === me.uid);

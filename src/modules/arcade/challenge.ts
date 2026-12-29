@@ -8,6 +8,7 @@ import { duelStart } from "../scheduler/plan";
 import type { RoomGame } from "./rules/types";
 import { sendHtml } from "../telegram/api";
 import { writeCall } from "./callLine";
+import { liveConfig } from "./live";
 import { startHtml } from "./host";
 import { challengeAt, createChallenge, dropRoom, linkInvite, roomUrl } from "./rooms";
 
@@ -18,6 +19,7 @@ export const GAMES: Record<DuelGame, { title: string; rule: string }> = {
   xo: { title: "X-O", rule: "Ikki g'alabagacha, har yurishga 20 soniya." },
   uno: { title: "UNO", rule: "Kartasi birinchi tugagan yutadi. Oxirgi kartada UNO tugmasini unutmang." },
   trail: { title: "Xodilka", rule: "Marraga birinchi yetgan yutadi. Taxtani stol egasi tanlaydi." },
+  pongduel: { title: "Ping-pong dueli", rule: "11 ochkogacha, 2 ochko farq bilan. Har kim o'z telefonida, jonli." },
 };
 
 /** Ready lines for when the AI does not answer. {A} and {B} are the two rivals; no ending may touch them. */
@@ -57,9 +59,10 @@ export async function announceDuel(groupId: bigint, o: { pair?: bigint[]; game?:
   const wanted = o.pair?.flatMap((id) => people.filter((p) => p.id === id));
   const pair = !settings.gamesEnabled ? null : !wanted ? pickPair(people, last?.split(",") ?? []) : wanted.length === 2 ? (wanted as [MemberRef, MemberRef]) : null;
   if (!pair) return false;
-  const names = Object.keys(GAMES) as DuelGame[];
+  const names = (Object.keys(GAMES) as DuelGame[]).filter((n) => n !== "pongduel" || liveConfig()); // live ping-pong needs the live channel
   const turn = (Number((await kvGet(`duel:game:${groupId}`)) ?? Math.floor(Math.random() * names.length)) + 1) % names.length; // every game has its turn
-  const game = names.find((n) => n === o.game) ?? names[turn];
+  const asked = o.game === "pong" ? "pongduel" : o.game; // two people at ping-pong play each other live
+  const game = names.find((n) => n === asked) ?? names[turn];
   if (game === names[turn]) await kvSet(`duel:game:${groupId}`, String(turn), 60 * 86400);
   const call = (Number(lastCall ?? Math.floor(Math.random() * CALLS.length)) + 1) % CALLS.length;
   const won = await prisma.gameResult.groupBy({ by: ["userId"], where: { groupId, userId: { in: pair.map((p) => p.id) }, won: true, solo: false }, _count: { _all: true } });

@@ -99,7 +99,7 @@ export async function afterGame(groupId: bigint, f: Finished): Promise<boolean> 
   const raging = f.outcome < 0 && a.streak >= 2; // however often it loses, it never backs out of a game
   const [kind, lines] = raging ? ["rage", RAGES] : f.outcome > 0 ? ["boast", BOASTS] : f.outcome < 0 ? ["excuse", EXCUSES] : ["draw", DRAWS];
   const said = await line(groupId, kind as string, lines as string[]);
-  await sendHtml(groupId, verdictHtml(f, raging || kind === "excuse" ? await spice(said, 0.5) : said, person, a), {
+  await sendHtml(groupId, verdictHtml(f, raging || kind === "excuse" ? await spice(said, 0.5, groupId) : said, person, a), {
     keyboard: [[{ text: f.outcome > 0 ? "Qasos olaman" : "Qabul qilaman, yana!", url: (await arena(groupId, f.game, person, a.streak >= 2 ? 2 : 1)).url }]],
   });
   // beaten twice in a row, the bot comes for this person by itself, once a day
@@ -120,7 +120,7 @@ export async function watched(groupId: bigint, w: { game: string; winners: strin
   const [kind, lines] = w.score !== undefined ? ["record", RECORDS] : draw ? ["watcheddraw", WATCHED_DRAWS] : ["watched", WATCHED];
   const names = known(w.winners).map((p) => escapeHtml(displayName(p))).join(", ");
   const what = w.score !== undefined ? `${names} ${w.score} ball, yangi rekord` : draw ? "durang" : `${names} yutdi`;
-  const text = await spice(await line(groupId, kind as string, lines as string[]), 0.25);
+  const text = await spice(await line(groupId, kind as string, lines as string[]), 0.25, groupId);
   await sendHtml(groupId, `👀 <b>${GAME_NAMES[w.game] ?? w.game}: ${what}</b>\n${fill(escapeHtml(text), mentionHtml(first), 0, second ? mentionHtml(second) : "")}`, { keyboard: [[await appButton(groupId, "Zardaga chiqaman")]] });
   return true;
 }
@@ -243,7 +243,7 @@ export async function closeCall(groupId: bigint): Promise<boolean> {
   }
   const person = (await teasable(groupId)).find((p) => p.id.toString() === call.userId);
   if (!person) return false;
-  const text = await spice(await line(groupId, "noshow", NO_SHOWS), 0.3);
+  const text = await spice(await line(groupId, "noshow", NO_SHOWS), 0.3, groupId);
   await sendHtml(groupId, `😏 ${fill(escapeHtml(text), mentionHtml(person))}`, { replyTo: call.msg });
   return true;
 }
@@ -269,6 +269,6 @@ export async function provoke(groupId: bigint): Promise<boolean> {
   const people = await teasable(groupId);
   const who = people[Math.floor(Math.random() * people.length)];
   if (!who) return false;
-  await sendHtml(groupId, `😈 ${fill(escapeHtml(await spice(await line(groupId, "provoke", PROVOKES), 0.35)), mentionHtml(who))}`, { keyboard: [[await appButton(groupId, "Men chiqaman")]] });
+  await sendHtml(groupId, `😈 ${fill(escapeHtml(await spice(await line(groupId, "provoke", PROVOKES), 0.35, groupId)), mentionHtml(who))}`, { keyboard: [[await appButton(groupId, "Men chiqaman")]] });
   return true;
 }

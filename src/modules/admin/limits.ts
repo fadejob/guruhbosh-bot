@@ -19,6 +19,7 @@ export const SWITCHES = {
   autoJokes: "Kunlik latifa",
   gamesEnabled: "Tanlov, duellar va provokatsiya",
   memesEnabled: "Meme",
+  rudeEnabled: "So'kinish: bot dag'al so'zlarni ishlatadi",
 } as const satisfies Partial<Record<keyof GroupSettings, string>>;
 export type SwitchKey = keyof typeof SWITCHES;
 

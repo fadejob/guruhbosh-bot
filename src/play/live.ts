@@ -4,6 +4,11 @@ import type { LiveConfig } from "@/modules/arcade/live";
 export type { LiveConfig };
 
 export function listen<T>(cfg: LiveConfig, channel: string, onView: (v: T) => void, onState: (live: boolean) => void): () => void {
+  return connect(cfg, channel, (event, payload) => event === "view" && onView(payload as T), onState).close;
+}
+
+/** Both ways on one channel: what the other phones send arrives in `onEvent`, `send` reaches them (never this phone itself). */
+export function connect(cfg: LiveConfig, channel: string, onEvent: (event: string, payload: unknown) => void, onState: (live: boolean) => void): { send: (event: string, payload: object) => void; close: () => void } {
   const topic = `realtime:${channel}`;
   let ws: WebSocket | null = null;
   let beat = 0;
@@ -11,6 +16,7 @@ export function listen<T>(cfg: LiveConfig, channel: string, onView: (v: T) => vo
   let fails = 0;
   let ref = 0;
   let closed = false;
+  let joined = false;
 
   const open = () => {
     if (closed) return;
@@ -35,23 +41,30 @@ export function listen<T>(cfg: LiveConfig, channel: string, onView: (v: T) => vo
       }
       if (m.topic === "phoenix") answered = true;
       if (m.topic !== topic) return;
-      if (m.event === "broadcast" && m.payload?.event === "view" && m.payload.payload) onView(m.payload.payload);
+      if (m.event === "broadcast" && m.payload?.event && m.payload.payload) onEvent(m.payload.event, m.payload.payload);
       else if (m.event === "phx_reply" && m.payload?.status === "ok") {
         fails = 0;
+        joined = true;
         onState(true);
       } else if (m.event === "phx_error" || m.event === "phx_close" || m.payload?.status === "error") s.close();
     };
     s.onclose = () => {
+      joined = false;
       clearInterval(beat);
       onState(false);
       if (!closed && ws === s) retry = window.setTimeout(open, Math.min(30_000, 1000 * 2 ** fails++));
     };
   };
   open();
-  return () => {
-    closed = true;
-    clearTimeout(retry);
-    clearInterval(beat);
-    ws?.close();
+  return {
+    send(event, payload) {
+      if (joined && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ topic, event: "broadcast", payload: { type: "broadcast", event, payload }, ref: String(++ref), join_ref: "1" }));
+    },
+    close() {
+      closed = true;
+      clearTimeout(retry);
+      clearInterval(beat);
+      ws?.close();
+    },
   };
 }

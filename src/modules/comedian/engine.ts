@@ -14,7 +14,7 @@ import { getSettings } from "../admin/settings";
 import { FEELINGS, HINTS, pickFeeling, SAFE_LINES, situation, treatment } from "../emotion/emotion";
 import { SULKING, WALK_OUTS } from "../rival/lines";
 import { account, accountText, latestGames } from "../rival/record";
-import { roughEnough, roughIn, rudeWord, rudeWords } from "../rival/rude";
+import { groupWords, roughEnough, roughIn, rudeWord } from "../rival/rude";
 import { bringsScore, howToPlay, saidAlready, scoreMatters } from "./sense";
 import { SULK_MIN, endSulk, isSulking, nextOf, startSulk } from "../rival/rival";
 import { botInfo, sendHtml, typing } from "../telegram/api";
@@ -135,8 +135,8 @@ export async function handleReply(groupId: bigint, tgMessageId: number, called =
     const [mine, played, words, rough, own] = await Promise.all([
       score && trigger.userId ? account(groupId, trigger.userId) : null,
       score ? latestGames(groupId) : "",
-      rudeWords(),
-      rudeWord(),
+      groupWords(groupId),
+      rudeWord(groupId),
       prisma.message.findMany({ where: { groupId, fromBot: true, tgMessageId: { lt: tgMessageId } }, orderBy: { tgMessageId: "desc" }, take: 8, select: { text: true } }),
     ]);
     const said = own.map((m) => m.text ?? "").filter((t) => t && t.length < 300);
@@ -145,11 +145,11 @@ export async function handleReply(groupId: bigint, tgMessageId: number, called =
     const earlier = ctx.msgs.filter((m) => m.tgMessageId !== tgMessageId && (score || !m.fromBot || !bringsScore(m.text ?? "")));
     const now = new Date().toLocaleString("en-GB", { timeZone: "Asia/Tashkent", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const before = `Hozir: ${now}. Oxirgi xabarlar faqat gapni tushunish uchun, ularni o'zing eslatma:\n${formatTranscript(earlier) || "(yo'q)"}`;
-    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} O'yindan hech qachon bosh tortma, "o'ynamayman" yoki "qo'rqaman" dema.` : ""}${score || kind === "sad" ? "" : " Gap o'yin natijasi haqida emas: hisob, kim yutgani va kim oldindaligini tilga olma. Avval bu odam nima demoqchi ekanini tushun, keyin aynan shunga javob ber."}${rules ? ` U o'yin qanday o'ynalishini so'rayapti, har bir variantda oxirigacha, bitta gapda tushuntir: ${rules}.` : ""}${said.length ? ` Yaqinda aytgan gaplaring, ularni va ularning fikrini takrorlama: ${said.slice(0, 4).map((t) => `"${t.slice(0, 90)}"`).join(", ")}.` : ""}${kind === "sad" ? "" : ` Jahling chiqqan bo'lsa, bitta dag'al so'z ishlatsang bo'ladi, masalan "${rough}". Ikkitasi mumkin emas.`}`;
+    const question = `[his: ${feeling}] ${repliedLine}${author}: ${spoken}\n\n[${ANSWER_ONLY} Hozirgi hissing: ${FEELINGS[feeling]}. ${HINTS[kind] ?? ""}${history && kind !== "sad" ? ` ${history} O'yindan hech qachon bosh tortma, "o'ynamayman" yoki "qo'rqaman" dema.` : ""}${score || kind === "sad" ? "" : " Gap o'yin natijasi haqida emas: hisob, kim yutgani va kim oldindaligini tilga olma. Avval bu odam nima demoqchi ekanini tushun, keyin aynan shunga javob ber."}${rules ? ` U o'yin qanday o'ynalishini so'rayapti, har bir variantda oxirigacha, bitta gapda tushuntir: ${rules}.` : ""}${said.length ? ` Yaqinda aytgan gaplaring, ularni va ularning fikrini takrorlama: ${said.slice(0, 4).map((t) => `"${t.slice(0, 90)}"`).join(", ")}.` : ""}${kind === "sad" ? "" : rough ? ` Jahling chiqqan bo'lsa, bitta dag'al so'z ishlatsang bo'ladi, masalan "${rough}". Ikkitasi mumkin emas.` : " Hech qanday dag'al yoki haqoratli so'z ishlatma."}`;
     const manner =
       kind === "sad"
         ? " That person is down and the bot has called a truce: only warm, sincere support is right, any teasing or bragging scores 0."
-        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging and one rough word (jinni, tentak, ahmoq, ${rough}) are allowed, never required: the tone must not lower a score, a calm, short or even friendly line is as good as an angry one. Offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
+        : ` The bot plays the group's hot-tempered, boastful rival, now in the mood "${FEELINGS[feeling]}": anger, contempt, irony, bragging${rough ? ` and one rough word (jinni, tentak, ahmoq, ${rough})` : ""} are allowed, never required${rough ? "" : "; any rough or insulting word (jinni, tentak, ahmoq and the like) scores 0"}: the tone must not lower a score, a calm, short or even friendly line is as good as an angry one. Offering help is out of character. But if the message tells of sadness, illness, loss or trouble, only warm support is right and teasing scores 0. Its true game record: ${history || "none"} Any other game result is invented and scores 0.`;
     const task = `Answer this message of ${author}: ${repliedLine}"${spoken}". The time now: ${now}. The line must answer exactly this message (a question gets its right answer); bringing in other people, earlier events or another topic scores 4 at most. First decide what the person means, together with the message they reply to; a line that takes it for something else scores 3 at most. A remark or a boast asks for nothing back: a short comeback that doubts it, agrees or teases about that same thing is a full answer.${score ? "" : " The message is not about a game result, so a line about the score or who beat whom scores 0."}${rules ? ` They ask how the game is played (${rules}); a line that does not explain it scores 2 at most.` : ""} A line claiming that something is written, shown or done somewhere scores 0 unless it is visible here.${manner}${kind === "complaint" ? " They did not understand the bot's earlier line, so the answer must admit that." : ""}`;
     const real = [...ctx.members.map(displayName), author, repliedLine, spoken, ...earlier.filter((m) => !m.fromBot).map((m) => m.text ?? ""), history].join(" ");
     let feedback = "";
