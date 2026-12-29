@@ -33,7 +33,7 @@ export function connect(cfg: LiveConfig, channel: string, onEvent: (event: strin
       }, 20_000);
     };
     s.onmessage = (e) => {
-      let m: { topic?: string; event?: string; payload?: { status?: string; event?: string; payload?: T } };
+      let m: { topic?: string; event?: string; payload?: { status?: string; event?: string; payload?: unknown } };
       try {
         m = JSON.parse(String(e.data));
       } catch {

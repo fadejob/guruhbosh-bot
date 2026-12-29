@@ -1,5 +1,4 @@
 "use client";
-import { BOT_NAME } from "@/modules/arcade/rules/types";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { ApiError, OFFLINE, api, insist, keepHome, lastHome, me, signIn, type BoardRow, type HomeData, type OpenTable, type RoomView, type Session } from "./api";

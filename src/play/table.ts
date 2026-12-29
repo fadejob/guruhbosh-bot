@@ -78,7 +78,7 @@ export function useTable(first: string | null, asked: Fresh | null, onGone: (mes
     if (srv) return srv;
     if (!fresh || !rules) return null;
     const seats = withBots([{ id: me(), name: myName() }], fresh.rival ? 1 : 0, rules.max).map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, level: s.level }));
-    return { id: "", type: fresh.type, status: "waiting", version: 0, host: me(), seats, min: rules.min, max: rules.max, bots: rules.bots, option: fresh.option ?? rules.options?.[0] ?? null, game: null, winners: null, award: null, ready: null, code: "", channel: null, now: 0 };
+    return { id: "", type: fresh.type, status: "waiting", version: 0, host: me(), seats, min: rules.min, max: rules.max, bots: rules.bots, option: fresh.option ?? rules.options?.[0] ?? null, game: null, winners: null, award: null, ready: null, code: "", channel: null, duo: null, now: 0 };
   }, [srv, fresh, rules]);
   const alone = !!rules && !!base && base.host === me() && base.status !== "playing" && !others(base).length;
   const seated = useCallback((r: RoomView, bots?: number): Seat[] => (r.bots ? withBots(r.seats, bots ?? r.seats.filter((s) => s.bot).length, r.max) : r.seats), []);

@@ -4,7 +4,7 @@
  * to the server, which keeps the score and the result. Everybody sees their own end at the bottom: the other side is mirrored.
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { TOUCH, ballAt, flightTime, meets, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
+import { ballAt, flightTime, meets, serveLegs, strikePower, strokeLegs, youServe, type Leg } from "@/modules/arcade/rules/pong";
 import { clockSkew, liveSettings, me } from "./api";
 import { connect } from "./live";
 import { FRONT, HAND, HORIZON, NEAR, PAST, TOSS, buildScene, type Scene } from "./Pong";
@@ -130,7 +130,6 @@ export function PongDuelRoom({ room, act, exit, watching }: TableProps) {
       line.current = null;
       c.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg, channel, watching]);
 
   const say = (event: string, payload: object) => line.current?.send(event, { ...payload, who: me() });

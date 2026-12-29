@@ -22,7 +22,7 @@ export const pongduel: Rules<PongDuelState> = {
   min: 2,
   max: 2,
   bots: false,
-  ready: true,
+  ready: false, // the table starts by itself when the second player comes (rooms.ts)
   start(seats, now) {
     if (seats.length !== 2) throw new RuleError("Ikki kishi kerak");
     return { seats, score: [0, 0], startAt: now + 3000, deadline: now + 3000 + IDLE_MS, over: false };

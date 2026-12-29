@@ -151,7 +151,6 @@ export function EscapeTable({ room, act, exit, watching }: TableProps) {
       quiet({ type: "go", room: next });
     }, 2400);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rooms]);
 
   // the storm starts with the first touch, as phones allow

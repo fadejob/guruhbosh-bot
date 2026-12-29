@@ -383,7 +383,16 @@ export async function joinRoom(me: Me, id: string): Promise<RoomView> {
       st.seats.splice(bot, 1);
     }
     st.seats.push({ id: me.uid, name: me.name });
-    if (!st.seats.some((s) => s.id === room.hostId.toString())) return { hostId: BigInt(me.uid) }; // the announced host is not here yet
+    const host = st.seats.some((s) => s.id === room.hostId.toString()) ? {} : { hostId: BigInt(me.uid) }; // the announced host is not here yet
+    // live ping-pong begins the moment the second player sits down: nobody has to press anything
+    if (room.type === "pongduel" && people(st.seats).length === 2) {
+      st.round++;
+      st.award = null;
+      st.ready = [];
+      st.game = pongduel.start(st.seats.map((s) => ({ id: s.id, name: s.name })), Date.now());
+      return { ...host, status: "playing" };
+    }
+    if (host.hostId) return host;
   }, me);
   return view(r, me.uid);
 }
