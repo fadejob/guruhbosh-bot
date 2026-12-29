@@ -16,19 +16,26 @@ async function fetchAll(list: string[]) {
 
 let stale = false;
 let asked = false;
+let told: () => void = () => undefined;
 /** A newer version is on the phone: the menu may be opened again to use it. */
 export const isStale = () => stale;
 
+// listened to from the first moment: the news can come while the games are still loading, and a missed one is lost
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data !== "fresh") return;
+    stale = true;
+    told();
+  });
+}
+
 export async function keepApp(onFresh: () => void) {
+  told = onFresh;
+  if (stale) onFresh();
   if (asked) return;
   asked = true;
   if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
     try {
-      navigator.serviceWorker.addEventListener("message", (e) => {
-        if (e.data !== "fresh") return;
-        stale = true;
-        onFresh();
-      });
       await navigator.serviceWorker.register("/play-sw.js", { scope: "/play" });
       const sw = (await navigator.serviceWorker.ready).active;
       const mine = performance.getEntriesByType("resource").map((r) => r.name).filter((n) => n.startsWith(`${location.origin}/_next/static/`) || n.startsWith(`${location.origin}/play/`) || n === "https://telegram.org/js/telegram-web-app.js");

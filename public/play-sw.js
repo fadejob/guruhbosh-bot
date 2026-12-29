@@ -40,24 +40,36 @@ async function thenFresh(e, req, name) {
   return kept;
 }
 
-/** The page itself is kept under one name, whatever stands after "?". When the server has a newer one, the app is told. */
+/** How long the server gets to answer before the kept page is shown instead. */
+const WAIT = 2500;
+
+/**
+ * The page itself is kept under one name, whatever stands after "?".
+ * The server's page goes first, so a new version shows the moment it is out; the kept one only on a slow line or none.
+ * When the kept one was shown and the server has a newer one, the app is told.
+ */
 async function page(e, url) {
   const key = url.origin + "/play";
   const kept = await caches.match(key, { cacheName: PAGE });
-  const net = fetch(e.request).then(async (res) => {
-    if (!res.ok || res.redirected) return res;
+  let shownKept = false;
+  const net = fetch(e.request);
+  const store = net.then(async (res) => {
+    if (!res.ok || res.redirected) return;
     const text = await res.clone().text();
     const old = kept && (await kept.clone().text());
-    if (old === text) return res;
+    if (old === text) return;
     // the new code comes to the phone first, so the new page never opens half empty
     const files = [...new Set(text.match(/\/_next\/static\/[^"'\\\s)]+\.(?:js|css|woff2)/g) || [])];
     await Promise.all(files.map((f) => once(new Request(f), CODE, 220).then((r) => { if (!r.ok) throw new Error(f); })));
     await keep(PAGE, key, res.clone());
-    if (old) for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("fresh");
-    return res;
+    if (old && shownKept) for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("fresh");
   });
+  e.waitUntil(store.catch(() => undefined));
   if (!kept) return net;
-  e.waitUntil(net.catch(() => undefined));
+  const late = new Promise((r) => setTimeout(() => r(null), WAIT));
+  const first = await Promise.race([net.then((r) => (r.ok && !r.redirected ? r : null), () => null), late]);
+  if (first) return first;
+  shownKept = true;
   return kept;
 }
 
